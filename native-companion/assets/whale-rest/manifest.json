@@ -1,0 +1,18 @@
+{
+  "size": [
+    462,
+    435
+  ],
+  "scale": 3,
+  "sole_y": 399,
+  "upper_dx": 0,
+  "upper_dy": 39,
+  "head_influence_bottom": 297,
+  "lower_join_y": 331,
+  "layers_back_to_front": [
+    "seat_lower.png",
+    "seat_upper.png",
+    "seat_boot_l.png",
+    "seat_boot_r.png"
+  ]
+}

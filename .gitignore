@@ -1,0 +1,21 @@
+# 本地资料与构建产物
+node_modules/
+profiles/
+reports/
+preview/
+release/
+backups/
+runtime/
+undefined/
+undefined.*
+*.sqlite
+*.sqlite-*
+*.zip
+*.asar
+*.log
+*.tmp
+
+# 本机世界桥配置（含本机令牌与角色绑定）
+world/data/home-bridge.json
+world/.godot/
+角色素材库/

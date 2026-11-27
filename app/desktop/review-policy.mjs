@@ -1,0 +1,184 @@
+import path from 'node:path';
+import {createCommandDispatcher} from './commands.mjs';
+import {assertSafeModeCommand, safeModeStatus} from '../core/safe-mode.mjs';
+import {createCoreTurnApi} from '../core/core-turn-api.mjs';
+import {isHomeAwayCommand} from './home-away-host.mjs';
+import {FRIEND_DEMO_ID, friendDemoSettings, isFriendDemoAddress} from './friend-model.mjs';
+import {modelBase} from '../core/model.mjs';
+
+// The renderer can invoke only the owner-facing surfaces present in this build.
+const supported = new Set(`
+  snapshot history role.save roles.import
+  conversation.create conversation.update conversation.persona
+  chat.send chat.stop image.choose
+  model.save model.list model.template model.requests model.checkCredential
+  home.snapshot home.apply home.events home.memory home.digest
+  plugins.list plugins.enable plugins.disable plugins.status plugins.run
+  safe.status safe.enter safe.exit diag.snapshot home.audit
+  memory.save memory.revise memory.source memory.source.retract memory.export memory.operation
+  memory.candidates memory.candidate.source memory.candidate.review
+  story.start story.view story.homeResume story.control story.draft
+  family.view family.setup family.mode family.send family.stop
+  family.notes family.note.view family.note.source family.note.save family.note.remove
+  group.list group.create group.view group.send group.update group.participant.ownerInfo
+  group.intro.preview group.intro.publish group.participant group.post.withdraw
+  group.share.propose group.share.approve group.share.revoke group.share.ownerList
+  runtime.status runtime.stop runtime.resume runtime.budget runtime.review runtime.circuit.reset
+  maintenance.status maintenance.backup maintenance.restore maintenance.withdrawals.status
+  maintenance.withdrawals.recheck maintenance.turnRepair.status maintenance.turnRepair.preview maintenance.turnRepair.apply
+`.trim().split(/\s+/u));
+const turnMethods = new Map([
+  ['review.turn.submit', 'submit'], ['review.turn.status', 'status'], ['review.turn.read', 'read']
+]);
+const ok = value => ({ok: true, value});
+const fail = (code, message) => ({ok: false, code, error: message});
+const unlabeled = () => fail('REVIEW_COMMAND', '评审版入口未开放此命令。');
+const argumentError = () => fail('REVIEW_ARGUMENTS', '请求参数有误，请刷新后再试。');
+
+export function reviewArguments(args) {
+  return args !== null && typeof args === 'object' &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(args)) &&
+    Reflect.ownKeys(args).every(key => typeof key === 'string' &&
+      Object.hasOwn(Object.getOwnPropertyDescriptor(args, key), 'value'));
+}
+
+function empty(args) {
+  return Reflect.ownKeys(args).length === 0;
+}
+
+function boundReviewTurn(studio, raw) {
+  const {roleId, room, conversationId, ...args} = raw;
+  if (![roleId, room, conversationId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 160)) {
+    throw Object.assign(Error('请先打开对应角色的私人对话。'), {code: 'TURN_SCOPE'});
+  }
+  const match = studio.db.db.prepare(`SELECT id FROM conversations
+    WHERE id=? AND role_id=? AND room=? AND channel='desktop'`).get(conversationId, roleId, room);
+  if (!match) throw Object.assign(Error('角色或对话已变化，请重新打开。'), {code: 'TURN_SCOPE'});
+  return {api: createCoreTurnApi(studio, {roleId, conversationId}), args};
+}
+
+export function createReviewDispatcher({studio, window, dialog, pets, integration, homeAway, registerRestore, openRestore, extensions, friend = false}) {
+  const dispatch = createCommandDispatcher({studio, window, dialog, bili: null});
+  const previewScene = () => studio.family.record()?.preview;
+  const projection = () => ({...integration.view(), whale: integration.appearance().whale});
+  let openingRestore = false;
+
+  return async (action, args) => {
+    if (studio.closed || typeof action !== 'string' || !reviewArguments(args)) return argumentError();
+    try {
+      if (JSON.stringify(args).length > 52000) return argumentError();
+      if (args.sceneId && args.sceneId === previewScene()) return unlabeled();
+      if ((action === 'family.mode' || action === 'family.send') && args.mode !== 'model') return unlabeled();
+      if (friend && action.startsWith('plugins.')) return unlabeled();
+      // Household events shown as real have a trusted desktop/world source.
+      // Full-candidate renderer writes go through room controls or bundled activities.
+      if (friend && extensions && action === 'home.apply') return unlabeled();
+      assertSafeModeCommand(studio.db, action, args);
+      if (friend && extensions?.handles(action)) return ok(await extensions.invoke(action, args));
+
+      if (isHomeAwayCommand(action)) {
+        if (!homeAway) return unlabeled();
+        return ok(homeAway.invoke(action, args));
+      }
+      const method = turnMethods.get(action);
+      if (method) {
+        const {api, args: boundArgs} = boundReviewTurn(studio, args);
+        return ok(api[method](boundArgs));
+      }
+
+      switch (action) {
+        case 'snapshot': {
+          if (!empty(args)) return argumentError();
+          const value = studio.snapshot(), connected = friend ? extensions?.state() : null;
+          return ok({...value,
+            groups: value.groups.filter(group => group.scene_id !== previewScene()),
+            integration: {review: true, portablePets: true, archive: false,
+               coreTurn: connected?.shareScope ?? null, coreShare: !!connected?.share,
+               ...(connected ? {extensions: connected} : {}),
+               ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
+              homeAway: homeAway?.status() ?? null}
+          });
+        }
+        case 'integration.view': return empty(args) ? ok(projection()) : argumentError();
+        case 'friend.demo.enable':
+          if (!friend || Reflect.ownKeys(args).length !== 1 || typeof args.roleId !== 'string') return unlabeled();
+          return ok(await studio.saveModel(friendDemoSettings(args.roleId)));
+        case 'persona.revision':
+          return friend ? ok(studio.db.personaRevision(args.roleId, args.version)) : unlabeled();
+        case 'recall.mode':
+          return friend && studio.recallLab ? ok(studio.recallLab.mode(args.mode)) : unlabeled();
+        case 'recall.basis':
+          return friend && studio.recallLab ? ok(studio.recallLab.basis(args)) : unlabeled();
+        case 'recall.source':
+          return friend && studio.recallLab ? ok(studio.recallLab.source(args)) : unlabeled();
+        case 'model.list': {
+          if (!friend) break;
+          const {settings} = studio.db.modelConfig(args.roleId) ?? {};
+          if (!settings?.baseUrl || isFriendDemoAddress(settings.baseUrl)) {
+            return fail('FRIEND_MODEL_LOCAL', '本机示例不读取服务商的模型列表。请先手填模型名并保存新的服务配置。');
+          }
+          if (args.baseUrl !== undefined && (typeof args.baseUrl !== 'string' || modelBase(args.baseUrl.trim()) !== modelBase(settings.baseUrl))) {
+            return fail('FRIEND_MODEL_ADDRESS', '请先保存当前服务地址和模型，再读取可用模型。');
+          }
+          return await dispatch(action, {roleId: args.roleId});
+        }
+        case 'model.save': {
+          const settings = args.settings ?? args;
+          if (!reviewArguments(settings) || typeof settings.baseUrl !== 'string' || settings.baseUrl.length > 500) {
+            return argumentError();
+          }
+          if (friend && (isFriendDemoAddress(settings.baseUrl.trim()) || settings.provider === FRIEND_DEMO_ID || settings.model === FRIEND_DEMO_ID)) {
+            return fail('FRIEND_MODEL_LOCAL', '本机示例可通过「切回本机示例」按钮启用。接入服务商时请填写实际地址和模型名。');
+          }
+          return await dispatch(action, args);
+        }
+        case 'runtime.budget':
+          if (args.policy?.automatic !== false) return argumentError();
+          break;
+        case 'integration.move': return ok(integration.move(args));
+        case 'integration.appearance': return ok(integration.appearance(args));
+        case 'pets.status': return empty(args) ? ok(pets.status()) : argumentError();
+        case 'pets.open':
+        case 'pets.legacy': return empty(args) ? ok(await pets.open()) : argumentError();
+        case 'pets.restore': return empty(args) ? ok(await pets.restore()) : argumentError();
+        case 'pets.hideMain': return empty(args) ? ok(await pets.hideMain()) : argumentError();
+        case 'pets.close': return empty(args) ? ok(pets.close()) : argumentError();
+        case 'review.backup.open': {
+          if (!empty(args)) return argumentError();
+          if (openingRestore) return fail('RESTORE_BUSY', '恢复副本选择窗口已打开。');
+          openingRestore = true;
+          try {
+            const selected = await dialog.showOpenDialog(window, {
+              title: '打开本评审版已生成的隔离恢复副本', properties: ['openFile'],
+              filters: [{name: '共栖资料库 life.sqlite', extensions: ['sqlite']}]
+            });
+            if (selected.canceled) return ok({cancelled: true});
+            const file = selected.filePaths?.[0];
+            if (typeof file !== 'string' || path.basename(file) !== 'life.sqlite') {
+              return fail('RESTORE_FILE', '请选择已恢复目录中的 life.sqlite。');
+            }
+            await openRestore(file);
+            return ok({opened: true});
+          } finally { openingRestore = false; }
+        }
+      }
+
+      if (!supported.has(action)) return unlabeled();
+      const payload = action === 'family.view' || action === 'family.setup' ? {...args, mode: 'model'} : args;
+      const result = await dispatch(action, payload);
+      if (friend && studio.recallLab && action === 'history' && result.ok && (!args.room || args.room === 'desktop')) {
+        result.value.recallMessageIds = studio.recallLab.ids(args.roleId, 'desktop', result.value.messages);
+      }
+      if (result.ok && action === 'maintenance.restore' && result.value.verified && !result.value.cancelled) {
+        if (safeModeStatus(studio.db).active) {
+          return fail('SAFE_MODE', ('隔离副本已生成，但安全模式未登记到当前评审档：' + result.value.directory).slice(0, 260));
+        }
+        await registerRestore(result.value.directory);
+      }
+      return result;
+    } catch (error) {
+      const code = typeof error.code === 'string' ? error.code : 'REVIEW_ACTION_FAILED';
+      return fail(code, String(error.message || '操作未完成').slice(0, 260));
+    }
+  };
+}

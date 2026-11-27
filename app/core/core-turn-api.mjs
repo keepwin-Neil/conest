@@ -1,0 +1,249 @@
+import {prepareRead} from './read-statement.mjs';
+import {transaction} from './role-models.mjs';
+import {fingerprint,runtimeError} from './runtime-state.mjs';
+import {storyReceipt} from './story-evidence.mjs';
+
+const owner = 'human:local-owner';
+const prefix = 'core.turn.v1:';
+const argumentError = () => runtimeError('TURN_ARGUMENTS','回合参数格式无效。');
+const scopeError = () => runtimeError('TURN_SCOPE','当前角色与私人桌面对话的授权不匹配。');
+const recordError = () => runtimeError('TURN_RECORD_INVALID','回合记录无法核对，请检查资料。');
+const busyError = () => runtimeError('TURN_TRANSACTION','请在当前资料事务结束后操作回合。');
+const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 160 &&
+  value.trim() === value && value.isWellFormed() && !/[\u0000-\u001f\u007f]/.test(value);
+const validText = value => typeof value === 'string' && value.length <= 10000 &&
+  value.trim().length > 0 && value.isWellFormed() && !value.includes('\0');
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const equalList = (a,b) => Array.isArray(a) && a.length === b.length && a.every((v,i) => v === b[i]);
+
+function fields(args, allowed) {
+  if (!isObject(args) || ![Object.prototype,null].includes(Object.getPrototypeOf(args)) ||
+      Reflect.ownKeys(args).some(name => !allowed.includes(name) ||
+        !Object.hasOwn(Object.getOwnPropertyDescriptor(args,name),'value'))) throw argumentError();
+  return args;
+}
+
+function jsonObject(value, invalid) {
+  let result;
+  try { result = JSON.parse(value); } catch { throw invalid(); }
+  if (!isObject(result)) throw invalid();
+  return result;
+}
+
+// A read-only lookup deliberately precedes any helper that might create a conversation.
+function existingScope(db, {roleId, conversationId, principal}) {
+  const row = prepareRead(db,`SELECT c.room,c.scene_id,c.route_json,c.audience_json
+    FROM conversations c JOIN roles r ON r.id=c.role_id JOIN scenes s ON s.id=c.scene_id
+    WHERE c.id=? AND r.id=? AND c.channel='desktop' AND c.audience_verified=1
+      AND s.kind='private' AND s.world_id IS NULL`).get(conversationId,roleId);
+  if (!row) throw scopeError();
+  const route = jsonObject(row.route_json,scopeError);
+  const expected = [principal,'role:'+roleId].sort();
+  let audience;
+  try { audience = JSON.parse(row.audience_json); } catch { throw scopeError(); }
+  const members = prepareRead(db,`SELECT principal FROM scene_members
+    WHERE scene_id=? AND state='active' ORDER BY principal`).all(row.scene_id);
+  if (route.kind !== 'desktop' || route.owner !== principal || route.room !== row.room ||
+      Object.keys(route).length !== 3 || !equalList(audience,expected) ||
+      !equalList(members.map(member => member.principal),expected)) throw scopeError();
+  return {roleId,conversationId,principal,sceneId:row.scene_id,room:row.room,route:JSON.stringify(route)};
+}
+
+function setting(db, key) {
+  const row = prepareRead(db,'SELECT value FROM settings WHERE key=?').get(key);
+  return row ? jsonObject(row.value,recordError) : null;
+}
+
+function scopedTask(db, scope, taskId) {
+  return prepareRead(db,`SELECT t.id,t.input_id,t.input_json,t.route_json,t.state,t.model_state,t.context_id
+    FROM runtime_tasks t JOIN runtime_order o ON o.task_id=t.id AND o.kind='task'
+    JOIN task_messages m ON m.task_id=t.id AND m.message_id=t.input_id AND m.phase='input'
+    WHERE t.id=? AND t.role_id=? AND t.conversation_id=? AND t.scene_id=? AND t.room=?
+      AND t.source='desktop' AND t.event_id IS NULL AND t.parent_id IS NULL`)
+    .get(taskId,scope.roleId,scope.conversationId,scope.sceneId,scope.room);
+}
+
+function checkedTurn(scope, record, submissionId, task, input) {
+  const binding = input?.coreTurn;
+  if (!record || !task || task.route_json !== scope.route || !isObject(binding) ||
+      record.taskId !== task.id || record.inputId !== task.input_id || input.messageId !== task.input_id ||
+      record.taskHash !== fingerprint(task.input_json) || record.format !== 1 || binding.format !== 1 ||
+      record.submissionId !== submissionId || binding.submissionId !== submissionId ||
+      typeof record.payloadHash !== 'string' || !/^[0-9a-f]{64}$/.test(record.payloadHash) ||
+      binding.payloadHash !== record.payloadHash ||
+      ['roleId','conversationId','sceneId','principal'].some(key => record[key] !== scope[key] || binding[key] !== scope[key])) {
+    throw recordError();
+  }
+  return {task,input,submissionId,payloadHash:record.payloadHash};
+}
+
+function publicState({task,submissionId}) {
+  return {turnId:task.id,submissionId,state:task.state};
+}
+
+function outputRows(db, scope, task, transport) {
+  return prepareRead(db,`SELECT m.id,s.id AS source_id,d.context_id
+    FROM task_messages t JOIN messages m ON m.id=t.message_id
+    LEFT JOIN content_sources s ON s.kind='message' AND s.ref_id=m.id
+      AND s.role_id=m.role_id AND s.conversation_id=?
+    LEFT JOIN message_derivations d ON d.message_id=m.id AND d.role_id=m.role_id
+    WHERE t.task_id=? AND t.phase='output' AND m.role_id=? AND m.room=?
+      AND m.speaker='assistant' AND m.source=? LIMIT 2`)
+    .all(scope.conversationId,task.id,scope.roleId,scope.room,transport);
+}
+
+function currentMessage(store, scope, row, task) {
+  if (!row?.source_id || !task.context_id || row.context_id !== task.context_id) return null;
+  try {
+    const source = store.memory.readSourceForContext(scope.roleId,scope.room,row.source_id);
+    return source.kind === 'message' && source.speaker === 'role:'+scope.roleId ? source.body : null;
+  } catch { return null; }
+}
+
+function currentDraft(store, scope, task, row) {
+  const {db} = store;
+  let metadata = {status:'withheld'};
+  try {
+    const receipt = storyReceipt(db,task.id), draft = receipt.event.draft;
+    if (!draft || !Number.isSafeInteger(draft.number) || draft.number < 1 || !row ||
+        draft.messageId !== row.id || draft.sourceId !== row.source_id ||
+        !task.context_id || row.context_id !== task.context_id) return metadata;
+    metadata = {...metadata,storyId:receipt.event.storyId,version:draft.number};
+    let text;
+    for (const ref of receipt.bindings) {
+      const proof = prepareRead(db,'SELECT version,body_hash FROM content_sources WHERE id=?').get(ref.sourceId);
+      if (!proof || proof.version !== ref.version || proof.body_hash !== ref.hash) return metadata;
+      const source = store.memory.readSourceForContext(scope.roleId,scope.room,ref.sourceId);
+      if (ref.sourceId === draft.sourceId) text = source.body;
+    }
+    return typeof text === 'string' ? {...metadata,status:'available',text} : metadata;
+  } catch { return metadata; }
+}
+
+function readOutputs(store, scope, {task,input}) {
+  const result = {turnId:task.id,state:task.state,reply:{status:'none'},draft:{status:'none'}};
+  if (task.state !== 'completed' || task.model_state !== 'completed') return result;
+  const isStory = input.action === 'story_turn';
+  const replies = outputRows(store.db,scope,task,isStory?'story-reply':'desktop');
+  const drafts = isStory ? outputRows(store.db,scope,task,'story-draft') : [];
+  const reply = replies.length === 1 ? replies[0] : null;
+  result.reply = reply ? {status:'withheld',messageId:reply.id} : {status:'withheld'};
+  if (drafts.length) result.draft = {status:'withheld'};
+
+  // Group both projections in one checked withdrawal read. Neither an audit
+  // body nor the model's return value is a fallback for an unavailable source.
+  try {
+    return store.withdrawals.read(() => {
+      const text = currentMessage(store,scope,reply,task);
+      return {...result,
+        reply:typeof text === 'string' ? {status:'available',messageId:reply.id,text} : result.reply,
+        draft:drafts.length === 1 ? currentDraft(store,scope,task,drafts[0]) : result.draft};
+    });
+  } catch { return result; }
+}
+
+/** The caller is the trusted host. Each operation uses only this bound private conversation. */
+export function createCoreTurnApi(studio, options) {
+  const {roleId,conversationId,principal=owner} = fields(options,['roleId','conversationId','principal']);
+  if (!validId(roleId) || !validId(conversationId) || principal !== owner) throw scopeError();
+  const store = studio.db, db = store.db, runner = studio.runner;
+  runner.assertOpen();
+  if (db.isTransaction) throw busyError();
+  const scope = existingScope(db,{roleId,conversationId,principal});
+  const scopeKey = prefix+fingerprint([roleId,conversationId,principal]);
+  const latestKey = scopeKey+':latest';
+  const submissionKey = id => scopeKey+':submission:'+fingerprint([id]);
+
+  const assertBound = () => {
+    runner.assertOpen();
+    if (db.isTransaction) throw busyError();
+    const current = existingScope(db,scope);
+    if (current.sceneId !== scope.sceneId || current.room !== scope.room || current.route !== scope.route) throw scopeError();
+  };
+  const bySubmission = id => {
+    const record = setting(db,submissionKey(id));
+    if (!record) return null;
+    if (!validId(record.taskId)) throw recordError();
+    const task = scopedTask(db,scope,record.taskId);
+    return checkedTurn(scope,record,id,task,task && jsonObject(task.input_json,recordError));
+  };
+  const byTurn = id => {
+    const task = scopedTask(db,scope,id);
+    if (!task) return null;
+    const input = jsonObject(task.input_json,recordError);
+    if (!Object.hasOwn(input,'coreTurn')) return null;
+    const submissionId = input.coreTurn?.submissionId;
+    if (!validId(submissionId)) throw recordError();
+    return checkedTurn(scope,setting(db,submissionKey(submissionId)),submissionId,task,input);
+  };
+  const reuse = (turn,payloadHash) => {
+    if (turn.payloadHash !== payloadHash) throw runtimeError('SUBMISSION_CONFLICT','该提交编号已绑定另一段正文。');
+    return {...publicState(turn),reused:true};
+  };
+
+  return Object.freeze({
+    submit(args) {
+      const {submissionId,text} = fields(args,['submissionId','text']);
+      if (!validId(submissionId) || !validText(text)) throw argumentError();
+      assertBound();
+      const payloadHash = fingerprint([text]);
+      const prior = bySubmission(submissionId);
+      if (prior) return reuse(prior,payloadHash);
+      let task, reused;
+      try {
+        transaction(db,() => {
+          const existing = bySubmission(submissionId);
+          if (existing) { reused = reuse(existing,payloadHash); return; }
+          // A task with a missing index entry should never become a new submission.
+          if (prepareRead(db,`SELECT 1 FROM runtime_tasks WHERE role_id=? AND conversation_id=?
+            AND source='desktop' AND CASE WHEN json_valid(input_json)
+              THEN json_extract(input_json,'$.coreTurn.submissionId') END=? LIMIT 1`)
+            .get(roleId,conversationId,submissionId)) throw recordError();
+          const binding = {format:1,roleId,conversationId,sceneId:scope.sceneId,principal,submissionId,payloadHash};
+          task = runner.createChatTask({roleId,room:scope.room,content:text},binding);
+          db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(submissionKey(submissionId),
+            JSON.stringify({...binding,taskId:task.id,inputId:task.input_id,taskHash:fingerprint(task.input_json)}));
+          store.setSetting(latestKey,{submissionId,turnId:task.id});
+        });
+      } catch (cause) {
+        if (typeof cause?.code === 'string' && !cause.code.startsWith('ERR_')) throw cause;
+        throw Object.assign(new Error('回合未能受理。',{cause}),{code:'TURN_SUBMIT_FAILED'});
+      }
+      if (reused) return reused;
+      // Only fresh, committed desktop input can cancel an in-flight contact.
+      try {
+        if (scope.room === 'desktop') studio.contacts.userActivity(roleId);
+      } catch {
+        // Receipt already committed. Don't run the model if contact fencing failed.
+        try { task = store.runtime.cancelTask(task.id,'CONTACT_ACTIVITY_FAILED'); } catch { /* preserve receipt */ }
+        return {...publicState({task,submissionId}),reused:false};
+      }
+      // The acknowledgement is durable even if scheduling is interrupted.
+      try { runner.schedule(task).catch(() => {}); } catch { /* runner recovery owns queued work */ }
+      return {...publicState({task,submissionId}),reused:false};
+    },
+    status(args = {}) {
+      fields(args,['turnId','submissionId']);
+      const hasTurn = Object.hasOwn(args,'turnId'), hasSubmission = Object.hasOwn(args,'submissionId');
+      if (hasTurn && hasSubmission || hasTurn && !validId(args.turnId) || hasSubmission && !validId(args.submissionId)) throw argumentError();
+      assertBound();
+      if (hasTurn || hasSubmission) {
+        const found = hasTurn ? byTurn(args.turnId) : bySubmission(args.submissionId);
+        return found ? publicState(found) : null;
+      }
+      const latest = setting(db,latestKey);
+      if (!latest) return null;
+      if (!validId(latest.submissionId) || !validId(latest.turnId)) throw recordError();
+      const found = bySubmission(latest.submissionId);
+      if (!found || found.task.id !== latest.turnId) throw recordError();
+      return publicState(found);
+    },
+    read(args) {
+      const {turnId} = fields(args,['turnId']);
+      if (!validId(turnId)) throw argumentError();
+      assertBound();
+      const found = byTurn(turnId);
+      return found ? readOutputs(store,scope,found) : null;
+    }
+  });
+}

@@ -1,0 +1,24 @@
+export function petBounds(saved,displays){
+  const available=displays.filter(d=>[d.workArea.x,d.workArea.y,d.workArea.width,d.workArea.height].every(Number.isFinite)&&d.workArea.width>0&&d.workArea.height>0);
+  if(!available.length)throw Error('当前没有可用的屏幕工作区。');
+  const display=available.find(d=>String(d.id)===String(saved?.displayId))||available[0],area=display.workArea;
+  const width=Math.min(480,area.width),height=Math.min(300,area.height);
+  const x=Number.isFinite(saved?.x)?saved.x:area.x+area.width-width-16;
+  const y=Number.isFinite(saved?.y)?saved.y:area.y+area.height-height-16;
+  return {x:Math.round(Math.max(area.x,Math.min(x,area.x+area.width-width))),y:Math.round(Math.max(area.y,Math.min(y,area.y+area.height-height))),width:Math.floor(width),height:Math.floor(height),displayId:display.id};
+}
+
+export function ownedFrame(event,window,host){
+  if(!window||window.isDestroyed()||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)return false;
+  try{const url=new URL(event.senderFrame.url);return url.protocol==='cohabit:'&&url.host===host&&['/','/index.html'].includes(url.pathname)&&!url.search;}catch{return false;}
+}
+
+export function petProjection(studio){
+  const db=studio.db,home=studio.family.record(),mode=db.setting('family.lastMode','preview')==='model'?'model':'preview';
+  const members=home?studio.family.members(home).map(m=>({id:m.id,key:m.key,name:m.name,ready:m.ready,paused:m.paused,busy:[...studio.jobs.values()].some(j=>j.roleId===m.id)})):[];
+  const scene=home?.[mode],active=studio.family.active?.sceneId===scene?studio.family.active:null;
+  return {mode,members,needsSetup:!home,speakerId:active?.speaker?.id||null,
+    paused:!!db.runtime.control('platform','all').paused,
+    roomStopped:!!scene&&(studio.family.groups.space(scene).state!=='active'||!!db.runtime.control('scene',scene).paused),
+    restricted:!!db.recoveryStatus()?.isolated||!!db.turnOrderStatus().externalBlocked||!!db.withdrawals.status().blocked||!!db.setting('offline.profile')};
+}

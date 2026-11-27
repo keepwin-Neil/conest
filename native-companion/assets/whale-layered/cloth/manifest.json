@@ -1,0 +1,93 @@
+{
+  "sourceSize": [
+    1097,
+    1434
+  ],
+  "foreground": "foreground.png",
+  "parts": [
+    {
+      "id": "hat_fin_l",
+      "title": "画面左帽鳍",
+      "file": "hat_fin_l.png",
+      "offset": [
+        143,
+        369
+      ],
+      "pivot": [
+        243,
+        402
+      ],
+      "kind": "hat"
+    },
+    {
+      "id": "hat_fin_r",
+      "title": "画面右帽鳍",
+      "file": "hat_fin_r.png",
+      "offset": [
+        818,
+        362
+      ],
+      "pivot": [
+        838,
+        395
+      ],
+      "kind": "hat"
+    },
+    {
+      "id": "hat_spray",
+      "title": "帽顶喷水",
+      "file": "hat_spray.png",
+      "offset": [
+        416,
+        28
+      ],
+      "pivot": [
+        538,
+        184
+      ],
+      "kind": "hat"
+    },
+    {
+      "id": "scarf_tail",
+      "title": "前围巾垂带",
+      "file": "scarf_tail.png",
+      "offset": [
+        608,
+        763
+      ],
+      "pivot": [
+        651,
+        785
+      ],
+      "kind": "scarf"
+    },
+    {
+      "id": "hair_tip_l",
+      "title": "画面左贴颊卷发尖",
+      "file": "hair_tip_l.png",
+      "offset": [
+        327,
+        688
+      ],
+      "pivot": [
+        372,
+        714
+      ],
+      "kind": "hair"
+    },
+    {
+      "id": "hair_tip_r",
+      "title": "画面右贴颊卷发尖",
+      "file": "hair_tip_r.png",
+      "offset": [
+        672,
+        682
+      ],
+      "pivot": [
+        733,
+        709
+      ],
+      "kind": "hair"
+    }
+  ]
+}

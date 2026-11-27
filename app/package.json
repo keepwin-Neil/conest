@@ -1,0 +1,35 @@
+{
+  "name": "cohabit-studio",
+  "productName": "共栖 · AI生活工作台",
+  "version": "0.27.0",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "description": "CoNest 共栖：本地优先的多角色 AI 小家，独立身份、私有记忆与共同纪事；QQ 为可选接入。",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "package": "node scripts/package.mjs",
+    "maintenance": "node scripts/maintenance.mjs",
+    "test:p0": "node --test test/p0.test.mjs",
+    "verify:p1a": "node scripts/verify-p1a.mjs",
+    "verify:p1b": "node scripts/verify-p1b.mjs",
+    "start:demo": "electron . --offline-demo",
+    "verify:simulation": "node scripts/verify-group-simulation.mjs",
+    "verify:withdrawals": "node scripts/verify-withdrawals.mjs",
+    "verify:repair": "node scripts/verify-turn-repair.mjs",
+    "verify:contact": "node scripts/verify-contact.mjs",
+    "verify:story": "node scripts/verify-story.mjs",
+    "verify:story-diagnostics": "node scripts/verify-story-diagnostics.mjs"
+  },
+  "dependencies": {
+    "ipaddr.js": "2.2.0",
+    "parse5": "7.3.0",
+    "sharp": "0.35.5",
+    "ws": "8.22.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.2.1"
+  }
+}
