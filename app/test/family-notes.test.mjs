@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Studio} from '../core/service.mjs';
 import {fakeVault} from './fake-vault.mjs';
 
 function fixture(){
-  const directory=fs.mkdtempSync(path.resolve('reports/family-notes-20261105/notebook-')),vault=fakeVault();
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'cohabit-family-notes-')),vault=fakeVault();
   const s=new Studio({directory,vault,autoEnrollNewWithdrawals:true,model:()=>{throw Error('Unexpected model');},connectorFactory:()=>{throw Error('Unexpected QQ');}});
   vault.bind(s.db);s.family.ensure();
   const save=(content,extra={})=>s.family.notes.save({content,binding:s.family.notes.view().binding,requestId:randomUUID(),...extra});

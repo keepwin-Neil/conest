@@ -1,5 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {Store} from '../core/database.mjs';import {MANUAL_RESOURCE_POLICY} from '../core/budget.mjs';
-const base=fileURLToPath(new URL('../reports/p2a-20261103/',import.meta.url)),run=fs.mkdtempSync(path.join(base,'budget-suite-'));let count=0;
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {Store} from '../core/database.mjs';import {MANUAL_RESOURCE_POLICY} from '../core/budget.mjs';
+const run=fs.mkdtempSync(path.join(os.tmpdir(),'cohabit-p2a-budget-'));let count=0;
 function fixture(now=()=>Date.now()){const directory=path.join(run,String(++count)),store=new Store(directory,{now}),role=store.saveRole({name:'预算角色',dailyLimit:2000000});store.publishModel({roleId:role.id,settings:{baseUrl:'https://example.invalid/v1',model:'synthetic',authMode:'none'}});return{directory,s:store,role,config:store.modelConfig(role.id)};}
 function policy(){const p=structuredClone(MANUAL_RESOURCE_POLICY);p.automatic=true;for(const cap of Object.values(p.limits)){cap.requests=100;cap.tokens=2000000;cap.images=100;cap.tools=100;}return p;}
 function attempt(f,options={}){const t=f.s.runtime.createTask({roleId:f.role.id,input:{text:'synthetic'},...options});f.s.runtime.claim(t.id);return{task:t,attempt:f.s.runtime.prepareAttempt(t.id,'model')};}

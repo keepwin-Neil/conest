@@ -8,7 +8,9 @@
   "description": "CoNest 共栖：本地优先的多角色 AI 小家，独立身份、私有记忆与共同纪事；QQ 为可选接入。",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.mjs",
+    "test": "node scripts/run-tests.mjs default",
+    "test:all": "node scripts/run-tests.mjs all",
+    "test:legacy": "node --test test/contact-compatibility.test.mjs test/memory-candidate-compatibility.test.mjs test/story-compatibility.test.mjs",
     "package": "node scripts/package.mjs",
     "maintenance": "node scripts/maintenance.mjs",
     "test:p0": "node --test test/p0.test.mjs",

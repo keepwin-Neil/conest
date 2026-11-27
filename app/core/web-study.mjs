@@ -203,6 +203,7 @@ export class WebStudy {
     }
     const note=this.savedNote(roleId,room,id,result?.messageId);
     if(note)note.usable=this.store.memory.memoryAvailable(roleId,room,note.id);
+    if(result)result.usable=result.usable!==false&&usable&&(!note||note.usable);
     return {...record,sourceId:row.id,usable,paragraphs:this.article(row,record),summary:result||null,note:note||null};
   }
   list(roleId,room='desktop'){
