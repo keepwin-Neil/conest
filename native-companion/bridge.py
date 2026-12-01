@@ -393,31 +393,13 @@ class NativeCompanion(win.NativePet if win else object):
             self._request_close()
             return 0
 
-    def _dispatch(self, hwnd, message, wparam, lparam):
+    def _dispatch_mouse_button(self, hwnd, message, wparam, lparam):
         live = self._whale
-        if message == win.WM_DESTROY:
-            self._closing = True
-            self._hwnd = None
-            self._stop.set()
-            live.close()
-            user32.PostQuitMessage(0)
-            return 0
-        if message == WM_CLOSE:
-            self._request_close()
-            return 0
-        if not self._hwnd or self._closing:
-            return user32.DefWindowProcW(hwnd, message, wparam, lparam)
-        if message == WM_INPUT_LINE:
-            self._consume_input()
-            return 0
         if message == WM_MOUSEACTIVATE:
             return MA_NOACTIVATE
         if message == win.WM_LBUTTONDOWN:
             live.down(self._mouse_point(hwnd, lparam), time.monotonic())
             user32.SetCapture(hwnd)
-            return 0
-        if message == win.WM_MOUSEMOVE and live.press:
-            live.motion(self._mouse_point(hwnd, lparam), time.monotonic(), self._move_existing_window)
             return 0
         if message == win.WM_LBUTTONUP:
             self._finish_press(self._mouse_point(hwnd, lparam))
@@ -434,6 +416,31 @@ class NativeCompanion(win.NativePet if win else object):
         if message == win.WM_RBUTTONUP:
             user32.PostMessageW(hwnd, WM_PET_MENU, wparam, lparam)
             return 0
+        return None
+
+    def _dispatch_mouse_hover(self, hwnd, message, lparam):
+        live = self._whale
+        if message == win.WM_MOUSEMOVE:
+            if live.press:
+                live.motion(self._mouse_point(hwnd, lparam), time.monotonic(), self._move_existing_window)
+                return 0
+            if not self._tracking:
+                track = win.TRACKMOUSEEVENT(ctypes.sizeof(win.TRACKMOUSEEVENT), win.TME_LEAVE, hwnd, 0)
+                self._tracking = bool(user32.TrackMouseEvent(ctypes.byref(track)))
+            self._hover = True
+            return 0
+        if message == win.WM_MOUSELEAVE:
+            self._hover = self._tracking = False
+            return 0
+        if message == win.WM_NCHITTEST:
+            return self._on_hit_test(lparam)
+        return None
+
+    def _dispatch_window(self, hwnd, message, wparam, lparam):
+        live = self._whale
+        if message == WM_INPUT_LINE:
+            self._consume_input()
+            return 0
         if message == WM_PET_MENU:
             self._menu(self._mouse_point(hwnd, lparam))
             return 0
@@ -446,19 +453,28 @@ class NativeCompanion(win.NativePet if win else object):
             self._place()
             live.on_visibility()
             return 0
-        if message == win.WM_MOUSEMOVE:
-            if not self._tracking:
-                track = win.TRACKMOUSEEVENT(ctypes.sizeof(win.TRACKMOUSEEVENT), win.TME_LEAVE, hwnd, 0)
-                self._tracking = bool(user32.TrackMouseEvent(ctypes.byref(track)))
-            self._hover = True
+        return None
+
+    def _dispatch(self, hwnd, message, wparam, lparam):
+        if message == win.WM_DESTROY:
+            self._closing = True
+            self._hwnd = None
+            self._stop.set()
+            self._whale.close()
+            user32.PostQuitMessage(0)
             return 0
-        if message == win.WM_MOUSELEAVE:
-            self._hover = self._tracking = False
+        if message == WM_CLOSE:
+            self._request_close()
             return 0
-        if message == win.WM_NCHITTEST:
-            hit = self._on_hit_test(lparam)
-            if hit is not None:
-                return hit
+        if not self._hwnd or self._closing:
+            return user32.DefWindowProcW(hwnd, message, wparam, lparam)
+        for result in (
+            self._dispatch_window(hwnd, message, wparam, lparam),
+            self._dispatch_mouse_button(hwnd, message, wparam, lparam),
+            self._dispatch_mouse_hover(hwnd, message, lparam),
+        ):
+            if result is not None:
+                return result
         return user32.DefWindowProcW(hwnd, message, wparam, lparam)
 
     def run(self):
