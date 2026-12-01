@@ -554,6 +554,65 @@ export class MemoryStore {
   _source(...args) {
     return this.withdrawalRead(() => this._checkedSource(...args));
   }
+  _assertPublicChoiceSource(source, body, meta, scope, proofs, trail) {
+    const {record: r} = completedCandidate(this.db, source.ref_id);
+    if (
+      r.format !== 2 ||
+      r.proposal.sourceId !== source.id ||
+      r.roleId !== scope.roleId ||
+      r.conversationId !== scope.conversation.id ||
+      r.sceneVersion !== scope.scene.version ||
+      r.content !== body ||
+      meta.speaker !== r.proposedBy
+    )
+      throw invalid();
+    const reply = this._source(r.answer.sourceId, scope, proofs, trail);
+    if (reply.body !== body || reply.source.version !== r.answer.version || reply.metadata.speaker !== r.proposedBy)
+      throw invalid();
+  }
+  _verifyMessageSourceProofs(source, derivation, scope, proofs, trail) {
+    const message = prepareRead(this.db, 'SELECT * FROM messages WHERE id=?').get(source.ref_id);
+    if (message.speaker === 'assistant') {
+      if (!derivation) throw invalid();
+      const parent = trail.checkOnly
+        ? prepareRead(this.db, 'SELECT * FROM scoped_contexts WHERE id=?').get(derivation.context_id)
+        : this._validatedContext(derivation.context_id, trail.validationCache || (trail.validationCache = new Map()))
+            .context;
+      if (
+        !parent ||
+        parent.status !== 'valid' ||
+        parent.role_id !== scope.roleId ||
+        parent.conversation_id !== scope.conversation.id
+      )
+        throw invalid();
+      this._addProof(proofs, 'D:' + parent.id, parent.dependencies_hash, contextStamp(parent));
+    }
+    if (this.groups) {
+      const group = this.groups.sourceEvidence(message, source, scope);
+      if (group) this._groupProof(group.post.id, scope, proofs, trail);
+    }
+  }
+  _verifyStoryProgressSource(source, body, meta, scope, proofs, trail) {
+    if (source.kind !== 'external') throw invalid();
+    const storyEvidence = storyProgressEvidence(this.db, meta.storyProgress.taskId);
+    if (
+      storyEvidence.roleId !== scope.roleId ||
+      storyEvidence.room !== scope.conversation.room ||
+      source.ref_id !== storyEvidence.id ||
+      meta.storyProgress.storyId !== storyEvidence.storyId ||
+      meta.storyProgress.receiptHash !== storyEvidence.receiptHash ||
+      body !== operationObservation(storyEvidence)
+    )
+      throw invalid();
+    for (const ref of storyEvidence.bindings) {
+      const current = prepareRead(this.db, 'SELECT version,body_hash FROM content_sources WHERE id=?').get(
+        ref.sourceId
+      );
+      if (!current || current.version !== ref.version || current.body_hash !== ref.hash) throw invalid();
+      this._source(ref.sourceId, scope, proofs, trail);
+    }
+    return storyEvidence;
+  }
   _checkedSource(sourceId, scope, proofs, trail = new Set()) {
     this.withdrawals?.assertUsable('source', sourceId);
     // Only one synchronous context-graph check owns this cache. A later check,
@@ -619,20 +678,7 @@ export class MemoryStore {
     const body = sourceBody(this.db, source, ownConversation);
     if (contentHash(body) !== source.body_hash) throw invalid();
     if (source.kind === PUBLIC_CHOICE_SOURCE) {
-      const {record: r} = completedCandidate(this.db, source.ref_id);
-      if (
-        r.format !== 2 ||
-        r.proposal.sourceId !== source.id ||
-        r.roleId !== scope.roleId ||
-        r.conversationId !== scope.conversation.id ||
-        r.sceneVersion !== scope.scene.version ||
-        r.content !== body ||
-        meta.speaker !== r.proposedBy
-      )
-        throw invalid();
-      const reply = this._source(r.answer.sourceId, scope, proofs, trail);
-      if (reply.body !== body || reply.source.version !== r.answer.version || reply.metadata.speaker !== r.proposedBy)
-        throw invalid();
+      this._assertPublicChoiceSource(source, body, meta, scope, proofs, trail);
     }
     const derivation =
       source.kind === 'message'
@@ -664,50 +710,10 @@ export class MemoryStore {
       attachments,
     ]);
     this._addProof(proofs, 'S:' + source.id, source.version, fingerprint);
-    if (source.kind === 'message') {
-      const message = prepareRead(this.db, 'SELECT speaker FROM messages WHERE id=?').get(source.ref_id);
-      if (message.speaker === 'assistant') {
-        if (!derivation) throw invalid();
-        const parent = trail.checkOnly
-          ? prepareRead(this.db, 'SELECT * FROM scoped_contexts WHERE id=?').get(derivation.context_id)
-          : this._validatedContext(derivation.context_id, trail.validationCache || (trail.validationCache = new Map()))
-              .context;
-        if (
-          !parent ||
-          parent.status !== 'valid' ||
-          parent.role_id !== scope.roleId ||
-          parent.conversation_id !== scope.conversation.id
-        )
-          throw invalid();
-        this._addProof(proofs, 'D:' + parent.id, parent.dependencies_hash, contextStamp(parent));
-      }
-    }
-    if (source.kind === 'message' && this.groups) {
-      const message = prepareRead(this.db, 'SELECT * FROM messages WHERE id=?').get(source.ref_id),
-        group = this.groups.sourceEvidence(message, source, scope);
-      if (group) this._groupProof(group.post.id, scope, proofs, trail);
-    }
-    let storyEvidence = null;
-    if (meta.storyProgress) {
-      if (source.kind !== 'external') throw invalid();
-      storyEvidence = storyProgressEvidence(this.db, meta.storyProgress.taskId);
-      if (
-        storyEvidence.roleId !== scope.roleId ||
-        storyEvidence.room !== scope.conversation.room ||
-        source.ref_id !== storyEvidence.id ||
-        meta.storyProgress.storyId !== storyEvidence.storyId ||
-        meta.storyProgress.receiptHash !== storyEvidence.receiptHash ||
-        body !== operationObservation(storyEvidence)
-      )
-        throw invalid();
-      for (const ref of storyEvidence.bindings) {
-        const current = prepareRead(this.db, 'SELECT version,body_hash FROM content_sources WHERE id=?').get(
-          ref.sourceId
-        );
-        if (!current || current.version !== ref.version || current.body_hash !== ref.hash) throw invalid();
-        this._source(ref.sourceId, scope, proofs, trail);
-      }
-    }
+    if (source.kind === 'message') this._verifyMessageSourceProofs(source, derivation, scope, proofs, trail);
+    const storyEvidence = meta.storyProgress
+      ? this._verifyStoryProgressSource(source, body, meta, scope, proofs, trail)
+      : null;
     const result = {source, body, metadata: meta, storyEvidence};
     if (sourceCache) {
       const captured = [...proofs.values()];
@@ -740,6 +746,61 @@ export class MemoryStore {
   }
   _memory(...args) {
     return this.withdrawalRead(() => this._checkedMemory(...args));
+  }
+  _verifyObservationMemory(row, claim, resolved, scope) {
+    if (claim.kind !== 'observation') {
+      if (claim.verification !== (claim.kind === 'fiction' ? 'fiction' : 'unverified')) throw invalid();
+      return;
+    }
+    if (claim.verification === 'system_evidence') {
+      if (resolved.length !== 1 || row.content !== resolved[0].body) throw invalid();
+      const evidence = resolved[0].storyEvidence;
+      if (evidence) {
+        if (
+          claim.createdBy !== 'role:' + scope.roleId ||
+          claim.creationMethod !== 'story_progress_choice' ||
+          JSON.stringify(claim.operation) !==
+            JSON.stringify(
+              classifyMemory({content: row.content, kind: 'observation'}, {operationEvidence: evidence}).operation
+            )
+        )
+          throw invalid();
+      } else if (resolved[0].source.kind === 'home_event') {
+        if (claim.creationMethod !== 'home_event' || claim.createdBy !== 'world:home') throw invalid();
+      } else if (resolved[0].source.kind !== 'model_operation') throw invalid();
+      return;
+    }
+    if (
+      claim.verification !== 'observed_statement' ||
+      !resolved.some(
+        s => ['message', 'owner_note', PUBLIC_CHOICE_SOURCE].includes(s.source.kind) && s.body.includes(row.content)
+      )
+    )
+      throw invalid();
+  }
+  _verifyRoleProposalMemory(id, row, claim, refs, scope, trail) {
+    const e = acceptedCandidate(this.db, claim.proposal?.id, id),
+      r = e.record,
+      original = this._source(candidateOrigin(r).sourceId, scope, new Map(), trail);
+    // Original input is already a required proof of the proposal's parent context.
+    // Check it here without imposing a new direct proof on compatible older contexts.
+    if (
+      r.roleId !== scope.roleId ||
+      r.conversationId !== scope.conversation.id ||
+      refs.length !== 1 ||
+      refs[0].id !== r.proposal.sourceId ||
+      row.content !== r.content ||
+      claim.kind !== 'observation' ||
+      claim.verification !== 'observed_statement' ||
+      claim.createdBy !== 'human:local-owner' ||
+      claim.proposedBy !== r.proposedBy ||
+      claim.acceptedBy !== 'human:local-owner' ||
+      claim.speaker !== original.metadata.speaker ||
+      claim.timeReferenceAt !== original.source.created ||
+      (r.format === 2 && claim.speaker !== r.proposedBy) ||
+      JSON.stringify(claim.proposal) !== JSON.stringify(proposalClaim(r))
+    )
+      throw invalid();
   }
   _checkedMemory(id, scope, proofs, trail = new Set()) {
     const row = prepareRead(
@@ -780,54 +841,9 @@ export class MemoryStore {
       if (!current || current.version !== ref.version || current.body_hash !== ref.hash) throw invalid();
       resolved.push(this._source(ref.id, scope, proofs, trail));
     }
-    if (claim.kind === 'observation') {
-      if (claim.verification === 'system_evidence') {
-        if (resolved.length !== 1 || row.content !== resolved[0].body) throw invalid();
-        const evidence = resolved[0].storyEvidence;
-        if (evidence) {
-          if (
-            claim.createdBy !== 'role:' + scope.roleId ||
-            claim.creationMethod !== 'story_progress_choice' ||
-            JSON.stringify(claim.operation) !==
-              JSON.stringify(
-                classifyMemory({content: row.content, kind: 'observation'}, {operationEvidence: evidence}).operation
-              )
-          )
-            throw invalid();
-        } else if (resolved[0].source.kind === 'home_event') {
-          if (claim.creationMethod !== 'home_event' || claim.createdBy !== 'world:home') throw invalid();
-        } else if (resolved[0].source.kind !== 'model_operation') throw invalid();
-      } else if (
-        claim.verification !== 'observed_statement' ||
-        !resolved.some(
-          s => ['message', 'owner_note', PUBLIC_CHOICE_SOURCE].includes(s.source.kind) && s.body.includes(row.content)
-        )
-      )
-        throw invalid();
-    } else if (claim.verification !== (claim.kind === 'fiction' ? 'fiction' : 'unverified')) throw invalid();
+    this._verifyObservationMemory(row, claim, resolved, scope);
     if (claim.creationMethod === 'role_proposal_owner_accepted') {
-      const e = acceptedCandidate(this.db, claim.proposal?.id, id),
-        r = e.record,
-        original = this._source(candidateOrigin(r).sourceId, scope, new Map(), trail);
-      // Original input is already a required proof of the proposal's parent context.
-      // Check it here without imposing a new direct proof on compatible older contexts.
-      if (
-        r.roleId !== scope.roleId ||
-        r.conversationId !== scope.conversation.id ||
-        refs.length !== 1 ||
-        refs[0].id !== r.proposal.sourceId ||
-        row.content !== r.content ||
-        claim.kind !== 'observation' ||
-        claim.verification !== 'observed_statement' ||
-        claim.createdBy !== 'human:local-owner' ||
-        claim.proposedBy !== r.proposedBy ||
-        claim.acceptedBy !== 'human:local-owner' ||
-        claim.speaker !== original.metadata.speaker ||
-        claim.timeReferenceAt !== original.source.created ||
-        (r.format === 2 && claim.speaker !== r.proposedBy) ||
-        JSON.stringify(claim.proposal) !== JSON.stringify(proposalClaim(r))
-      )
-        throw invalid();
+      this._verifyRoleProposalMemory(id, row, claim, refs, scope, trail);
     }
     this._addProof(
       proofs,
@@ -1301,6 +1317,356 @@ export class MemoryStore {
   buildContext(...args) {
     return this.withdrawalRead(() => this._buildContext(...args));
   }
+  _collectContextCandidates({roleId, room, scope, resolution, recallLab, attempt, onSuppressed}) {
+    const candidates = [];
+    const collect = (kind, fn) => {
+      const ownProofs = new Map();
+      try {
+        const memory = fn(ownProofs);
+        candidates.push({kind, memory, proofs: ownProofs});
+      } catch {
+        onSuppressed();
+      }
+    };
+    // Notebook originals must use the same shared grants as the other family members.
+    const notebookEntry = prepareRead(this.db, 'SELECT 1 FROM settings WHERE key=?');
+    for (const m of this.listMemories(roleId, room)) {
+      if (notebookEntry.get('family.note.' + m.id)) continue;
+      collect('personal', map => {
+        const allowed = this._memory(m.id, scope, map, resolution);
+        return {
+          id: m.id,
+          content: allowed.content,
+          claim: allowed.claim,
+          webDerived: allowed.webDerived,
+          recordedAt: allowed.created,
+          label: memoryLabel(allowed.claim),
+          ...(recallLab ? {versionId: allowed.id} : {}),
+        };
+      });
+    }
+    let groupPersona = null;
+    if (this.groups?.isGroupChannel(scope.conversation.channel)) {
+      const member = prepareRead(
+        this.db,
+        'SELECT public_source_id FROM group_participants WHERE scene_id=? AND role_id=?'
+      ).get(scope.sceneId, roleId);
+      if (member?.public_source_id) {
+        const allowed = attempt(map => this._source(member.public_source_id, scope, map, resolution));
+        if (allowed) groupPersona = allowed.body;
+      }
+      for (const id of this.groups.shared(scope)) {
+        collect('shared', map => {
+          const g = this.groups.shareEvidence(id, scope);
+          this._addProof(map, 'G:' + id, g.version, g.fingerprint);
+          const created = prepareRead(this.db, 'SELECT created FROM share_proposals WHERE id=?').get(id).created;
+          return {
+            id,
+            content: g.view.summary,
+            claim: g.view.claim,
+            recordedAt: created,
+            label: '获准共享摘要 · ' + memoryLabel(g.view.claim),
+          };
+        });
+      }
+    }
+    return {candidates, groupPersona};
+  }
+  _surfaceHomeRecent(roleId, candidates, proofs) {
+    // 家里最近发生的事：只取已通过来源复核的候选；凭据一并记入上下文，
+    // 撤回时这份上下文会一起作废。刚提过的由家庭状态那边的冷却挡掉。
+    const homeRecent = [];
+    const homeCandidates = [...candidates]
+      .filter(c => c.memory?.claim?.sourceKind === 'home_event')
+      .sort((a, b) => b.memory.recordedAt - a.memory.recordedAt)
+      .map(candidate => {
+        const proofKey = [...candidate.proofs.keys()].find(key => key.startsWith('S:'));
+        const sourceId = proofKey ? proofKey.slice(2) : null;
+        const eventId = sourceId
+          ? prepareRead(this.db, 'SELECT ref_id FROM content_sources WHERE id=?').get(sourceId)?.ref_id
+          : null;
+        return {candidate, eventId};
+      })
+      .filter(item => !!item.eventId);
+    const allowedEventIds = this.homeEventAllowed
+      ? new Set(
+          this.homeEventAllowed(
+            roleId,
+            homeCandidates.map(item => item.eventId)
+          )
+        )
+      : null;
+    const surfacedEventIds = [];
+    for (const {candidate, eventId} of homeCandidates) {
+      if (homeRecent.length >= 2) break;
+      if (allowedEventIds && !allowedEventIds.has(eventId)) continue;
+      if (proofs.size + candidate.proofs.size > MAX_PROOFS - 2) break;
+      for (const [key, proof] of candidate.proofs) proofs.set(key, proof);
+      homeRecent.push({
+        content: candidate.memory.content,
+        at: candidate.memory.claim.timeReferenceAt || candidate.memory.recordedAt,
+      });
+      surfacedEventIds.push(eventId);
+    }
+    if (surfacedEventIds.length && this.homeEventSurfaced) this.homeEventSurfaced(roleId, surfacedEventIds);
+    return homeRecent;
+  }
+  _findTimeClarification({
+    roleId,
+    scope,
+    taskId,
+    inputId,
+    query,
+    maxHistoryChars,
+    candidates,
+    ranked,
+    resolution,
+    attempt,
+  }) {
+    // Optional continuity must give both history sources and the chosen memory
+    // a place in the same proof budget. An unavailable pair leaves ordinary recall intact.
+    let continuation;
+    try {
+      continuation = timeClarificationCandidate({
+        db: this.db,
+        scope,
+        taskId,
+        inputId,
+        query,
+        candidates,
+        maxHistoryChars,
+        readSource: (messageId, map) => {
+          const source = prepareRead(
+            this.db,
+            "SELECT id FROM content_sources WHERE kind='message' AND ref_id=? AND role_id=? AND conversation_id=?"
+          ).get(messageId, roleId, scope.conversation.id);
+          if (!source) throw invalid();
+          return this._source(source.id, scope, map, resolution);
+        },
+      });
+    } catch {
+      continuation = null;
+    }
+    if (!continuation) return null;
+    return attempt(map => {
+      for (const proof of [...continuation.proofs.values(), ...continuation.candidate.proofs.values()]) {
+        this._addProof(map, proof.source_key, proof.version, proof.fingerprint);
+      }
+      return ranked.find(candidate => candidate.memory.id === continuation.candidate.memory.id);
+    });
+  }
+  _resolveRecallMemories({
+    roleId,
+    scope,
+    taskId,
+    inputId,
+    query,
+    maxHistoryChars,
+    markRecall,
+    recallLab,
+    candidates,
+    ranked,
+    resolution,
+    attempt,
+  }) {
+    const annotate =
+      markRecall &&
+      scope.conversation.room === 'desktop' &&
+      scope.conversation.channel === 'desktop' &&
+      scope.scene.kind === 'private';
+    const continued = annotate
+      ? this._findTimeClarification({
+          roleId,
+          scope,
+          taskId,
+          inputId,
+          query,
+          maxHistoryChars,
+          candidates,
+          ranked,
+          resolution,
+          attempt,
+        })
+      : null;
+    const ordered = continued ? [continued, ...ranked.filter(candidate => candidate !== continued)] : ranked;
+    const testing = annotate && recallLab;
+    const hybrid =
+      testing && recallLab.mode === 'hybrid'
+        ? hybridRecall(candidates, query, {
+            continued,
+            similarity: recallLab.similarity && (candidate => recallLab.similarity(query, candidate)),
+          })
+        : null;
+    let options = [];
+    if (hybrid?.choiceEvidence?.length === 2) {
+      options =
+        attempt(map => {
+          for (const candidate of hybrid.choiceEvidence) {
+            for (const [key, proof] of candidate.proofs) this._addProof(map, key, proof.version, proof.fingerprint);
+          }
+          return hybrid.options;
+        }) || [];
+    }
+    const chosenAll =
+      hybrid?.items ||
+      selectMemories(ordered).map(candidate => ({
+        candidate,
+        method: candidate === continued ? 'time' : candidate.score > 0 ? 'text' : 'background',
+      }));
+    // The recall lab keeps its explicit background-fill comparison. Ordinary
+    // private desktop chat only receives memories that actually matched; recent
+    // unrelated notes must not become hidden context or hard evidence dependencies.
+    const personalDesktop = scope.conversation.channel === 'desktop' && scope.scene.kind === 'private';
+    const chosen = testing || !personalDesktop ? chosenAll : chosenAll.filter(({method}) => method !== 'background');
+    const labels = {
+      time: '接续上轮时间澄清',
+      text: '文字线索匹配',
+      concept: '中文概念匹配',
+      embedding: '本机向量匹配',
+      background: '近期补齐（本轮无匹配）',
+    };
+    const memories = [];
+    let matched = 0;
+    for (const {candidate, method} of chosen) {
+      const allowed = attempt(map => {
+        for (const [key, proof] of candidate.proofs) this._addProof(map, key, proof.version, proof.fingerprint);
+        return candidate.memory;
+      });
+      if (!allowed) continue;
+      if (hybrid ? method !== 'background' : candidate.score > 0) matched++;
+      memories.push(
+        annotate ? {...allowed, recallReason: labels[method], ...(testing ? {recallMethod: method} : {})} : allowed
+      );
+    }
+    const recall = {
+      eligible: candidates.length,
+      selected: memories.length,
+      matched,
+      limited: candidates.length > memories.length,
+      ...(annotate ? {annotated: true} : {}),
+      ...(continued ? {continuedTime: true} : {}),
+    };
+    if (testing) {
+      const decision = hybrid
+        ? hybrid.decision === 'matched' && !matched
+          ? 'clarify'
+          : hybrid.decision
+        : matched || continued
+          ? 'matched'
+          : isRecallQuestion(query)
+            ? 'clarify'
+            : 'background';
+      const reason = hybrid
+        ? hybrid.decision === 'matched' && !matched
+          ? 'no-match'
+          : hybrid.reason
+        : decision === 'matched'
+          ? 'matched'
+          : decision === 'clarify'
+            ? 'no-match'
+            : 'recent';
+      recall.lab = {
+        mode: recallLab.mode,
+        engine: recallLab.similarity ? 'embedding' : 'concept',
+        decision,
+        reason,
+        options,
+      };
+    }
+    return {memories, recall};
+  }
+  _collectContextHistory({
+    roleId,
+    room,
+    scope,
+    inputId,
+    taskId,
+    contact,
+    maxHistoryChars,
+    resolution,
+    attempt,
+    onSuppressed,
+  }) {
+    const history = [];
+    let remaining = maxHistoryChars;
+    const rows = contact
+      ? historyForContactTask(this.db, {roleId, room, taskId})
+      : this.groups?.isGroupChannel(scope.conversation.channel)
+        ? this.groups.history(roleId, room, inputId, taskId)
+        : historyForTurn(this.db, {roleId, room, inputId, taskId});
+    for (const m of rows) {
+      if (remaining <= 0 || history.length >= 18) break;
+      const source = prepareRead(this.db, "SELECT id FROM content_sources WHERE kind='message' AND ref_id=?").get(m.id);
+      if (!source) {
+        onSuppressed();
+        continue;
+      }
+      const allowed = attempt(map => this._source(source.id, scope, map, resolution));
+      if (allowed) {
+        const content = allowed.body.slice(-Math.min(remaining, 1800));
+        history.unshift({role: m.speaker === 'assistant' ? 'assistant' : 'user', content});
+        remaining -= content.length;
+      }
+    }
+    return history;
+  }
+  _assertContextTailProofs({
+    roleId,
+    scope,
+    taskId,
+    inputId,
+    webSourceId,
+    contact,
+    requiredSources,
+    requiredMemories,
+    proofs,
+    resolution,
+  }) {
+    for (const sourceId of requiredSources) this._source(sourceId, scope, proofs, resolution);
+    for (const memoryId of requiredMemories) this._memory(memoryId, scope, proofs, resolution);
+    if (proofs.size > MAX_PROOFS - 2) throw invalid();
+    if (inputId) {
+      const input = prepareRead(
+        this.db,
+        "SELECT id FROM content_sources WHERE kind='message' AND ref_id=? AND role_id=?"
+      ).get(inputId, roleId);
+      if (!input) throw invalid();
+      this._source(input.id, scope, proofs);
+    } else if (
+      !contact &&
+      (!webSourceId ||
+        !prepareRead(this.db, 'SELECT 1 FROM study_drafts WHERE task_id=? AND source_id=?').get(taskId, webSourceId))
+    )
+      throw invalid();
+    const account = this._accountProof(scope.route);
+    if (account) {
+      if (account.role_id !== roleId) throw invalid();
+      this._addProof(proofs, 'A:' + account.id, 1, digest(account));
+    }
+  }
+  _persistScopedContext({id, roleId, scope, proofs, requestId}) {
+    const dependencies = [...proofs.values()];
+    this.db
+      .prepare('INSERT INTO scoped_contexts VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(
+        id,
+        roleId,
+        scope.conversation.id,
+        scope.sceneId,
+        scope.scene.version,
+        scope.conversation.audience_json,
+        scope.conversation.route_json,
+        proofDigest(dependencies),
+        'valid',
+        null,
+        Date.now()
+      );
+    for (const proof of dependencies)
+      this.db
+        .prepare('INSERT INTO context_sources VALUES(?,?,?,?)')
+        .run(id, proof.source_key, proof.version, proof.fingerprint);
+    if (requestId) this.db.prepare('INSERT INTO request_contexts VALUES(?,?,?)').run(requestId, id, roleId);
+  }
   _buildContext(
     roleId,
     room,
@@ -1335,14 +1701,14 @@ export class MemoryStore {
         inputId === null && !webSourceId && taskId && this.assertContactTask?.(taskId, roleId, room) === true;
       if (!inputId && !webSourceId && !contact) throw invalid();
       const proofs = new Map(),
-        memories = [],
-        history = [],
         resolution = new Set(),
-        homeRecent = [],
         role = prepareRead(this.db, 'SELECT * FROM roles WHERE id=?').get(roleId);
       let persona = '',
         suppressed = 0,
-        recall = null;
+        recall = null,
+        memories = [],
+        history = [],
+        homeRecent = [];
       const id = randomUUID();
       let ownerDecisions;
       if (ownerMemoryDecisions && inputId && !webSourceId && !contact) {
@@ -1364,6 +1730,9 @@ export class MemoryStore {
           suppressed++;
         }
       }
+      const onSuppressed = () => {
+        suppressed++;
+      };
       const attempt = fn => {
         const candidate = new Map(proofs);
         try {
@@ -1394,260 +1763,57 @@ export class MemoryStore {
           if (!input) throw invalid();
           query = this._source(input.id, scope, proofs).body;
         }
-        const candidates = [];
-        const collect = (kind, fn) => {
-          const ownProofs = new Map();
-          try {
-            const memory = fn(ownProofs);
-            candidates.push({kind, memory, proofs: ownProofs});
-          } catch {
-            suppressed++;
-          }
-        };
-        // Notebook originals must use the same shared grants as the other family members.
-        const notebookEntry = prepareRead(this.db, 'SELECT 1 FROM settings WHERE key=?');
-        for (const m of this.listMemories(roleId, room)) {
-          if (notebookEntry.get('family.note.' + m.id)) continue;
-          collect('personal', map => {
-            const allowed = this._memory(m.id, scope, map, resolution);
-            return {
-              id: m.id,
-              content: allowed.content,
-              claim: allowed.claim,
-              webDerived: allowed.webDerived,
-              recordedAt: allowed.created,
-              label: memoryLabel(allowed.claim),
-              ...(recallLab ? {versionId: allowed.id} : {}),
-            };
-          });
-        }
-        if (this.groups?.isGroupChannel(scope.conversation.channel)) {
-          const member = prepareRead(
-            this.db,
-            'SELECT public_source_id FROM group_participants WHERE scene_id=? AND role_id=?'
-          ).get(scope.sceneId, roleId);
-          if (member?.public_source_id) {
-            const allowed = attempt(map => this._source(member.public_source_id, scope, map, resolution));
-            if (allowed) persona = allowed.body;
-          }
-          for (const id of this.groups.shared(scope))
-            collect('shared', map => {
-              const g = this.groups.shareEvidence(id, scope);
-              this._addProof(map, 'G:' + id, g.version, g.fingerprint);
-              const created = prepareRead(this.db, 'SELECT created FROM share_proposals WHERE id=?').get(id).created;
-              return {
-                id,
-                content: g.view.summary,
-                claim: g.view.claim,
-                recordedAt: created,
-                label: '获准共享摘要 · ' + memoryLabel(g.view.claim),
-              };
-            });
-        }
+        const {candidates, groupPersona} = this._collectContextCandidates({
+          roleId,
+          room,
+          scope,
+          resolution,
+          recallLab,
+          attempt,
+          onSuppressed,
+        });
+        if (groupPersona !== null) persona = groupPersona;
         const ranked = rankMemories(candidates, query);
-        // 家里最近发生的事：只取已通过来源复核的候选；凭据一并记入上下文，
-        // 撤回时这份上下文会一起作废。刚提过的由家庭状态那边的冷却挡掉。
-        const homeCandidates = [...candidates]
-          .filter(c => c.memory?.claim?.sourceKind === 'home_event')
-          .sort((a, b) => b.memory.recordedAt - a.memory.recordedAt)
-          .map(candidate => {
-            const proofKey = [...candidate.proofs.keys()].find(key => key.startsWith('S:'));
-            const sourceId = proofKey ? proofKey.slice(2) : null;
-            const eventId = sourceId
-              ? prepareRead(this.db, 'SELECT ref_id FROM content_sources WHERE id=?').get(sourceId)?.ref_id
-              : null;
-            return {candidate, eventId};
-          })
-          .filter(item => !!item.eventId);
-        const allowedEventIds = this.homeEventAllowed
-          ? new Set(
-              this.homeEventAllowed(
-                roleId,
-                homeCandidates.map(item => item.eventId)
-              )
-            )
-          : null;
-        const surfacedEventIds = [];
-        for (const {candidate, eventId} of homeCandidates) {
-          if (homeRecent.length >= 2) break;
-          if (allowedEventIds && !allowedEventIds.has(eventId)) continue;
-          if (proofs.size + candidate.proofs.size > MAX_PROOFS - 2) break;
-          for (const [key, proof] of candidate.proofs) proofs.set(key, proof);
-          homeRecent.push({
-            content: candidate.memory.content,
-            at: candidate.memory.claim.timeReferenceAt || candidate.memory.recordedAt,
-          });
-          surfacedEventIds.push(eventId);
-        }
-        if (surfacedEventIds.length && this.homeEventSurfaced) this.homeEventSurfaced(roleId, surfacedEventIds);
-        const annotate =
-          markRecall &&
-          scope.conversation.room === 'desktop' &&
-          scope.conversation.channel === 'desktop' &&
-          scope.scene.kind === 'private';
-        let continued = null;
-        if (annotate) {
-          // Optional continuity must give both history sources and the chosen memory
-          // a place in the same proof budget. An unavailable pair leaves ordinary recall intact.
-          let continuation;
-          try {
-            continuation = timeClarificationCandidate({
-              db: this.db,
-              scope,
-              taskId,
-              inputId,
-              query,
-              candidates,
-              maxHistoryChars,
-              readSource: (messageId, map) => {
-                const source = prepareRead(
-                  this.db,
-                  "SELECT id FROM content_sources WHERE kind='message' AND ref_id=? AND role_id=? AND conversation_id=?"
-                ).get(messageId, roleId, scope.conversation.id);
-                if (!source) throw invalid();
-                return this._source(source.id, scope, map, resolution);
-              },
-            });
-          } catch {
-            continuation = null;
-          }
-          if (continuation)
-            continued = attempt(map => {
-              for (const proof of [...continuation.proofs.values(), ...continuation.candidate.proofs.values()]) {
-                this._addProof(map, proof.source_key, proof.version, proof.fingerprint);
-              }
-              return ranked.find(candidate => candidate.memory.id === continuation.candidate.memory.id);
-            });
-        }
-        const ordered = continued ? [continued, ...ranked.filter(candidate => candidate !== continued)] : ranked;
-        const testing = annotate && recallLab;
-        const hybrid =
-          testing && recallLab.mode === 'hybrid'
-            ? hybridRecall(candidates, query, {
-                continued,
-                similarity: recallLab.similarity && (candidate => recallLab.similarity(query, candidate)),
-              })
-            : null;
-        let options = [];
-        if (hybrid?.choiceEvidence?.length === 2) {
-          options =
-            attempt(map => {
-              for (const candidate of hybrid.choiceEvidence) {
-                for (const [key, proof] of candidate.proofs) this._addProof(map, key, proof.version, proof.fingerprint);
-              }
-              return hybrid.options;
-            }) || [];
-        }
-        const chosenAll =
-          hybrid?.items ||
-          selectMemories(ordered).map(candidate => ({
-            candidate,
-            method: candidate === continued ? 'time' : candidate.score > 0 ? 'text' : 'background',
-          }));
-        // The recall lab keeps its explicit background-fill comparison. Ordinary
-        // private desktop chat only receives memories that actually matched; recent
-        // unrelated notes must not become hidden context or hard evidence dependencies.
-        const personalDesktop = scope.conversation.channel === 'desktop' && scope.scene.kind === 'private';
-        const chosen =
-          testing || !personalDesktop ? chosenAll : chosenAll.filter(({method}) => method !== 'background');
-        let matched = 0;
-        const labels = {
-          time: '接续上轮时间澄清',
-          text: '文字线索匹配',
-          concept: '中文概念匹配',
-          embedding: '本机向量匹配',
-          background: '近期补齐（本轮无匹配）',
-        };
-        for (const {candidate, method} of chosen) {
-          const allowed = attempt(map => {
-            for (const [key, proof] of candidate.proofs) this._addProof(map, key, proof.version, proof.fingerprint);
-            return candidate.memory;
-          });
-          if (!allowed) continue;
-          if (hybrid ? method !== 'background' : candidate.score > 0) matched++;
-          memories.push(
-            annotate ? {...allowed, recallReason: labels[method], ...(testing ? {recallMethod: method} : {})} : allowed
-          );
-        }
-        recall = {
-          eligible: candidates.length,
-          selected: memories.length,
-          matched,
-          limited: candidates.length > memories.length,
-          ...(annotate ? {annotated: true} : {}),
-          ...(continued ? {continuedTime: true} : {}),
-        };
-        if (testing) {
-          const decision = hybrid
-            ? hybrid.decision === 'matched' && !matched
-              ? 'clarify'
-              : hybrid.decision
-            : matched || continued
-              ? 'matched'
-              : isRecallQuestion(query)
-                ? 'clarify'
-                : 'background';
-          const reason = hybrid
-            ? hybrid.decision === 'matched' && !matched
-              ? 'no-match'
-              : hybrid.reason
-            : decision === 'matched'
-              ? 'matched'
-              : decision === 'clarify'
-                ? 'no-match'
-                : 'recent';
-          recall.lab = {
-            mode: recallLab.mode,
-            engine: recallLab.similarity ? 'embedding' : 'concept',
-            decision,
-            reason,
-            options,
-          };
-        }
-        let remaining = maxHistoryChars;
-        const rows = contact
-          ? historyForContactTask(this.db, {roleId, room, taskId})
-          : this.groups?.isGroupChannel(scope.conversation.channel)
-            ? this.groups.history(roleId, room, inputId, taskId)
-            : historyForTurn(this.db, {roleId, room, inputId, taskId});
-        for (const m of rows) {
-          if (remaining <= 0 || history.length >= 18) break;
-          const source = prepareRead(this.db, "SELECT id FROM content_sources WHERE kind='message' AND ref_id=?").get(
-            m.id
-          );
-          if (!source) {
-            suppressed++;
-            continue;
-          }
-          const allowed = attempt(map => this._source(source.id, scope, map, resolution));
-          if (allowed) {
-            const content = allowed.body.slice(-Math.min(remaining, 1800));
-            history.unshift({role: m.speaker === 'assistant' ? 'assistant' : 'user', content});
-            remaining -= content.length;
-          }
-        }
+        homeRecent = this._surfaceHomeRecent(roleId, candidates, proofs);
+        ({memories, recall} = this._resolveRecallMemories({
+          roleId,
+          scope,
+          taskId,
+          inputId,
+          query,
+          maxHistoryChars,
+          markRecall,
+          recallLab,
+          candidates,
+          ranked,
+          resolution,
+          attempt,
+        }));
+        history = this._collectContextHistory({
+          roleId,
+          room,
+          scope,
+          inputId,
+          taskId,
+          contact,
+          maxHistoryChars,
+          resolution,
+          attempt,
+          onSuppressed,
+        });
       }
-      for (const sourceId of requiredSources) this._source(sourceId, scope, proofs, resolution);
-      for (const memoryId of requiredMemories) this._memory(memoryId, scope, proofs, resolution);
-      if (proofs.size > MAX_PROOFS - 2) throw invalid();
-      if (inputId) {
-        const input = prepareRead(
-          this.db,
-          "SELECT id FROM content_sources WHERE kind='message' AND ref_id=? AND role_id=?"
-        ).get(inputId, roleId);
-        if (!input) throw invalid();
-        this._source(input.id, scope, proofs);
-      } else if (
-        !contact &&
-        (!webSourceId ||
-          !prepareRead(this.db, 'SELECT 1 FROM study_drafts WHERE task_id=? AND source_id=?').get(taskId, webSourceId))
-      )
-        throw invalid();
-      const account = this._accountProof(scope.route);
-      if (account) {
-        if (account.role_id !== roleId) throw invalid();
-        this._addProof(proofs, 'A:' + account.id, 1, digest(account));
-      }
+      this._assertContextTailProofs({
+        roleId,
+        scope,
+        taskId,
+        inputId,
+        webSourceId,
+        contact,
+        requiredSources,
+        requiredMemories,
+        proofs,
+        resolution,
+      });
       // A dated digest is private memory, not a global snapshot attached after proof collection.
       const homeDays =
         !webSourceId &&
@@ -1657,27 +1823,7 @@ export class MemoryStore {
         this.homeDayDigest
           ? this.homeDayDigest(roleId, event => attempt(map => this.homeMemory(event, scope, map)?.content) || null)
           : [];
-      const dependencies = [...proofs.values()];
-      this.db
-        .prepare('INSERT INTO scoped_contexts VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-        .run(
-          id,
-          roleId,
-          scope.conversation.id,
-          scope.sceneId,
-          scope.scene.version,
-          scope.conversation.audience_json,
-          scope.conversation.route_json,
-          proofDigest(dependencies),
-          'valid',
-          null,
-          Date.now()
-        );
-      for (const proof of dependencies)
-        this.db
-          .prepare('INSERT INTO context_sources VALUES(?,?,?,?)')
-          .run(id, proof.source_key, proof.version, proof.fingerprint);
-      if (requestId) this.db.prepare('INSERT INTO request_contexts VALUES(?,?,?)').run(requestId, id, roleId);
+      this._persistScopedContext({id, roleId, scope, proofs, requestId});
       return {
         id,
         roleName: role.name,
@@ -1697,6 +1843,42 @@ export class MemoryStore {
   _validatedContext(...args) {
     return this.withdrawalRead(() => this._checkedContext(...args));
   }
+  _verifyContextProof(proof, context, scope, checked, mode, pending, ownerProfileBox) {
+    const key = proof.source_key;
+    if (typeof key !== 'string' || key.length > 180 || !/^[SMADGEXR]:[A-Za-z0-9_-]+$/.test(key)) throw invalid();
+    if (key.startsWith('S:')) this._source(key.slice(2), scope, checked, mode);
+    else if (key.startsWith('M:')) this._memory(key.slice(2), scope, checked, mode);
+    else if (key.startsWith('R:')) {
+      ownerProfileBox.value ??= this.ownerDecisionProfile?.();
+      this._ownerDecisionProof(key.slice(2), scope, ownerProfileBox.value, context, checked, mode);
+    } else if (key.startsWith('A:')) {
+      const account = this._accountProof(scope.route);
+      if (!account || account.id !== key.slice(2) || account.role_id !== scope.roleId) throw invalid();
+      this._addProof(checked, key, 1, digest(account));
+    } else if (key.startsWith('E:')) this._groupProof(key.slice(2), scope, checked, mode);
+    else if (key.startsWith('G:')) {
+      const g = this.groups.shareEvidence(key.slice(2), scope);
+      this._addProof(checked, key, g.version, g.fingerprint);
+    } else {
+      const parent = prepareRead(this.db, 'SELECT rowid AS sequence,* FROM scoped_contexts WHERE id=?').get(
+        key.slice(2)
+      );
+      if (
+        !parent ||
+        parent.status !== 'valid' ||
+        parent.sequence >= context.sequence ||
+        (key.startsWith('X:')
+          ? parent.scene_id !== context.scene_id ||
+            parent.audience_json !== context.audience_json ||
+            !this.groups?.isGroupChannel(scope.conversation.channel)
+          : parent.role_id !== context.role_id || parent.conversation_id !== context.conversation_id)
+      )
+        throw invalid();
+      this._addProof(checked, key, parent.dependencies_hash, contextStamp(parent));
+      pending.push(parent.id);
+    }
+    if (!sameProof(checked.get(key), proof)) throw invalid();
+  }
   _checkedContext(id, cache = new Map()) {
     const token = this.withdrawals?.activeReadToken;
     if (token) {
@@ -1710,8 +1892,9 @@ export class MemoryStore {
     const pending = [id],
       seen = new Set(),
       verified = new Map(),
-      sourceCache = new Map();
-    let root, ownerDecisionProfile;
+      sourceCache = new Map(),
+      ownerProfileBox = {value: undefined};
+    let root;
     while (pending.length) {
       const currentId = pending.pop();
       if (seen.has(currentId) || cache.has(currentId)) continue;
@@ -1744,40 +1927,7 @@ export class MemoryStore {
         stored = new Map(proofs.map(proof => [proof.source_key, proof])),
         mode = {checkOnly: true, sourceCache};
       for (const proof of proofs) {
-        const key = proof.source_key;
-        if (typeof key !== 'string' || key.length > 180 || !/^[SMADGEXR]:[A-Za-z0-9_-]+$/.test(key)) throw invalid();
-        if (key.startsWith('S:')) this._source(key.slice(2), scope, checked, mode);
-        else if (key.startsWith('M:')) this._memory(key.slice(2), scope, checked, mode);
-        else if (key.startsWith('R:')) {
-          ownerDecisionProfile ??= this.ownerDecisionProfile?.();
-          this._ownerDecisionProof(key.slice(2), scope, ownerDecisionProfile, context, checked, mode);
-        } else if (key.startsWith('A:')) {
-          const account = this._accountProof(scope.route);
-          if (!account || account.id !== key.slice(2) || account.role_id !== scope.roleId) throw invalid();
-          this._addProof(checked, key, 1, digest(account));
-        } else if (key.startsWith('E:')) this._groupProof(key.slice(2), scope, checked, mode);
-        else if (key.startsWith('G:')) {
-          const g = this.groups.shareEvidence(key.slice(2), scope);
-          this._addProof(checked, key, g.version, g.fingerprint);
-        } else {
-          const parent = prepareRead(this.db, 'SELECT rowid AS sequence,* FROM scoped_contexts WHERE id=?').get(
-            key.slice(2)
-          );
-          if (
-            !parent ||
-            parent.status !== 'valid' ||
-            parent.sequence >= context.sequence ||
-            (key.startsWith('X:')
-              ? parent.scene_id !== context.scene_id ||
-                parent.audience_json !== context.audience_json ||
-                !this.groups?.isGroupChannel(scope.conversation.channel)
-              : parent.role_id !== context.role_id || parent.conversation_id !== context.conversation_id)
-          )
-            throw invalid();
-          this._addProof(checked, key, parent.dependencies_hash, contextStamp(parent));
-          pending.push(parent.id);
-        }
-        if (!sameProof(checked.get(key), proof)) throw invalid();
+        this._verifyContextProof(proof, context, scope, checked, mode, pending, ownerProfileBox);
       }
       for (const [key, proof] of checked) if (!sameProof(stored.get(key), proof)) throw invalid();
       const result = {context, proofs};
