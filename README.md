@@ -90,7 +90,7 @@ npm run start:review      # 完整日用/评审宿主入口
 
 > 如需启用本机中文语义向量召回，另在仓库根目录运行 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\recall-engine\install.ps1` 安装 `recall-engine` 隔离依赖（详见 [recall-engine/README.md](recall-engine/README.md)）。
 
-应用与打包说明见[使用说明](使用说明.md)。`npm start` 默认启动入口是历史查阅模式（`daily-copy`），需要预先建立隔离查阅副本。
+应用与打包说明见[使用说明](docs/guides/使用说明.md)，完整文档目录与重构路线见[文档导航](docs/README.md)。`npm start` 默认启动入口是历史查阅模式（`daily-copy`），需要预先建立隔离查阅副本。
 
 数据保存在用户目录的 SQLite 文件中。本机示例在本地运行。配置并使用外部模型时，共栖把本轮所需且获准引用的上下文发给该服务。
 
