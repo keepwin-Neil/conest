@@ -33,7 +33,12 @@ export async function verifyReviewWindow({window,verifyRoot,studio,getPets}) {
     throw Error('等待界面：'+label+'；提示 '+await run(()=>document.querySelector('#notice')?.textContent)+'；当前页 '+await run(()=>document.body.dataset.page));
   };
   const has=selector=>run(q=>!!document.querySelector(q),selector);
-  const click=selector=>run(q=>{const b=document.querySelector(q);if(!b||b.disabled)throw Error('找不到可用操作 '+q);b.click();},selector);
+  const click=selector=>wait(()=>run(q=>{
+    const control=document.querySelector(q);
+    if(!control||control.disabled)return false;
+    control.click();
+    return true;
+  },selector),'可用操作 '+selector);
   const open=async selector=>{
     await run(q=>{const d=document.querySelector(q);if(!d)throw Error('找不到 '+q);if(!d.open)d.querySelector('summary').click();},selector);
     await wait(()=>run(q=>document.querySelector(q)?.open===true,selector),selector);

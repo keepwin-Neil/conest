@@ -13,6 +13,7 @@ import {createProtectedVault} from './credential-vault.mjs';
 
 const rootName = 'CoNestReview';
 const friendRootName = 'CoNestFriendTest';
+const standaloneRootName = 'CoNest';
 const markerName = 'conest-review-profile.json';
 const profileKey = 'review.profile.v1';
 const libraryKey = 'p1b.libraryIdentity';
@@ -50,10 +51,11 @@ function requireDirectory(directory, create) {
   return directory;
 }
 
-function pathsAt(localAppData, create, friend) {
-  if (!absolute(localAppData)) throw badProfile();
+function pathsAt(localAppData, create, {friend, standalone}) {
+  if (!absolute(localAppData) || (standalone && !friend)) throw badProfile();
   const base = requireDirectory(path.resolve(localAppData), false);
-  const root = requireDirectory(path.join(base, friend ? friendRootName : rootName), create);
+  const editionRoot = standalone ? standaloneRootName : friend ? friendRootName : rootName;
+  const root = requireDirectory(path.join(base, editionRoot), create);
   const profile = requireDirectory(path.join(root, 'profile'), create);
   const windowData = requireDirectory(path.join(profile, 'window'), create);
   const library = path.join(profile, 'library');
@@ -61,14 +63,14 @@ function pathsAt(localAppData, create, friend) {
   return {profile, windowData, library};
 }
 
-export function prepareReviewPaths(localAppData, {friend = false} = {}) {
+export function prepareReviewPaths(localAppData, {friend = false, standalone = false} = {}) {
   // A pre-existing library directory, even if empty, must not be claimed here.
-  return Object.freeze(pathsAt(localAppData, true, friend));
+  return Object.freeze(pathsAt(localAppData, true, {friend, standalone}));
 }
 
-function checkedPaths(paths, friend) {
+function checkedPaths(paths, edition) {
   if (!absolute(paths?.profile)) throw badProfile();
-  const expected = pathsAt(path.dirname(path.dirname(path.resolve(paths.profile))), false, friend);
+  const expected = pathsAt(path.dirname(path.dirname(path.resolve(paths.profile))), false, edition);
   if (Object.keys(expected).some(key => !samePath(paths[key], expected[key]))) throw badProfile();
   return expected;
 }
@@ -261,9 +263,9 @@ function seed(studio, instanceId, initialModel) {
   });
 }
 
-export function openReviewProfile(paths, {storage, model, friend = false, initialModel} = {}) {
+export function openReviewProfile(paths, {storage, model, friend = false, standalone = false, initialModel} = {}) {
   if (friend && (typeof model !== 'function' || typeof initialModel !== 'function')) throw badProfile();
-  const checked = checkedPaths(paths, friend);
+  const checked = checkedPaths(paths, {friend, standalone});
   const {profile, library} = checked;
   let installLock, lock, studio, closed = false;
   const close = () => {

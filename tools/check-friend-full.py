@@ -2,6 +2,7 @@
 """Verify a fresh extraction with Windows UIAutomation and a local model fixture."""
 from __future__ import annotations
 
+import argparse
 from contextlib import closing
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -36,6 +37,7 @@ HTTP_LETTER = '朋友版验收：现在请用回环模型回一声纸灯。'
 HTTP_REPLY = '本机 HTTP 夹具收到：纸灯还在桌上。'
 LOCAL_PREFIX = '（本机示例）'
 DB_RELATIVE = Path('LOCALAPPDATA/CoNestFriendTest/profile/library/life.sqlite')
+STANDALONE = False
 
 
 def require(condition, message):
@@ -215,11 +217,12 @@ def audit_db(sandbox, base):
                 '两次模式下应使用朋友版家庭绑定的原桌面私聊。')
         role, conversation, scene = (original[key] for key in ('role_id', 'conversation_id', 'scene_id'))
         messages = db.execute('SELECT id,role_id,room,speaker,content FROM messages ORDER BY created,rowid').fetchall()
-        require(len(messages) == 4 and all((m['role_id'], m['room']) == (role, 'desktop') for m in messages) and
-                [m['speaker'] for m in messages] == ['user', 'assistant', 'user', 'assistant'] and
+        turns = 1 if STANDALONE else 2
+        require(len(messages) == 2 * turns and all((m['role_id'], m['room']) == (role, 'desktop') for m in messages) and
+                [m['speaker'] for m in messages] == ['user', 'assistant'] * turns and
                 messages[0]['content'] == LOCAL_LETTER and messages[1]['content'].startswith(LOCAL_PREFIX) and
-                messages[2]['content'] == HTTP_LETTER and messages[3]['content'] == HTTP_REPLY,
-                '本机示例及 HTTP 两轮收发没有在同一角色的原私聊各保存一次。')
+                (STANDALONE or (messages[2]['content'], messages[3]['content']) == (HTTP_LETTER, HTTP_REPLY)),
+                '验收对话没有在同一角色的原私聊中逐轮保存。')
         memory = db.execute('''SELECT m.content,m.source_id,m.status,v.source_ids_json,v.number,s.id AS source_key,
                 s.version,s.body_hash,s.conversation_id
                 FROM memories m JOIN memory_heads h ON h.memory_id=m.id
@@ -236,9 +239,11 @@ def audit_db(sandbox, base):
                   FROM model_requests r JOIN usage u ON u.id=r.usage_id
                   JOIN task_attempts a ON a.request_id=r.id JOIN runtime_tasks t ON t.id=a.task_id
                   JOIN request_contexts s ON s.request_id=r.id ORDER BY r.created,r.rowid''').fetchall()
-        require(len(attempts) == 2 and scalar('SELECT count(*) FROM model_requests') == 2 and
-                scalar('SELECT count(*) FROM runtime_tasks') == 2, '保存的回执或任务数与两轮手动发送不符。')
-        expected = [(LOCAL_MODEL, None, 0, 0), (MODEL, base + '/chat/completions', 24, 12)]
+        require(len(attempts) == scalar('SELECT count(*) FROM model_requests') ==
+                scalar('SELECT count(*) FROM runtime_tasks') == turns, '保存的回执或任务数与手动发送不符。')
+        expected = [(LOCAL_MODEL, None, 0, 0)]
+        if not STANDALONE:
+            expected.append((MODEL, base + '/chat/completions', 24, 12))
         for i, attempt in enumerate(attempts):
             model, endpoint, input_tokens, output_tokens = expected[i]
             require((attempt['role_id'], attempt['room'], attempt['conversation_id'], attempt['scene_id']) == (role, 'desktop', conversation, scene) and
@@ -255,11 +260,13 @@ def audit_db(sandbox, base):
         head = db.execute('''SELECT c.settings_json,c.credential_ref FROM role_model_heads h
               JOIN model_configs c ON c.role_id=h.role_id AND c.id=h.config_id WHERE h.role_id=?''', (role,)).fetchone()
         settings = json.loads(head['settings_json']) if head else {}
-        require(head and head['credential_ref'] is None and (settings.get('baseUrl'),settings.get('model'),settings.get('authMode')) == (base, MODEL, 'none'),
-                '重开后没有保留大肥鱼的已保存回环配置。')
+        expected_config = ('http://127.0.0.1:9/v1', LOCAL_MODEL, 'none') if STANDALONE else (base, MODEL, 'none')
+        require(head and head['credential_ref'] is None and
+                (settings.get('baseUrl'), settings.get('model'), settings.get('authMode')) == expected_config,
+                '重开后没有保留已保存模型配置。')
         return {'profileRelative': DB_RELATIVE.as_posix(), 'schemaVersion': 12, 'role': '大肥鱼', 'roleId': role,
-                'originalConversationId': conversation, 'persistedMessages': 4, 'persistedCompletedTurns': 2,
-                'localSampleTokens': 0, 'loopbackInputTokens': 24, 'loopbackOutputTokens': 12,
+                'originalConversationId': conversation, 'persistedMessages': len(messages), 'persistedCompletedTurns': turns,
+                'localSampleTokens': 0, 'loopbackInputTokens': 0 if STANDALONE else 24, 'loopbackOutputTokens': 0 if STANDALONE else 12,
                 'savedMemorySourceMatchesOriginalLetter': True,
                 'credentialsOrAccountsCreated': False, 'sameRoleConversationAndSourceReceipts': True,
                 'useOfDailyProfile': False}
@@ -313,7 +320,7 @@ def main():
                     base = f'http://127.0.0.1:{server.server_port}/v1'
                     run_ui = subprocess.run([str(ps), '-NoLogo', '-NoProfile', '-NonInteractive', '-Mta', '-ExecutionPolicy', 'RemoteSigned',
                         '-File', str(DRIVER), '-Exe', str(package / EXE_NAME), '-Sandbox', str(sandbox), '-Report', str(ui_file),
-                        '-BaseUrl', base], cwd=work, env=env, timeout=175, check=False)
+                        '-BaseUrl', base, *(['-Standalone'] if STANDALONE else [])], cwd=work, env=env, timeout=175, check=False)
                     report['uiaExitCode'] = run_ui.returncode
                 finally:
                     server.shutdown()
@@ -327,15 +334,18 @@ def main():
             failure = ui.get('failure') or {}
             require(run_ui.returncode == 0 and ui.get('ok') is True,
                     'Windows UIAutomation 未通过：' + str(failure.get('detail') or failure.get('code') or run_ui.returncode))
-            required_steps = {'home-to-private','local-chat','save-memory','desktop-partner','loopback-config','loopback-chat',
-                              'reopen-readback','reopen-memory-source'}
+            required_steps = {'home-to-private','local-chat','save-memory','desktop-partner','reopen-readback','reopen-memory-source'}
+            required_steps.update({'local-settings'} if STANDALONE else {'loopback-config','loopback-chat'})
             require(required_steps <= {step['id'] for step in ui['steps'] if step['status'] == 'passed'} and
                     ui['launchArguments'] == [] and len(ui['processes']) == 2 and
                     all(x['gracefulExit'] and x['jobEmpty'] and x['exitCode'] == 0 for x in ui['processes']) and
                     ui['exe']['sha256'].lower() == records[EXE_NAME][1], 'UIA 报告未证明成品的两次正常启动、切换及退出。')
             report['phase'] = 'loopback'
-            require(len([x for x in server_records if x['kind'] == 'chat']) == 1 and all(x['ok'] for x in server_records),
-                    '必须恰好一次真实 POST 到本机夹具，且模型、原角色、上一轮聊天和请求体均匹配。')
+            if STANDALONE:
+                require(not server_records, '本机示例模式不应访问测试模型服务。')
+            else:
+                require(len([x for x in server_records if x['kind'] == 'chat']) == 1 and all(x['ok'] for x in server_records),
+                        '必须恰好一次真实 POST 到本机夹具，且模型、原角色、上一轮聊天和请求体均匹配。')
             report['phase'] = 'isolated-sqlite'
             report['sqlite'] = audit_db(sandbox, base)
             report['phase'] = 'package-after-run'
@@ -360,4 +370,14 @@ def main():
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--standalone', action='store_true', help='验收共栖独立试用包')
+    STANDALONE = parser.parse_args().standalone
+    if STANDALONE:
+        ARTIFACT = 'CoNest-0.27.0-standalone-preview.1-win-x64.zip'
+        ARCHIVE = ROOT / 'release' / 'standalone-preview.1-dist' / ARTIFACT
+        OUTPUT = ROOT / 'preview' / 'standalone-preview.1'
+        PACKAGE_ROOT = 'CoNest'
+        EXE_NAME = 'CoNest.exe'
+        DB_RELATIVE = Path('LOCALAPPDATA/CoNest/profile/library/life.sqlite')
     sys.exit(main())

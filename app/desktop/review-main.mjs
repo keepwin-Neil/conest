@@ -18,9 +18,11 @@ const recoveryUrl = 'cohabit://app/review-recovery.html';
 const channel = 'studio:command';
 const edition = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name;
 const completeFriend = edition === 'conest-friend-complete';
-const friend = completeFriend || edition === 'conest-friend-full';
-const appName = friend ? 'CoNestFriendTest' : 'CoNestReview';
-const displayName = completeFriend ? '共栖全装候选' : friend ? '共栖朋友测试版' : '共栖评审版';
+const standalone = edition === 'conest-standalone';
+const friend = standalone || completeFriend || edition === 'conest-friend-full';
+const appName = standalone ? 'CoNest' : friend ? 'CoNestFriendTest' : 'CoNestReview';
+const displayName = standalone ? '共栖' : completeFriend ? '共栖全装候选' : friend ? '共栖朋友测试版' : '共栖评审版';
+const windowTitle = standalone ? displayName : completeFriend ? '共栖 · 全装候选' : friend ? '共栖 · 朋友测试版' : '共栖 · 评审版';
 const verification = process.defaultApp === true && process.env.CONEST_REVIEW_VERIFY === '1';
 const files = new Map([
   'index.html', 'app.js', 'style.css', 'home-theme.css', 'review.css', 'home-away.js', 'home-away.css', 'companion-figure.js',
@@ -40,7 +42,7 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inl
   "connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 app.setName(appName);
-app.setAppUserModelId(friend ? 'CoNest.FriendTest' : 'CoNest.Review');
+app.setAppUserModelId(standalone ? 'CoNest.Standalone' : friend ? 'CoNest.FriendTest' : 'CoNest.Review');
 for (const option of ['disable-background-networking', 'disable-component-update', 'disable-sync', 'no-pings']) {
   app.commandLine.appendSwitch(option);
 }
@@ -159,8 +161,11 @@ function verificationRoot() {
 }
 
 async function boot(paths, verifyRoot, createExtensions) {
+  if (standalone && process.platform === 'win32') {
+    app.setAccessibilitySupportEnabled(true);
+  }
   profile = openReviewProfile(paths, friend
-    ? {storage: safeStorage, friend, model: friendComplete, initialModel: friendDemoSettings}
+    ? {storage: safeStorage, friend, standalone, model: friendComplete, initialModel: friendDemoSettings}
     : {storage: safeStorage});
   const {studio} = profile;
   if (friend) studio.recallLab = new RecallLab(studio.db);
@@ -170,7 +175,7 @@ async function boot(paths, verifyRoot, createExtensions) {
   }
   installProtocol();
   window = new BrowserWindow({show: false, width: 1240, height: 840, minWidth: 900, minHeight: 640,
-    title: completeFriend ? '共栖 · 全装候选' : friend ? '共栖 · 朋友测试版' : '共栖 · 评审版', autoHideMenuBar: true, backgroundColor: '#f5f3ed', webPreferences: webPreferences()});
+    title: windowTitle, autoHideMenuBar: true, backgroundColor: '#f5f3ed', webPreferences: webPreferences()});
   lockWindow(window);
   pets = new DesktopPets(studio, window, root, {integrationState: integration});
   // The developer-only acceptance driver is fixed in the source tree and never included in the release.
@@ -184,7 +189,7 @@ async function boot(paths, verifyRoot, createExtensions) {
     window.on('blur', stopVoice);
     window.webContents.on('render-process-gone', () => { void extensions.close().catch(() => {}); });
   }
-  const invoke = createReviewDispatcher({studio, window, dialog: ownerDialog, pets, integration, homeAway, friend, extensions,
+  const invoke = createReviewDispatcher({studio, window, dialog: ownerDialog, pets, integration, homeAway, friend, standalone, extensions,
     registerRestore: directory => registerReviewRestore(studio, directory),
     openRestore: file => openRecovery(studio, file)});
   ipcMain.handle(channel, async (event, action, args) => {
@@ -227,7 +232,7 @@ export function startReview({createExtensions} = {}) {
   app.on('window-all-closed', () => app.quit());
   try {
     const verifyRoot = verificationRoot();
-    const paths = prepareReviewPaths(verifyRoot ?? process.env.LOCALAPPDATA, {friend});
+    const paths = prepareReviewPaths(verifyRoot ?? process.env.LOCALAPPDATA, {friend, standalone});
     app.setPath('userData', paths.windowData);
     app.setPath('sessionData', paths.windowData);
     app.setPath('crashDumps', paths.windowData);

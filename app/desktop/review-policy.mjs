@@ -57,7 +57,7 @@ function boundReviewTurn(studio, raw) {
   return {api: createCoreTurnApi(studio, {roleId, conversationId}), args};
 }
 
-export function createReviewDispatcher({studio, window, dialog, pets, integration, homeAway, registerRestore, openRestore, extensions, friend = false}) {
+export function createReviewDispatcher({studio, window, dialog, pets, integration, homeAway, registerRestore, openRestore, extensions, friend = false, standalone = false}) {
   const dispatch = createCommandDispatcher({studio, window, dialog, bili: null});
   const previewScene = () => studio.family.record()?.preview;
   const projection = () => ({...integration.view(), whale: integration.appearance().whale});
@@ -96,6 +96,7 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
                coreTurn: connected?.shareScope ?? null, coreShare: !!connected?.share,
                ...(connected ? {extensions: connected} : {}),
                ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
+                ...(standalone ? {standalone: true} : {}),
               homeAway: homeAway?.status() ?? null}
           });
         }

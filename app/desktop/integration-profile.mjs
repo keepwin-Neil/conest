@@ -20,7 +20,7 @@ export function integrationProfile(appRoot, argv) {
   const name = options[0]?.slice('--conest-profile='.length) || 'daily-copy';
   const smoke = /^(?:verify-ui|daily-candidate-verify)-[a-f\d]{12}$/.test(name);
   const candidate=/^daily-candidate(?:-verify-[a-f\d]{12})?$/.test(name);
-  if (!['daily-copy', 'rehearsal', 'recall-lab', 'core-api-lab', 'core-share-lab'].includes(name) && !smoke && !candidate)
+  if (!['daily-copy', 'rehearsal', 'recall-lab', 'core-api-lab', 'core-share-lab', 'home'].includes(name) && !smoke && !candidate)
     throw Error('整合版资料入口无效。');
   const directory = path.join(parent, name);
   fs.mkdirSync(directory, {recursive:true});

@@ -1,6 +1,7 @@
-"""Windows UI polish check: compare the frozen friend package UI and current source UI in isolated libraries."""
+"""Check the old friends UI and current source, or the released standalone layout, in isolated Windows libraries."""
 from __future__ import annotations
 
+import argparse
 from hashlib import file_digest
 import json
 import os
@@ -18,13 +19,13 @@ OUTPUT = ROOT / 'preview' / 'friend-ui-polish'
 PREFIX = 'CoNest-Friends/resources/app/'
 
 
-def extract_app(stage):
+def extract_app(stage, archive_path=ARCHIVE, prefix=PREFIX):
     checked = set()
-    with ZipFile(ARCHIVE) as archive:
+    with ZipFile(archive_path) as archive:
         for entry in archive.infolist():
-            if entry.is_dir() or not entry.filename.startswith(PREFIX):
+            if entry.is_dir() or not entry.filename.startswith(prefix):
                 continue
-            rel = PurePosixPath(entry.filename.removeprefix(PREFIX))
+            rel = PurePosixPath(entry.filename.removeprefix(prefix))
             name = rel.as_posix().casefold()
             if rel.is_absolute() or '..' in rel.parts or name in checked or ':' in name or '\\' in name:
                 raise RuntimeError('压缩包路径不符合冻结版本清单。')
@@ -104,5 +105,45 @@ def main():
         print(json.dumps(report,ensure_ascii=False),flush=True)
 
 
+def check_standalone():
+    edition = 'standalone-preview.1'
+    filename = f'CoNest-0.27.0-{edition}-win-x64.zip'
+    archive = ROOT / 'release' / f'{edition}-dist' / filename
+    with archive.open('rb') as stream:
+        checksum = file_digest(stream, 'sha256').hexdigest()
+    if archive.with_name(filename + '.sha256').read_text(encoding='ascii').strip() != f'{checksum} *{filename}':
+        raise RuntimeError('独立试用包与校验文件不一致。')
+    output = ROOT / 'preview' / edition / ('ui-layout-' + uuid4().hex[:10])
+    output.mkdir(parents=True)
+    print(f'实窗记录：{output}', flush=True)
+    with tempfile.TemporaryDirectory(prefix='isolated-ui-', dir=output) as folder:
+        resources = Path(folder) / 'resources'
+        app = resources / 'app'
+        tools = resources / 'tools'
+        tools.mkdir(parents=True)
+        extract_app(app, archive, 'CoNest/resources/app/')
+        manifest = json.loads((app / 'package.json').read_text(encoding='utf-8'))
+        if manifest.get('name') != 'conest-standalone':
+            raise RuntimeError('归档的独立版应用身份不符。')
+        shutil.copyfile(ROOT / 'tools' / 'verify-friend-polish-window.mjs', tools / 'verify-review-window.mjs')
+        profile = resources / 'profiles' / 'verify-review' / 'test-standalone-ui'
+        first = launch(app, profile, 'first', output)
+        reopen = launch(app, profile, 'reopen', output)
+        for field in ('roleId', 'conversationId', 'storyId'):
+            assert first[field] and first[field] == reopen[field], field
+        assert reopen['draftCount'] == 2
+        for source, target in (('home.png', '共栖客厅.png'), ('chat.png', '共栖私聊.png'), ('home-now.png', '重开后客厅.png')):
+            shutil.copyfile(profile / source, output / target)
+    evidence = {'ok': True, 'archiveSha256': checksum, 'runtime': 'Electron',
+                'checks': first['checks'] + reopen['checks'], 'reopenedDraftCount': reopen['draftCount']}
+    (output / 'layout.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print(f'独立版布局及续稿通过：{output}', flush=True)
+
+
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--standalone', action='store_true', help='验收独立试用包的界面布局和续稿')
+    if parser.parse_args().standalone:
+        check_standalone()
+    else:
+        main()

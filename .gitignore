@@ -19,3 +19,10 @@ undefined.*
 world/data/home-bridge.json
 world/.godot/
 角色素材库/
+
+# 编辑器与构建临时文件
+*.bak
+*.bak-*
+*.backup
+.DS_Store
+Thumbs.db

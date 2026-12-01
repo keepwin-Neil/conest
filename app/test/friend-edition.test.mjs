@@ -22,10 +22,11 @@ const storage = {
 const address = 'http://127.0.0.1:18671/v1';
 const headers = {'Content-Type': 'application/json'};
 
-function fixture(t) {
+function fixture(t, edition = {}) {
   const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'conest-friends-test-'));
-  const paths = prepareReviewPaths(base, {friend:true});
-  const options = {storage, friend:true, model:friendComplete, initialModel:friendDemoSettings};
+  const profileOptions = {friend: true, ...edition};
+  const paths = prepareReviewPaths(base, profileOptions);
+  const options = {storage, ...profileOptions, model:friendComplete, initialModel:friendDemoSettings};
   let current;
   const close = () => { current?.close(); current = null; };
   t.after(() => { close(); fs.rmSync(base, {recursive:true, force:true, maxRetries:3}); });
@@ -34,7 +35,7 @@ function fixture(t) {
     current = openReviewProfile(paths, options);
     const {studio} = current;
     studio.recallLab = new RecallLab(studio.db);
-    const invoke = createReviewDispatcher({studio, friend:true, integration:new IntegrationState(studio,{coreHome:true})});
+    const invoke = createReviewDispatcher({studio, ...profileOptions, integration:new IntegrationState(studio,{coreHome:true})});
     const roleId = studio.family.record().members.find(member => member.key === 'fish').id;
     const room = 'desktop';
     const conversationId = studio.db.memory.scope(roleId, room).conversation.id;
@@ -73,6 +74,34 @@ test('friends use a separate profile, reply offline, and retain the same story a
   const list = await b.invoke('model.list',{roleId:b.roleId,baseUrl:FRIEND_DEMO_BASE});
   assert.equal(list.code,'FRIEND_MODEL_LOCAL');
   assert.equal(globalThis.fetch.mock.callCount(),0);
+});
+
+test('standalone opens its own library and reopens the original private conversation', async t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('the demo should never use HTTP'));
+  const standalone = {standalone: true};
+  const f = fixture(t, standalone);
+  const sibling = prepareReviewPaths(f.base, {friend: true});
+  assert.match(f.paths.library, /CoNest[\\/]profile[\\/]library$/);
+  assert.notEqual(f.paths.library, sibling.library);
+  assert.throws(() => openReviewProfile(sibling, {
+    storage, friend: true, standalone: true, model: friendComplete, initialModel: friendDemoSettings,
+  }), {code: 'REVIEW_PROFILE'});
+  const first = f.open();
+  const snapshot = ok(await first.invoke('snapshot', {}));
+  assert.equal(snapshot.integration.standalone, true);
+  const line = '出门的时候记得拿蓝色的伞。';
+  const turn = await send(first, 'standalone-first', line);
+  const source = first.studio.db.history(first.roleId).find(message => message.content === line);
+  assert(source?.id);
+  first.studio.saveMemory({roleId: first.roleId, room: 'desktop', sourceId: source.id, content: line});
+  const second = f.open();
+  assert.deepEqual(second.scope, first.scope);
+  assert.equal(ok(await second.invoke('review.turn.read', {...second.scope, turnId: turn.turnId})).state, 'completed');
+  const memory = second.studio.db.memories(second.roleId).find(item => item.content === line);
+  assert(memory?.source_id);
+  assert(second.studio.db.history(second.roleId).some(message => message.id === source.id && message.content === line));
+  assert.equal(fs.existsSync(sibling.library), false);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
 });
 
 test('friend model saving and listing use only the configured address and bound key', async t => {

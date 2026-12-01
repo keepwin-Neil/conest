@@ -14,11 +14,12 @@ const storyChoice={continue:'继续',revise:'调整计划',pause:'暂缓',abando
 function memoryDisplayContent(memory){const operation=memory.claim?.operation;return memory.claim?.creationMethod==='story_progress_choice'&&operation?.state==='succeeded'?operation.actor+'：'+operation.action+'。\n作品：'+operation.target+'。':memory.content;}
 const roleImages=id=>imageDrafts.get(id)||[];
 const nav=[['family','⌂','家庭客厅'],['roles','◉','伙伴们'],['groups','◎','共同空间'],['chat','☷','单独聊天'],['study','▤','网页阅读'],['bili','▷','B 站窗口'],['contacts','◴','主动联系'],['memory','⌘','记忆书架'],['works','◇','作品'],['accounts','⌁','Snow 接入'],['runtime','⏯','运行与预算'],['settings','⚙','模型与用量'],['preferences','⚙','设置'],['connections','⌁','接入'],['backup','▣','备份与恢复'],['events','◷','活动记录']];
+const isStandalone=()=>snapshot.integration?.standalone===true;
 const isReview=()=>snapshot.integration?.review===true;
 const isFriend=()=>isReview()&&snapshot.integration.friend===true;
 const isDailyCandidate=()=>!!snapshot.integration?.candidate;
 const reviewArchive=()=>isReview()&&snapshot.integration.archive===true;
-const usesHomeLanding=()=>isFriend()||!isReview()&&(isDailyCandidate()||snapshot.integration?.archive===true);
+const usesHomeLanding=()=>isStandalone()||isFriend()||!isReview()&&(isDailyCandidate()||snapshot.integration?.archive===true);
 const FRIEND_DEMO={id:'conest-local-demo',base:'http://127.0.0.1:9/v1',model:'conest-local-demo',label:'本机示例（无需账号）',models:[]};
 // Only compare addresses here; host policy still authorizes every request.
 function modelBaseForUi(value){
@@ -60,7 +61,9 @@ function updateModelStatus(){
       else if(config?.status==='configured')status.textContent=role().name+' · 自设模型';
       else status.textContent=config?.status==='needs_credentials'?'当前角色缺少模型凭据':'当前角色尚未配置模型';
     }else if(view==='family')status.textContent=(snapshot.withdrawals?.blocked||snapshot.integrity?.externalBlocked)?'资料待核对 · 模型调用关闭':'家庭客厅 · 角色模型';
-    $('#integration-profile').textContent=isFriend()?(reviewArchive()?'共栖朋友版 · 隔离恢复副本':'共栖朋友版 · 独立本机资料'):reviewArchive()?'评审版 · 恢复副本':'独立评审档';
+    $('#integration-profile').textContent=isStandalone()&&!reviewArchive()?'独立版 · 本机资料':
+      isFriend()?(reviewArchive()?'共栖朋友版 · 隔离恢复副本':'共栖朋友版 · 独立本机资料'):
+        reviewArchive()?'评审版 · 恢复副本':'独立评审档';
     stop.hidden=reviewArchive()||isFriend()&&view!=='runtime';
     const pets=$('#open-pets');
     pets.hidden=isFriend()||!portablePets();
@@ -92,11 +95,15 @@ async function refresh(render=true){
   snapshot=next;
   if(!snapshotLoaded){
     snapshotLoaded=true;
+    if(isStandalone()){
+      view='family';
+      if(!reviewArchive())document.title='共栖';
+    }
     if(isFriend())familyUI.notesOpen=false;
     if(isDailyCandidate())choose(snapshot.integration.candidate.roleId);
     if(isReview()){
       view='family';
-      document.title=reviewArchive()?'共栖 · 隔离恢复副本':isFriend()?'共栖 · 朋友版':'共栖 · 评审版';
+      document.title=reviewArchive()?'共栖 · 隔离恢复副本':isStandalone()?'共栖':isFriend()?'共栖 · 朋友版':'共栖 · 评审版';
       const stylesheet=el('link');
       stylesheet.rel='stylesheet';stylesheet.href='./review.css';
       document.head.append(stylesheet);
@@ -109,6 +116,7 @@ async function refresh(render=true){
     document.body.dataset.friend=String(isFriend());
   }
   updateModelStatus();
+  document.body.dataset.standalone=String(isStandalone());
   if(render&&whenRequested===renderGeneration){await draw();return renderGeneration===whenRequested+1;}
   return false;
 }
@@ -165,11 +173,11 @@ const archiveReviewNavigationGroups = [
 ];
 let navigationProfile;
 function drawNavigation(){
-  const profile=isFriend()&&!reviewArchive()?'friend':isDailyCandidate()?'candidate':reviewArchive()?'archive-review':isReview()?'review':'legacy';
+  const profile=isStandalone()&&!reviewArchive()?'standalone':isFriend()&&!reviewArchive()?'friend':isDailyCandidate()?'candidate':reviewArchive()?'archive-review':isReview()?'review':'legacy';
   if(navigationProfile===profile)return;
   navigationProfile=profile;
   const target=$('#nav');target.replaceChildren();
-  const groups=profile==='friend'?friendNavigationGroups:isDailyCandidate()?[['小家',['family','chat','roles','memory']],['本机记录',['backup','events']]]:reviewArchive()?archiveReviewNavigationGroups:isReview()?reviewNavigationGroups:navigationGroups;
+  const groups=profile==='standalone'?[['日常',['family','chat','memory','works']],['管理',['preferences']]]:profile==='friend'?friendNavigationGroups:isDailyCandidate()?[['小家',['family','chat','roles','memory']],['本机记录',['backup','events']]]:reviewArchive()?archiveReviewNavigationGroups:isReview()?reviewNavigationGroups:navigationGroups;
   for (const [groupLabel, ids] of groups) {
     const group = el('div', 'navigation-group');
     group.setAttribute('role', 'group');
@@ -177,7 +185,9 @@ function drawNavigation(){
     group.append(el('span', 'navigation-label', groupLabel));
     for (const id of ids) {
       const icon=nav.find(entry=>entry[0]===id)[1];
-      const entry = button(pageLabel(id), () => {
+      const label=isStandalone()?({family:'客厅',chat:'私聊',works:'共创作品'}[id]||pageLabel(id)):pageLabel(id);
+      const entry = button(label, () => {
+        if(isStandalone())return void friendPage(id);
         navigationGeneration++;
         if(isReview()&&id==='settings'){
           if(view==='settings')return;
@@ -195,23 +205,27 @@ function drawNavigation(){
     target.append(group);
   }
 }
-function friendPage(id){
+function friendPage(id,{focusHeading=true}={}){
   const navigation=++navigationGeneration;
   view=id;
   return draw().then(()=>{
-    if(view===id&&navigation===navigationGeneration)$('#page-title').focus();
+    if(focusHeading&&view===id&&navigation===navigationGeneration){
+      const heading=id==='family'&&isStandalone()?$('#home-landing-title'):$('#page-title');
+      heading?.focus();
+    }
   });
 }
 function drawFriendPreferences(content){
   const panel=el('section','friend-preferences');
   panel.setAttribute('aria-label','设置分类');
   const rows=[
-    ['模型设置','使用本机示例，或给当前角色配置模型。',()=>role()?.id?openReviewModel(role().id):friendPage('roles')],
+    ['模型设置',isFriend()?'使用本机示例，或给当前角色配置模型。':'管理当前伙伴的模型配置。',()=>isReview()&&role()?.id?openReviewModel(role().id):friendPage(role()?'settings':'roles')],
     ['伙伴管理','编辑角色、名称和别名。',()=>friendPage('roles')],
     ['运行与预算','查看用量，暂停或恢复运行。',()=>friendPage('runtime')],
     ['备份与恢复','备份本机资料，查看隔离恢复副本。',()=>friendPage('backup')],
   ];
-  if(snapshot.integration?.extensions)rows.push(['接入','管理桌面伙伴、语音、世界和本机共享。',()=>friendPage('connections')]);
+  if(isFriend()&&snapshot.integration?.extensions)rows.push(['接入','管理桌面伙伴、语音、世界和本机共享。',()=>friendPage('connections')]);
+  if(isStandalone()&&!isReview())rows.push(['活动记录','查看本机运行与消息回执。',()=>friendPage('events')]);
   for(const [label,desc,go] of rows){
     const entry=button(label,()=>safe(go),'friend-preferences__link');
     entry.setAttribute('aria-label',label);
@@ -424,9 +438,9 @@ async function drawSimulation(content,context){if(!snapshot.offline?.active||sna
   panel.append(composer);
   content.append(panel);
 }
-function selectRole(box){const bar=el('div','toolbar'),s=el('select');for(const r of snapshot.roles){const o=el('option','',r.name);o.value=r.id;s.append(o);}s.value=selected||'';if(isReview()){s.setAttribute('aria-label','选择角色');markReview(s,'role-select');}s.onchange=()=>{choose(s.value);draw();};bar.append(s);box.append(bar);return bar;}
+function selectRole(box){const bar=el('div','toolbar'),s=el('select');for(const r of snapshot.roles){const o=el('option','',r.name);o.value=r.id;s.append(o);}s.value=selected||'';if(isReview()||isStandalone()){s.setAttribute('aria-label','选择角色');markReview(s,'role-select');}s.onchange=()=>{choose(s.value);draw();};bar.append(s);box.append(bar);return bar;}
 function newConversation(r){openEditor('为'+r.name+'新建会话',box=>{const name=field(box,'会话名称'),kind=selector(box,'会话性质',[{value:'private',label:'私人主题'},{value:'fiction',label:'虚构故事'}],'private'),label=el('label','check'),include=el('input');include.type='checkbox';label.append(include,document.createTextNode('将下方角色设定带入新会话'));box.append(label);const preview=field(box,'本次可带入的设定',r.personaInfo?.body||r.persona||'','textarea');preview.readOnly=true;box.append(el('p','muted','仅你与当前角色可见。旧会话的聊天和记忆不会自动搬入。'));return{name,kind,include};},async(f,session)=>{const p=r.personaInfo;const created=await call('conversation.create',{roleId:r.id,name:f.name.value,kind:f.kind.value,includePersona:f.include.checked,personaApproval:f.include.checked?{sourceId:p?.id,sourceVersion:p?.version,body:p?.body||r.persona||''}:undefined});if(session.current()){selected=r.id;room=created.room;selectionGeneration++;view='chat';notify('新会话已建立');}});}
-function addConversationSelector(bar,data,activeRoom){const select=el('select');if(isReview()){select.setAttribute('aria-label','选择会话');markReview(select,'conversation-select');}for(const v of[{room:'desktop',name:'桌面对话'},...(data.rooms||[]).filter(x=>x.room!=='desktop')]){const o=el('option','',v.name||v.room.split(':').slice(-2).join(' · '));o.value=v.room;select.append(o);}select.value=activeRoom;select.onchange=()=>{room=select.value;selectionGeneration++;draw();};bar.append(select);return select;}
+function addConversationSelector(bar,data,activeRoom){const select=el('select');if(isReview()||isStandalone()){select.setAttribute('aria-label','选择会话');markReview(select,'conversation-select');}for(const v of[{room:'desktop',name:'桌面对话'},...(data.rooms||[]).filter(x=>x.room!=='desktop')]){const o=el('option','',v.name||v.room.split(':').slice(-2).join(' · '));o.value=v.room;select.append(o);}select.value=activeRoom;select.onchange=()=>{room=select.value;selectionGeneration++;draw();};bar.append(select);return select;}
 function sceneControls(content,bar,r,data,context){bar.append(button('＋ 新会话',()=>newConversation(r),'quiet'));const c=data.conversation;if(!c){if(reviewArchive())bar.lastElementChild?.remove();return;}
   if(snapshot.integration?.archive){bar.lastElementChild?.remove();const note=el('p','wide-note',c.name+' · 原会话记录');content.append(note);return;}
   const route=c.route_json?JSON.parse(c.route_json):{},note=el('div','wide-note'),who=c.channel==='desktop'?'你与'+r.name:c.channel==='qq-private'?(route.selfId&&route.userId?'QQ '+route.selfId+' 与 '+route.userId+' 的私聊（'+r.name+'）':'当前QQ私聊对方与'+r.name):'受众尚未核对';note.append(el('p','',c.name+' · '+who+' · '+(c.state==='active'?'使用中':'已关闭或待核对')));
@@ -470,9 +484,9 @@ async function renderPage(context){activeImagePainter=null;
   drawNavigation();
   updateModelStatus();
   const privateRole=view==='chat'&&room==='desktop'?role():null;
-  $('#page-title').textContent=privateRole?'和'+privateRole.name+'单独聊聊':pageLabel(view);
+  $('#page-title').textContent=privateRole?(isStandalone()?privateRole.name+' · 私聊':'和'+privateRole.name+'单独聊聊'):pageLabel(view);
   for (const entry of $('#nav').querySelectorAll('[data-view]')) {
-    const active = entry.dataset.view === view || isFriend()&&entry.dataset.view==='preferences'&&friendSettingsPages.has(view);
+    const active = entry.dataset.view === view || (isFriend()||isStandalone())&&entry.dataset.view==='preferences'&&(friendSettingsPages.has(view)||view==='events'&&!isReview());
     entry.classList.toggle('active', active);
     if (active) entry.setAttribute('aria-current', 'page');
     else entry.removeAttribute('aria-current');
@@ -554,7 +568,7 @@ async function renderPage(context){activeImagePainter=null;
   if(view==='study')return drawStudy(content,context);
   if(view==='bili')return drawBili(content,context);
   if(view==='accounts')return drawAccounts(content);
-  if(view==='preferences'&&isFriend())return drawFriendPreferences(content);
+  if(view==='preferences'&&(isFriend()||isStandalone()&&!reviewArchive()))return drawFriendPreferences(content);
   if(view==='connections'&&isFriend())return drawFriendConnections(content,context);
   if(view==='settings')return drawSettings(content,context);
   if(view==='runtime')return drawRuntime(content,context);
@@ -999,9 +1013,10 @@ async function drawChat(content,context){
   const voiceScope=voice?.enabled&&activeRoom==='desktop'&&data.conversation?.channel==='desktop'&&
       data.conversation?.state==='active'&&!snapshot.safe?.active&&!snapshot.runtime?.paused ?
     {roleId:r.id,conversationId:data.conversation.id}:null;
-  if(!friend||activeRoom!=='desktop'||data.rooms?.some(item=>item.room!=='desktop'))addConversationSelector(bar,data,activeRoom);
+  if((!friend&&!isStandalone())||activeRoom!=='desktop'||data.rooms?.some(item=>item.room!=='desktop'))addConversationSelector(bar,data,activeRoom);
   let optionBody,turnHint;
-  if(friend){
+  const compactChat=friend||isStandalone();
+  if(compactChat){
     const options=friendDisclosure('对话选项',draftKey+':conversation','friend-chat-options');
     optionBody=el('div','friend-disclosure__body');
     const optionActions=el('div','actions');
@@ -1010,7 +1025,11 @@ async function drawChat(content,context){
     content.append(turnHint);
     sceneControls(optionBody,optionActions,r,data,context);
   }else sceneControls(content,bar,r,data,context);
-  const layout=el('div','chat-layout'),box=el('div','chat-box'),messages=el('div','messages');if(!data.messages.length)messages.append(el('div','empty','这里是你和'+r.name+'的聊天空间。\n发一句问候，也可以给它看看图片或动图。'));
+  const layout=el('div','chat-layout'),box=el('div','chat-box'),messages=el('div','messages');
+  if(isStandalone()){
+    messages.tabIndex=0;messages.setAttribute('role','region');messages.setAttribute('aria-label','聊天记录');
+    if(!data.messages.some(message=>message.source!=='memory-proposal'))messages.append(el('div','empty','还没有聊天记录。'));
+  }else if(!data.messages.length)messages.append(el('div','empty','这里是你和'+r.name+'的聊天空间。\n发一句问候，也可以给它看看图片或动图。'));
   const recallEnabled=recallChatEnabled(context),recallIds=new Set(recallEnabled&&Array.isArray(data.recallMessageIds)?data.recallMessageIds:[]);
   if(recallEnabled)(optionBody||box).append(recallModeControl(context));
   const bound=snapshot.integration?.coreTurn;
@@ -1020,7 +1039,7 @@ async function drawChat(content,context){
     ? (method,args)=>call('review.turn.'+method,{...args,...reviewTurnScope})
     : bound?.roleId===r.id&&bound.conversationId===data.conversation?.id&&activeRoom==='desktop'
       ? (method,args)=>call('core.turn.'+method,args) : null;
-  const turnState=friend?state=>{
+  const turnState=compactChat?state=>{
     turnHint.hidden=!['unknown','expired','failed'].includes(state);
     turnHint.textContent=turnHint.hidden?'':state==='unknown'?'这次回复的结果待核对。请展开「对话选项」查看回合，再决定是否重发。':'这次回复未完成，可展开「对话选项」查看回合。';
   }:undefined;
@@ -1042,7 +1061,7 @@ async function drawChat(content,context){
     const canRemember=!snapshot.integration?.archive&&m.recallState!=='unavailable';
     const canSpeak=voiceScope&&voice.synthesis==='available'&&m.speaker==='assistant'&&
       m.recallState==='available'&&m.source!=='story-draft';
-    const actions=friend&&(canRemember||basis||canSpeak)?friendDisclosure('消息选项',null,'friend-message-actions'):node;
+    const actions=compactChat&&(canRemember||basis||canSpeak)?friendDisclosure('消息选项',null,'friend-message-actions'):node;
     if(canSpeak){
       const speak=button('朗读此回信',()=>void friendVoiceAction('speak',voiceScope,m.id),'quiet');
       speak.dataset.friendVoiceSpeak='';speak.disabled=voice.state!=='idle';actions.append(speak);
@@ -1121,7 +1140,7 @@ async function drawChat(content,context){
       setup.append(el('p','','为'+r.name+'保存自己的模型配置后，就能在这段私聊中发送。'),reviewModelButton(r.id,'模型设置',activeRoom,'primary'));
       composer.append(setup);
     }
-    if(reviewWritable())input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();send.click();}};
+    if(reviewWritable()||isStandalone())input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}};
     if(isFriend()&&!sendBlocked()){
       const local=isFriendDemo(r.modelConfig);
       composer.append(markReview(el('p','muted friend-chat-mode',local?friendLocalNotice:friendExternalNotice),'chat-model-mode',local?'local-demo':'external'));
@@ -1132,7 +1151,7 @@ async function drawChat(content,context){
     },context.current),'quiet'),'chat-stop');
     if(friend)stop.hidden=!sendingRoles.has(draftKey)&&!snapshot.busy?.includes(r.id+'|'+activeRoom);
     right.append(stop,send);bottom.append(left,right);
-    if(friend){
+    if(compactChat){
       const more=friendDisclosure('本条选项',draftKey+':message','friend-composer-options');
       if(memoryChoices.get(draftKey))more.open=true;
       more.append(...left.childNodes,memoryOption);
@@ -1156,7 +1175,12 @@ async function drawChat(content,context){
       input.focus({preventScroll:true});
     },'quiet story-input-jump'));
   }else box.append(el('p','wide-note',(data.conversation?.channel==='desktop'||activeRoom==='desktop')?'当前会话不能生成回复，仍可查看已有聊天。':isReview()?'这里只显示保存的外部会话记录。':'这里展示QQ会话记录。自动回复的开启与停止请到“Snow 接入”管理。'));
-  if(friend){layout.classList.add('friend-chat-layout');layout.append(box);content.append(layout);messages.scrollTop=messages.scrollHeight;return;}
+  if(isStandalone()&&!friend){
+    const usage=r.usage;
+    optionBody.append(el('p','muted','今日用量 '+usage.charged.toLocaleString()+' / '+r.daily_limit.toLocaleString()+' token'+
+      (usage.unknown?'，含未确认用量的预留额度。':'。')+' 用量不是扣费金额。'));
+  }
+  if(compactChat){layout.classList.add('friend-chat-layout');layout.append(box);content.append(layout);messages.scrollTop=messages.scrollHeight;return;}
    const side=el('aside','notes-side'),usage=el('article','card');usage.append(el('h3','','今天的用量'),el('strong','',r.usage.charged.toLocaleString()),el('p','',`每日上限 ${r.daily_limit.toLocaleString()} token`),el('p','',r.usage.unknown?'含未确认用量的预留额度。':'按模型返回的用量记录。'),el('p','','用量不是扣费金额，实际费用以模型服务商账单为准。'));const memory=el('article','card');memory.append(el('h3','','她的记忆'),el('p','muted',snapshot.integration?.archive?'书架保留她原来的记忆与出处。':'在书架核对记忆的原话和出处。'),button('看她的记忆',()=>{view='memory';draw();},'quiet'));side.append(usage,memory);layout.append(box,side);content.append(layout);messages.scrollTop=messages.scrollHeight;
 }
 async function drawContacts(content,context){
@@ -1427,7 +1451,11 @@ async function drawSettings(content,context){
   if(reviewWritable()){
     const back=reviewModelReturn?.roleId===r.id?reviewModelReturn.room:'desktop';
     const actions=el('div','card-footer');
-    actions.append(save,markReview(button('回到私聊',()=>{choose(r.id);room=back;view='chat';draw();},'quiet'),'model-return'));
+    actions.append(save,markReview(button('回到私聊',()=>{
+      choose(r.id);room=back;
+      if(isStandalone()&&back==='desktop')homeInputIntent={roleId:r.id,selection:selectionGeneration};
+      void friendPage('chat',{focusHeading:!isStandalone()||back!=='desktop'});
+    },'quiet'),'model-return'));
     form.append(actions);
   }else form.append(save);
   form.onsubmit=e=>{e.preventDefault();safe(async()=>{
@@ -1771,13 +1799,14 @@ async function fillHomeLandingActivity(slot,member,ctx){
   }
 }
 function drawHomeLanding(content,data,ctx,scene){
-  const member=data.members.find(item=>item.key==='fish'&&item.id);
+  const member=data.members.find(item=>item.key==='fish'&&item.id)||
+    (isStandalone()?data.members.find(item=>item.id):null);
   const location=member&&scene?.residents?.find(person=>person.roleId===member.id)?.location;
   const page=el('section','home-room home-landing');page.setAttribute('aria-labelledby','home-landing-title');
   const stage=el('div','home-stage'),backdrop=homeBackdrop(),art=el('img','home-room-art');
   art.alt='';art.onload=()=>backdrop.remove();art.onerror=()=>art.remove();art.src='./art/home-doorway.webp';
   stage.append(backdrop,art);
-  if(location==='客厅'){
+  if(location==='客厅'&&(!isStandalone()||member.key==='fish')){
     const resident=el('div','home-landing-whale');resident.setAttribute('aria-hidden','true');
     const whale=el('img');whale.alt='';whale.decoding='async';whale.src='./integration-pet-art/blue-whale-pet.png';
     resident.append(whale);stage.append(resident);
@@ -1785,21 +1814,30 @@ function drawHomeLanding(content,data,ctx,scene){
   }
   const copy=el('div','home-hero-copy'),title=el('h1','','回家啦。');title.id='home-landing-title';
   const presence=member?(location?member.name+'在'+location+'。':member.name+'的位置暂未确认。'):'小屋还在等你确认要见的伙伴。';
-  copy.append(el('span','home-hero-kicker','共栖 · 我们的小家'),title,el('p','home-landing-presence',presence));
+  copy.append(el('span','home-hero-kicker',isStandalone()?'共栖 / 客厅':'共栖 · 我们的小家'),title,el('p','home-landing-presence',presence));
+  if(isStandalone())title.tabIndex=-1;
   if(member){
     const notice=homeLandingNotice(member),actions=el('div','home-landing-actions');
     if(isFriend()&&!snapshot.recovery?.isolated&&!snapshot.withdrawals?.blocked&&!snapshot.integrity?.externalBlocked){
       const latest=el('p','home-landing-news');latest.hidden=true;copy.append(latest);
       void fillHomeLandingActivity(latest,member,ctx).catch(()=>{});
     }
-    const talk=button(notice?'查看原私聊':'跟他说话',()=>{
+    const talk=button(notice?'查看原私聊':isStandalone()?'进入私聊':'跟他说话',()=>{
       if(talk.isConnected)void safe(()=>openHomePrivate(member.id,null,{focusInput:!notice}),()=>view==='family');
     },'primary');
     talk.dataset.homeLandingTalk='';talk.dataset.familyFocus='home-landing-talk';actions.append(talk);
+    if(isStandalone()&&!notice){
+      void call('history',{roleId:member.id,room:'desktop'}).then(history=>{
+        if(ctx.current()&&history.messages?.some(message=>message.source!=='memory-proposal'))talk.textContent='继续聊天';
+      }).catch(()=>{});
+    }
     const slot=el('div','home-landing-story');actions.append(slot);copy.append(actions);
     if(notice){const detail=el('p','home-landing-notice',notice);detail.id='home-landing-notice';talk.setAttribute('aria-describedby',detail.id);copy.append(detail);}
     ctx.restoreHomeStopFocus=document.activeElement?.dataset.familyFocus==='home-story-resume';
     void fillHomeLandingStory(slot,member,notice,ctx).catch(()=>{});
+  }else if(isStandalone()){
+    const fallback=button('查看家庭伙伴',()=>content.querySelector('.home-heading h2')?.focus(),'home-landing-secondary');
+    fallback.dataset.familyFocus='home-landing-members';copy.append(fallback);
   }
   stage.append(copy);page.append(stage);content.append(page);
 }
@@ -1817,7 +1855,11 @@ function drawFamilyHome(content,data,restricted,ctx,scene){
   const landing=usesHomeLanding();
   const house=markReview(el('section','home-room'+(!landing&&familyUI.houseCollapsed?' compact':'')),'home');house.setAttribute('aria-label','共栖小屋');
   const heading=el('div','home-heading');
-  if(landing)heading.append(el('h2','home-caption','家里的伙伴和房间'));
+  if(landing){
+    const title=el('h2','home-caption','家里的伙伴和房间');title.tabIndex=-1;
+    heading.append(title);
+    if(isStandalone()&&!isFriend()&&!reviewArchive())heading.append(button('共同空间',()=>void friendPage('groups'),'quiet'));
+  }
   else{
     heading.append(el('span','home-caption','CONEST · 我们的小家'),el('span','pill',reviewArchive()?'恢复副本 · 隔离查阅':snapshot.integration?.archive?'原家庭资料副本':data.mode==='preview'?'本地合成体验':'角色模型模式'));
     const toggle=button(familyUI.houseCollapsed?'展开小屋':'收起小屋',()=>{familyUI.houseCollapsed=!familyUI.houseCollapsed;draw();},'quiet');
@@ -1872,8 +1914,8 @@ function drawFamilyHome(content,data,restricted,ctx,scene){
     const label=el('span','home-person-label');label.append(el('strong','',member.name),el('small','',status));
     markReview(actor,'home-member',member.key);
     actor.append(householdPortrait(member.key,scene?.whale===true&&!!data.sceneId&&member.key==='fish'&&!!member.id),label);seat.append(actor);
-    if(member.id&&!isFriend()){
-      const privateChat=markReview(button('单独聊聊',()=>{if(privateChat.isConnected)void safe(()=>openHomePrivate(member.id),()=>view==='family');},'home-private'),'home-private',member.id);
+    if(member.id&&!isFriend()&&(!isStandalone()||member.key!=='fish')){
+      const privateChat=markReview(button(isStandalone()?'私聊':'单独聊聊',()=>{if(privateChat.isConnected)void safe(()=>openHomePrivate(member.id),()=>view==='family');},'home-private'),'home-private',member.id);
       privateChat.setAttribute('aria-label','和'+member.name+'单独聊聊');
       privateChat.dataset.familyFocus='home-private-'+member.id;
       privateChat.dataset.roleId=member.id;
@@ -1910,8 +1952,8 @@ function drawFamilyHome(content,data,restricted,ctx,scene){
   const actions=el('div','home-actions'),member=familyUI.houseRoleId?data.members.find(m=>m.id===familyUI.houseRoleId):null;
   const selectedState=member?homeMemberState(data,member,restricted):null;
   const hint=selectedState?.canSpeak?'已选为先说的伙伴，发送时生效。':selectedState?.key==='unconfigured'?'配置模型后可在这里接话，也可查看个人对话。':'可以查看个人对话，恢复后再点名。';
-  actions.append(el('p','muted',member?member.name+' · '+hint:'点立绘选客厅里先说的人，点「单独聊聊」进入私聊。'));
-  if(data.busy){const stop=button('暂停这轮接话',()=>safe(async()=>{await call('family.stop');await refresh();}),'quiet');stop.dataset.familyFocus='home-stop';actions.append(stop);}
+  actions.append(el('p','muted',member?member.name+' · '+hint:isStandalone()?'选择立绘，指定在客厅先接话的伙伴。':'点立绘选客厅里先说的人，点「单独聊聊」进入私聊。'));
+  if(data.busy&&!isStandalone()){const stop=button('暂停这轮接话',()=>safe(async()=>{await call('family.stop');await refresh();}),'quiet');stop.dataset.familyFocus='home-stop';actions.append(stop);}
   if(!isFriend())house.append(actions);
   if(scene){
     const canMove=!!data.sceneId&&!reviewArchive();

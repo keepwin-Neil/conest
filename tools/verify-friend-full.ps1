@@ -11,7 +11,8 @@ param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Sandbox,
     [Parameter(Mandatory)][string]$Report,
-    [Parameter(Mandatory)][string]$BaseUrl
+    [Parameter(Mandatory)][string]$BaseUrl,
+    [switch]$Standalone
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
@@ -257,6 +258,7 @@ function Start-App([string]$Phase) {
     $script:app.process = $script:app.job.Start($script:exeFile.FullName, $script:exeFile.DirectoryName, $environment)
     $run.pid = $script:app.process.Id
     $handle = Wait-Evidence '本次启动的共栖朋友测试版主窗口' {
+        if ($Standalone) { return Find-OwnedWindow '共栖' }
         $found = Find-OwnedWindow '共栖 · 朋友版'
         if ($found) { return $found }
         Find-OwnedWindow '共栖 · 朋友测试版'
@@ -338,11 +340,13 @@ function Find-Ui([string]$Name, $Kind, $Scope, [switch]$Enabled, [switch]$All) {
 function Connect-Main {
     try { Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes }
     catch { Stop-Verification 'UIA_BLOCKED' 'Windows UIAutomation 程序集当前不可用。' }
-    $script:mainRoot = Connect-Window $script:app.mainHandle
-    $null = Wait-Evidence '主窗中的网页与家庭客厅导航' {
+    $null = Wait-Evidence '主窗中的网页与客厅导航' {
+        # A Chromium accessibility tree can attach after the native HWND exists.
+        # Acquire the current automation root on each bounded readiness probe.
+        $script:mainRoot = Connect-Window $script:app.mainHandle
         (Find-Ui -Kind ([System.Windows.Automation.ControlType]::Document)) -and
-            (Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name '^家庭客厅$' -Enabled)
-    } 8000 'UIA_BLOCKED'
+            (Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name $script:homeNavigationPattern -Enabled)
+    } 12000 'UIA_BLOCKED'
     return '使用本次启动 HWND 及进程归属过滤。'
 }
 
@@ -425,22 +429,40 @@ function Has-Name([string]$Name, $Scope) {
 }
 
 function Open-Home {
-    Press-Button '^家庭客厅$'
+    Press-Button $script:homeNavigationPattern
     $null = Wait-Evidence '朋友版首页「跟他说话」' {
-        Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name '^跟他说话$' -Enabled
+        Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name $script:homeTalkPattern -Enabled
     }
+}
+
+function Original-ChatVisible {
+    return (Has-Name $script:privateHeadingPattern) -and (Find-Edit '聊天内容') -and
+        (Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name '^发送$')
 }
 
 function Wait-OriginalChat {
-    $null = Wait-Evidence '大肥鱼的原私聊和输入框' {
-        (Has-Name '^和大肥鱼单独聊聊$') -and (Find-Edit '聊天内容') -and
-            (Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name '^发送$')
-    }
+    $null = Wait-Evidence '大肥鱼的原私聊和输入框' { Original-ChatVisible }
 }
 
 function Open-OriginalChat {
-    Press-Button '^跟他说话$'
-    Wait-OriginalChat
+    $cta = if ($Standalone -and $script:app.record.phase -eq 'reopen') { '^继续聊天$' } else { $script:homeTalkPattern }
+    Press-Button $cta
+    if ($Standalone) {
+        # InvokePattern may land on a detached element during the first paint.
+        # Only retry this navigation, while the same home control is still visible.
+        $retryAfter = [Diagnostics.Stopwatch]::StartNew()
+        $null = Wait-Evidence '从客厅打开原私聊' {
+            if (Original-ChatVisible) { return $true }
+            if ($retryAfter.ElapsedMilliseconds -ge 600) {
+                $current = Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name $cta -Enabled
+                if ($current) {
+                    $pattern = $null
+                    if ($current.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke() }
+                }
+                $retryAfter.Restart()
+            }
+        }
+    } else { Wait-OriginalChat }
 }
 
 function Wait-ChatLine([string]$LineRegex) {
@@ -472,19 +494,28 @@ function Test-MemorySource {
 
 function Save-LocalMemory {
     $name = '\A' + [regex]::Escape($script:localLetter) + '\z'
-    $button = Wait-Evidence '第一条原私聊来信所属的记住按钮' {
-        $node = Find-Ui -Name $name -Kind ([System.Windows.Automation.ControlType]::Text)
-        if ($node) {
-            $tree = [System.Windows.Automation.TreeWalker]::RawViewWalker
-            for ($depth=0; $node -and $depth -lt 5; $depth++) {
-                $buttonInMessage = @(Find-Ui -Name '^记住这件事$' -Kind ([System.Windows.Automation.ControlType]::Button) -Scope $node -Enabled -All)
-                if ($buttonInMessage.Count -eq 1) { return $buttonInMessage[0] }
-                if ($buttonInMessage.Count -gt 1) { return }
-                $node = $tree.GetParent($node)
+    if ($Standalone) {
+        # At this point the clean fixture has sent exactly one user message.
+        # Chromium can flatten the message wrapper, so use the first disclosure
+        # in document order and verify the prefilled text before saving.
+        $menu = Wait-Evidence '本轮首条来信的消息选项' { Find-Ui -Name '^消息选项$' -Enabled }
+        $null = Activate-UiElement $menu
+        Press-Button '^记住这件事$'
+    } else {
+        $button = Wait-Evidence '第一条原私聊来信所属的记住按钮' {
+            $node = Find-Ui -Name $name -Kind ([System.Windows.Automation.ControlType]::Text)
+            if ($node) {
+                $tree = [System.Windows.Automation.TreeWalker]::RawViewWalker
+                for ($depth=0; $node -and $depth -lt 5; $depth++) {
+                    $buttonInMessage = @(Find-Ui -Name '^记住这件事$' -Kind ([System.Windows.Automation.ControlType]::Button) -Scope $node -Enabled -All)
+                    if ($buttonInMessage.Count -eq 1) { return $buttonInMessage[0] }
+                    if ($buttonInMessage.Count -gt 1) { return }
+                    $node = $tree.GetParent($node)
+                }
             }
         }
+        $null = Activate-UiElement $button
     }
-    $null = Activate-UiElement $button
     $null = Wait-Evidence '对话原话已随记忆表单打开' {
         $edit = Find-Edit '记忆内容'
         $edit -and (Get-Value $edit) -ceq $script:localLetter
@@ -495,6 +526,7 @@ function Save-LocalMemory {
 }
 
 function Open-ModelSettings {
+    if ($Standalone) { Press-Button '^设置$' }
     $null = Wait-Evidence '模型设置入口' {
         Find-Ui -Kind ([System.Windows.Automation.ControlType]::Button) -Name '^模型设置$' -Enabled
     }
@@ -598,6 +630,12 @@ $script:localLetter = '朋友版验收：桌上放着一盏测试纸灯。'
 $script:httpLetter = '朋友版验收：现在请用回环模型回一声纸灯。'
 $script:httpReply = '本机 HTTP 夹具收到：纸灯还在桌上。'
 $script:localReplyRegex = '^（本机示例）'
+$script:packageDirectory = if ($Standalone) { 'CoNest' } else { 'CoNest-Friends' }
+$script:entryFilename = if ($Standalone) { 'CoNest.exe' } else { '共栖朋友测试版.exe' }
+$script:profileRoot = if ($Standalone) { 'CoNest' } else { 'CoNestFriendTest' }
+$script:homeNavigationPattern = if ($Standalone) { '^客厅$' } else { '^家庭客厅$' }
+$script:homeTalkPattern = if ($Standalone) { '^(进入私聊|继续聊天)$' } else { '^跟他说话$' }
+$script:privateHeadingPattern = if ($Standalone) { '^大肥鱼\s*·\s*私聊$' } else { '^和大肥鱼单独聊聊$' }
 $started = [DateTime]::UtcNow
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $failure = $null
@@ -612,9 +650,9 @@ try {
         $exePath = Resolve-EPath $Exe
         $sandboxPath = Resolve-EPath $Sandbox
         $script:exeFile = Get-Item -LiteralPath $exePath
-        if ($script:exeFile.PSIsContainer -or $script:exeFile.Name -cne '共栖朋友测试版.exe' -or
-            $script:exeFile.Directory.Name -cne 'CoNest-Friends') {
-            Stop-Verification 'EXE_INVALID' '请选择重新解包的 CoNest-Friends\共栖朋友测试版.exe。'
+        if ($script:exeFile.PSIsContainer -or $script:exeFile.Name -cne $script:entryFilename -or
+            $script:exeFile.Directory.Name -cne $script:packageDirectory) {
+            Stop-Verification 'EXE_INVALID' ('请选择重新解包的 '+$script:packageDirectory+'\'+$script:entryFilename+'。')
         }
         $package = $script:exeFile.DirectoryName
         if ($sandboxPath.Equals($package,[StringComparison]::OrdinalIgnoreCase) -or
@@ -642,16 +680,16 @@ try {
         $script:childEnvironment['HOMEPATH'] = $script:childEnvironment.USERPROFILE.Substring(2)
         $script:exeIdentity = [ordered]@{ name=$script:exeFile.Name; bytes=$script:exeFile.Length; sha256=(Get-FileHash -LiteralPath $exePath -Algorithm SHA256).Hash }
         Initialize-OwnedJob
-        return [ordered]@{ initiallyEmpty=$true; profileRelative='LOCALAPPDATA/CoNestFriendTest/profile'; environmentKeys=@($script:childEnvironment.Keys); inheritedUserEnvironment=$false }
+        return [ordered]@{ initiallyEmpty=$true; profileRelative=('LOCALAPPDATA/'+$script:profileRoot+'/profile'); environmentKeys=@($script:childEnvironment.Keys); inheritedUserEnvironment=$false }
     }
     Invoke-Step 'launch' '从朋友版 EXE 无参数启动' { Start-App 'first' }
     Invoke-Step 'uia' '绑定本次成品主窗口' { Connect-Main }
     Invoke-Step 'home-to-private' '从首页进入大肥鱼原私聊' {
         Open-OriginalChat
-        $profile = Join-Path $script:childEnvironment.LOCALAPPDATA 'CoNestFriendTest\profile\library\life.sqlite'
+        $profile = Join-Path $script:childEnvironment.LOCALAPPDATA ($script:profileRoot+'\profile\library\life.sqlite')
         if (-not [IO.File]::Exists($profile)) { Stop-Verification 'PROFILE_MISSING' '未在新建的私有 LOCALAPPDATA 看到朋友版资料。' }
         $null = Wait-Evidence '本机示例模式提示' { Has-Name '本机示例' }
-        return [ordered]@{ homeAction='跟他说话'; role='大肥鱼'; isolatedDatabaseCreated=$true }
+        return [ordered]@{ homeAction=$script:homeTalkPattern; role='大肥鱼'; isolatedDatabaseCreated=$true }
     }
     Invoke-Step 'local-chat' '手动发送一句，收到本机示例回复' {
         Send-TestLine $script:localLetter
@@ -659,13 +697,27 @@ try {
         return [ordered]@{ localSampleMarker=$true; inputVisible=$true }
     }
     Invoke-Step 'save-memory' '将本轮原私聊来信存入记忆书架，并核对来源' { Save-LocalMemory }
-    Invoke-Step 'desktop-partner' '检查桌宠工具及桌面伙伴往返' { Verify-DesktopPartner }
-    Invoke-Step 'loopback-config' '经设置为同一角色保存本机回环模型' { Set-AnonymousModel }
-    Invoke-Step 'loopback-chat' '手动发送第二句话并看到 HTTP 夹具回复' {
-        Send-TestLine $script:httpLetter
-        Wait-ChatLine ('\A'+[regex]::Escape($script:httpReply)+'\z')
-        Wait-ChatLine ('\A'+[regex]::Escape($script:localLetter)+'\z')
-        return [ordered]@{ httpReplyVisible=$true; localHistoryRetained=$true }
+    Invoke-Step 'desktop-partner' '检查桌宠工具及桌面伙伴往返' {
+        $evidence = Verify-DesktopPartner
+        if ($Standalone -and -not $evidence.advertised) { Stop-Verification 'DESKTOP_ENTRY' '独立版缺少桌面伙伴入口。' }
+        $evidence
+    }
+    if ($Standalone) {
+        Invoke-Step 'local-settings' '查看独立版的本机模型设置并回到同一私聊' {
+            Open-ModelSettings
+            if (-not (Has-Name '^当前：本机示例$')) { Stop-Verification 'MODEL_MODE' '试用档没有使用本机示例。' }
+            Press-Button '^回到私聊$'
+            Wait-OriginalChat
+            return [ordered]@{ localSample=$true; sameChatEntry=$true }
+        }
+    } else {
+        Invoke-Step 'loopback-config' '经设置为同一角色保存本机回环模型' { Set-AnonymousModel }
+        Invoke-Step 'loopback-chat' '手动发送第二句话并看到 HTTP 夹具回复' {
+            Send-TestLine $script:httpLetter
+            Wait-ChatLine ('\A'+[regex]::Escape($script:httpReply)+'\z')
+            Wait-ChatLine ('\A'+[regex]::Escape($script:localLetter)+'\z')
+            return [ordered]@{ httpReplyVisible=$true; localHistoryRetained=$true }
+        }
     }
     Invoke-Step 'close-first' '正常关闭本轮成品及专属进程树' { Assert-NormalExit }
     Invoke-Step 'relaunch' '沿用同一独立资料重开' { Start-App 'reopen' }
@@ -674,6 +726,9 @@ try {
         Open-OriginalChat
         Wait-ChatLine ('\A'+[regex]::Escape($script:localLetter)+'\z')
         Wait-ChatLine $script:localReplyRegex
+        if ($Standalone) {
+            return [ordered]@{ role='大肥鱼'; persistedLocalTurn=$true }
+        }
         Wait-ChatLine ('\A'+[regex]::Escape($script:httpLetter)+'\z')
         Wait-ChatLine ('\A'+[regex]::Escape($script:httpReply)+'\z')
         Open-ModelSettings
