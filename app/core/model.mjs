@@ -19,14 +19,27 @@ export async function listModels({baseUrl,key='',timeoutMs=15000,fetchImpl=fetch
     throw error;
   }finally{clearTimeout(timer);}
 }
+export const temperaturePresets = Object.freeze({steady: 0.7, natural: 0.9, lively: 1.15});
+
+export function modelPayload(config, messages) {
+  const visual = messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'));
+  const model = visual && config.visionModel ? config.visionModel : config.model;
+  const temperature = Object.hasOwn(temperaturePresets, config.temperaturePreset)
+    ? temperaturePresets[config.temperaturePreset] : config.temperature;
+  return {model, messages, max_tokens: config.maxOutputTokens || 1200, stream: false,
+    ...(temperature == null ? {} : {temperature})};
+}
+
 export async function complete({config,key,messages,signal,beforeSubmit,beforeSerialize,fetchImpl=fetch}){
   let endpoint,body,requestedModel;
   try{
     if(!config?.baseUrl||!config?.model)throw new Error('请先在设置里配置模型');
-    endpoint=modelEndpoint(config.baseUrl);const visual=messages.some(m=>Array.isArray(m.content)&&m.content.some(p=>p.type==='image_url'));requestedModel=visual&&config.visionModel?config.visionModel:config.model;
+    endpoint=modelEndpoint(config.baseUrl);
     if(beforeSerialize)await beforeSerialize();
     if(signal?.aborted)throw Error('cancelled');
-    body=JSON.stringify({model:requestedModel,messages,max_tokens:config.maxOutputTokens||1200,stream:false,...(config.temperature!==undefined&&config.temperature!==null?{temperature:config.temperature}:{})});
+    const payload = modelPayload(config, messages);
+    requestedModel = payload.model;
+    body = JSON.stringify(payload);
   }catch{throw new ModelCallError('LOCAL_NOT_SUBMITTED','模型请求在提交前未通过本地检查');}
   if(signal?.aborted)throw new ModelCallError('LOCAL_NOT_SUBMITTED','本轮已停止，尚未提交模型请求');
   try{if(beforeSubmit&&beforeSubmit()!==true)throw new Error('gate');}catch{throw new ModelCallError('LOCAL_NOT_SUBMITTED','模型提交前的来源、权限或停止核对未通过');}

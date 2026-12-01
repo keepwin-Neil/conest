@@ -32,27 +32,50 @@ const stateError = () => error('HOME_AWAY_STATE', '离家日常的存档格式�
 const empty = () => ({format: 1, revision: 0, active: null, recent: []});
 const visitFields = ['id', 'roleId', 'roleName', 'sceneId', 'room', 'startedAt', 'cursor', 'endedAt', 'hadClockIssue', 'gate', 'paused', 'events'];
 const continuingVisitFields = [...visitFields, 'startPage'];
+const choiceVisitFields = [...continuingVisitFields, 'reading'];
+const readingVersion = 1;
+const afternoon = at => (at + SHANGHAI) % DAY === SLOTS[1];
+const slotKey = at => ISO(at + SHANGHAI).slice(0, 16);
+const activitySeed = id => createHash('sha256').update(id).digest().readUInt32BE(0);
+
+function validReadingStart(visit) {
+  const {reading, startPage, startedAt} = visit;
+  const priorAfternoon = at => wallTime(at) && at <= startedAt && afternoon(at);
+  return keys(reading, ['version', 'lastReadAt', 'putAwayAt']) && reading.version === readingVersion &&
+    (reading.lastReadAt === null || startPage > 0 && priorAfternoon(reading.lastReadAt)) &&
+    (reading.putAwayAt === null || startPage === BOOK_PAGES && priorAfternoon(reading.putAwayAt) &&
+      (reading.lastReadAt === null || reading.putAwayAt > reading.lastReadAt));
+}
 
 function validGate(gate) {
   return gate === null || (Array.isArray(gate) && gate.length === 4 && gate.every(count) && gate[0] > 0);
 }
 
 function validVisit(visit, completed) {
-  const shape = keys(visit, continuingVisitFields) ? count(visit.startPage) && visit.startPage <= BOOK_PAGES : keys(visit, visitFields);
+  const withChoice = keys(visit, choiceVisitFields);
+  const withPage = withChoice || keys(visit, continuingVisitFields);
+  const shape = withPage ? count(visit.startPage) && visit.startPage <= BOOK_PAGES : keys(visit, visitFields);
   if (!shape || !visitUUID(visit.id) || !identifier(visit.roleId) || !identifier(visit.sceneId) ||
       !boundedText(visit.roleName, 60) || !visit.roleName.trim() || !ROOMS.includes(visit.room) ||
       !wallTime(visit.startedAt) || !wallTime(visit.cursor) || visit.cursor < visit.startedAt ||
       visit.endedAt !== (completed ? visit.cursor : null) || typeof visit.hadClockIssue !== 'boolean' ||
       !validGate(visit.gate) || typeof visit.paused !== 'boolean' || (visit.gate === null && !visit.paused) ||
-      !Array.isArray(visit.events) || visit.events.length > 14 * SLOTS.length) return false;
+      !Array.isArray(visit.events) || visit.events.length > 14 * SLOTS.length || withChoice && !validReadingStart(visit)) return false;
+  const book = withChoice ? startingBook(visit) : null;
   let lastSlot = visit.startedAt;
   let lastFill = visit.startedAt;
   const through = Math.min(visit.cursor, visit.startedAt + WINDOW);
   return visit.events.every(event => {
-    if (!keys(event, ['at', 'filledAt', 'source']) || !wallTime(event.at) || !wallTime(event.filledAt) ||
+    if (!event || !wallTime(event.at)) return false;
+    const chooses = withChoice && afternoon(event.at);
+    if (!keys(event, chooses ? ['at', 'filledAt', 'source', 'choice'] : ['at', 'filledAt', 'source']) ||
         event.at <= lastSlot || event.at > through || !SLOTS.includes((event.at + SHANGHAI) % DAY) ||
-        event.filledAt < event.at || event.filledAt < lastFill || event.filledAt > visit.cursor ||
+        !wallTime(event.filledAt) || event.filledAt < event.at || event.filledAt < lastFill || event.filledAt > visit.cursor ||
         (event.source !== 'catchup' && (event.source !== 'live' || event.filledAt - event.at > LIVE_GAP))) return false;
+    if (chooses) {
+      if (event.choice !== chooseReading(book, event.at)) return false;
+      advanceBook(book, event, readingSeed(visit, event));
+    }
     lastSlot = event.at;
     lastFill = event.filledAt;
     return true;
@@ -89,14 +112,84 @@ function summary(visit) {
   const {id, roleId, roleName, startedAt, endedAt, cursor, events, hadClockIssue} = visit;
   const liveCount = events.filter(event => event.source === 'live').length;
   const elapsed = cursor - startedAt;
-  return {id, roleId, roleName, startedAt: ISO(startedAt), endedAt: endedAt === null ? null : ISO(endedAt),
+  const view = {id, roleId, roleName, startedAt: ISO(startedAt), endedAt: endedAt === null ? null : ISO(endedAt),
     days: Math.floor(elapsed / DAY), elapsedMinutes: Math.floor(elapsed / 60_000),
     liveCount, catchupCount: events.length - liveCount, truncated: elapsed > WINDOW, hadClockIssue};
+  if (visit.reading) view.latestChoice = latestReadingChoice(visit);
+  return view;
 }
 
-// Format 1 stores event facts, not prose. Keep this projection (including
-// variants and page progression) frozen; new rules require a new format or
-// an explicit activity version so existing visits keep their original prose.
+// An opted-in visit pins the initial bookmark and the v1 rule. Only settled
+// afternoon slots make decisions. Catch-up steps through them in slot order.
+function startingBook(visit) {
+  return {page: visit.startPage ?? 0, lastReadAt: visit.reading?.lastReadAt ?? null, putAwayAt: visit.reading?.putAwayAt ?? null};
+}
+
+function chooseReading(book, at) {
+  if (book.putAwayAt !== null) return 'rest';
+  if (book.page === BOOK_PAGES) return 'put-away';
+  return book.lastReadAt === at - DAY ? 'defer' : 'read';
+}
+
+function readingSeed(visit, event) {
+  return activitySeed(`${visit.id}:${slotKey(event.at)}`);
+}
+
+function advanceBook(book, {at, choice}, seed) {
+  if (choice === 'put-away') book.putAwayAt = at;
+  else if ((choice === undefined || choice === 'read') && book.page < BOOK_PAGES) {
+    book.page = Math.min(BOOK_PAGES, book.page + 2 + seed % 3);
+    book.lastReadAt = at;
+  }
+}
+
+function bookAfter(visit, before = Infinity) {
+  const book = startingBook(visit);
+  for (const event of visit.events) {
+    if (event.at >= before) break;
+    if (afternoon(event.at)) advanceBook(book, event, readingSeed(visit, event));
+  }
+  return book;
+}
+
+function previousBook(recent, roleId, sceneId) {
+  const matching = recent.filter(visit => visit.roleId === roleId && visit.sceneId === sceneId);
+  if (!matching.length) return {page: 0, lastReadAt: null, putAwayAt: null};
+  const book = bookAfter(matching[0]);
+  // An old visit may carry a page without the date of the reading that set it.
+  for (const visit of matching.slice(1)) {
+    if (book.lastReadAt !== null && (book.page !== BOOK_PAGES || book.putAwayAt !== null)) break;
+    const earlier = bookAfter(visit);
+    if (earlier.page !== book.page) break;
+    book.lastReadAt ??= earlier.lastReadAt;
+    if (book.putAwayAt === null && earlier.putAwayAt !== null &&
+        (book.lastReadAt === null || earlier.putAwayAt > book.lastReadAt)) book.putAwayAt = earlier.putAwayAt;
+  }
+  return book;
+}
+
+function describeChoice(book, event, seed) {
+  const {page: pageBefore, lastReadAt, putAwayAt} = book;
+  advanceBook(book, event, seed);
+  const data = (reason, basis) => ({action: event.choice, reason, basedOnAt: basis === null ? null : ISO(basis),
+    pageBefore, pageAfter: book.page});
+  switch (event.choice) {
+    case 'read': return pageBefore ? data(`书还没读完，书签留在第 ${pageBefore} 页`, lastReadAt) : data('书还没开始读，先翻几页', null);
+    case 'defer': return data('昨天午后已经读过，今天先歇一歇', lastReadAt);
+    case 'put-away': return data('书已经读到最后一页，可以结束这次阅读安排', lastReadAt);
+    case 'rest': return data('这本书已经读完收好，午后留给休息', putAwayAt);
+  }
+}
+
+function latestReadingChoice(visit) {
+  const event = visit.events.findLast(event => event.choice !== undefined);
+  if (!event) return null;
+  const choice = describeChoice(bookAfter(visit, event.at), event, readingSeed(visit, event));
+  return {...choice, at: ISO(event.at), filledAt: ISO(event.filledAt), source: event.source};
+}
+
+// Unmarked visits retain their original projection, including variant text and
+// legacy page progression. Future rules must use a separate version.
 const tea = [
   '烧了一壶水，泡好茶，把茶杯放到窗边。',
   '给自己泡了杯淡茶，等热气散一点再喝。',
@@ -108,35 +201,52 @@ const evening = [
   {room: '厨房', title: '晚间收拾', text: '把茶杯洗净放回架上，顺手擦干了台面。'},
 ];
 
+function describeAfternoon(room, choice) {
+  const {action, reason, pageBefore, pageAfter} = choice;
+  switch (action) {
+    case 'read': return {room, title: `午后${pageBefore ? '接着读' : '开始读'}《${BOOK}》`,
+      text: `${reason}。从第 ${pageBefore + 1} 页读到第 ${pageAfter} 页，夹好书签。`};
+    case 'defer': return {room, title: '午后暂缓阅读', text: `${reason}。书签仍留在第 ${pageAfter} 页。`};
+    case 'put-away': return {room, title: `午后收起《${BOOK}》`, text: `${reason}。把书收回书架，保留最后一页的书签。`};
+    case 'rest': return {room, title: '午后休息', text: `${reason}。`};
+  }
+}
+
 function detail(visit) {
-  let page = visit.startPage ?? 0;
-  const events = visit.events.map(({at, filledAt, source}) => {
-    const slot = ISO(at + SHANGHAI).slice(0, 16);
+  const book = startingBook(visit);
+  const events = visit.events.map(event => {
+    const {at, filledAt, source} = event;
+    const slot = slotKey(at);
     const id = `${visit.id}:${slot}`;
-    const seed = createHash('sha256').update(id).digest().readUInt32BE(0);
-    let activity;
+    const seed = activitySeed(id);
+    let activity, choice;
     switch ((at + SHANGHAI) % DAY) {
       case SLOTS[0]:
         activity = {room: '厨房', title: '早间泡茶', text: tea[seed % tea.length]};
         break;
       case SLOTS[1]: {
         const room = ['客厅', '女儿房', '门廊'].includes(visit.room) ? visit.room : (seed % 2 ? '客厅' : '女儿房');
-        if (page === BOOK_PAGES) {
+        if (visit.reading) {
+          choice = describeChoice(book, event, seed);
+          activity = describeAfternoon(room, choice);
+        } else if (book.page === BOOK_PAGES) {
           activity = {room, title: `午后翻看《${BOOK}》`, text: `翻了翻已经读完的《${BOOK}》，合上书，歇了一会儿。`};
         } else {
-          const first = page + 1;
-          page = Math.min(BOOK_PAGES, page + 2 + seed % 3);
-          activity = {room, title: `午后读《${BOOK}》`, text: `把小屋里的《${BOOK}》翻到第 ${first} 页，读到第 ${page} 页，把书签夹了进去。`};
+          const first = book.page + 1;
+          advanceBook(book, event, seed);
+          activity = {room, title: `午后读《${BOOK}》`, text: `把小屋里的《${BOOK}》翻到第 ${first} 页，读到第 ${book.page} 页，把书签夹了进去。`};
         }
         break;
       }
       default:
         activity = evening.find(entry => entry.room === visit.room) ?? evening[seed % evening.length];
     }
-    return {id, slot, at: ISO(at), filledAt: ISO(filledAt), ...activity, source};
+    return {id, slot, at: ISO(at), filledAt: ISO(filledAt), ...activity, source, ...(choice ? {choice} : {})};
   });
-  const bookmark = page === 0 ? null : {title: BOOK, page, text: page === BOOK_PAGES ?
-    `《${BOOK}》读到了最后一页，书签夹在第 ${page} 页。` : `《${BOOK}》的书签夹在第 ${page} 页。`};
+  const {page, putAwayAt} = book;
+  const bookmark = page === 0 ? null : {title: BOOK, page, text: putAwayAt !== null ?
+    `《${BOOK}》已经收好，书签还留在第 ${page} 页。` : page === BOOK_PAGES ?
+      `《${BOOK}》读到了最后一页，书签夹在第 ${page} 页。` : `《${BOOK}》的书签夹在第 ${page} 页。`};
   return {...summary(visit), events, bookmark};
 }
 
@@ -173,11 +283,23 @@ function settle(visit, context, wall, source) {
   // Epoch changes fence the interval even if both toggles happened between
   // ticks. The hosts bracket each toggle, so usually only its boundary is lost.
   const added = stable && !clockIssue ? slotsAfter(visit, cursor, source) : [];
+  if (visit.reading && added.length) {
+    const book = bookAfter(visit);
+    for (const event of added) {
+      if (!afternoon(event.at)) continue;
+      event.choice = chooseReading(book, event.at);
+      advanceBook(book, event, readingSeed(visit, event));
+    }
+  }
   const events = added.length ? [...visit.events, ...added] : visit.events;
   return {...visit, cursor, hadClockIssue, gate, paused, events};
 }
 
-export function createHomeAway(studio, {roomFor = () => null, now = () => studio.db.now(), monotonic = () => performance.now()} = {}) {
+// Only the trusted host selects the rule for a new visit. Reopening a visit
+// continues its saved rule, even if the next host has a different default.
+export function createHomeAway(studio, {
+  roomFor = () => null, now = () => studio.db.now(), monotonic = () => performance.now(), readingChoices = false,
+} = {}) {
   const store = studio.db;
   const db = store.db;
   let previousTick = null;
@@ -280,14 +402,15 @@ export function createHomeAway(studio, {roomFor = () => null, now = () => studio
       if (wall === null || wall < (state.recent[0]?.endedAt ?? 0)) throw error('HOME_AWAY_CLOCK', '本机时钟有异常，请校准后再开启离家日常。');
       if (state.revision > Number.MAX_SAFE_INTEGER - 2) throw stateError();
       const {roleId, sceneId} = policy.binding;
-      const previous = state.recent.find(visit => visit.roleId === roleId && visit.sceneId === sceneId);
-      const startPage = previous ? detail(previous).bookmark?.page ?? 0 : 0;
+      const book = previousBook(state.recent, roleId, sceneId);
+      const reading = readingChoices === true ? {version: readingVersion, lastReadAt: book.lastReadAt, putAwayAt: book.putAwayAt} : null;
       // The host may relay the location or the original IntegrationState.view().
       const snapshot = roomFor(roleId);
       const location = typeof snapshot === 'string' ? snapshot : Array.isArray(snapshot?.residents) ?
         snapshot.residents.find(resident => resident?.roleId === roleId)?.location : null;
       const active = {id: randomUUID(), ...policy.binding, room: ROOMS.includes(location) ? location : DEFAULT_ROOM,
-        startedAt: wall, cursor: wall, endedAt: null, hadClockIssue: false, gate: policy.gate, paused: false, startPage, events: []};
+        startedAt: wall, cursor: wall, endedAt: null, hadClockIssue: false, gate: policy.gate, paused: false,
+        startPage: book.page, ...(reading ? {reading} : {}), events: []};
       return {...state, revision: state.revision + 1, active};
     });
   }

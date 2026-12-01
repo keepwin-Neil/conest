@@ -12,7 +12,8 @@ const CLOSE_GRACE = 1_250;
 const LINE_LIMIT = 4_096;
 const SHOW = '{"type":"show"}\n';
 const CLOSE = '{"type":"close"}\n';
-const stateKeys = ['roleId', 'name', 'location', 'busy', 'paused', 'archive', 'revision'];
+const stateKeys = ['roleId', 'name', 'location', 'busy', 'paused', 'archive', 'revision', 'activity'];
+const activityLabels = new Set(['想接着写', '先放一放', '写完一稿']);
 
 function installedFile(directory, ...parts) {
   if (!directory || !path.isAbsolute(directory)) return null;
@@ -113,14 +114,16 @@ export class NativeCompanion {
   #disposed = false;
   #closeVersion = 0;
   #change = () => this.#refresh();
+  #activityTimer;
 
-  constructor(studio, main, root, {integrationState, pythonPath}) {
+  constructor(studio, main, root, {integrationState, pythonPath, resourcesPath = path.dirname(root)}) {
     this.#studio = studio;
     this.#main = main;
     this.#integration = integrationState;
-    this.#bridge = path.resolve(root, '..', 'native-companion', 'bridge.py');
+    this.#bridge = path.resolve(resourcesPath, 'native-companion', 'bridge.py');
     this.#pythonPath = pythonPath;
     studio.on('change', this.#change);
+    if (studio.coreLife) this.#activityTimer = setInterval(this.#change, 15000).unref();
   }
 
   status() {
@@ -132,7 +135,8 @@ export class NativeCompanion {
       renderMode:'native', pid:open ? run.child.pid : null, hwnd:open ? run.hwnd : null,
       hz:open ? run.hz : null, roleId:state?.roleId ?? null, location:state?.location ?? null,
       revision:state?.revision ?? null, busy:state?.busy ?? false, paused:state?.paused ?? false,
-      archive:state?.archive ?? false
+      archive:state?.archive ?? false,
+      ...(this.#studio.coreLife ? {activity:state?.activity ?? null} : {}),
     };
   }
 
@@ -181,12 +185,21 @@ export class NativeCompanion {
   dispose() {
     if (this.#disposed) return;
     this.#disposed = true;
+    clearInterval(this.#activityTimer);
     this.#studio.off('change', this.#change);
     if (this.#run) this.#stop(this.#run, Error('程序正在退出。'));
   }
 
   #project(roleId) {
-    return {type:'state',...projectWhaleDisplay(this.#studio,this.#integration,roleId)};
+    const projection = projectWhaleDisplay(this.#studio,this.#integration,roleId);
+    let activity = null;
+    if (!projection.paused && !projection.archive) {
+      try {
+        const label = this.#studio.coreLife?.state.petStatus(roleId);
+        if (activityLabels.has(label)) activity = label;
+      } catch { /* The house location remains available. */ }
+    }
+    return {type:'state', ...projection, activity};
   }
 
   async #start(run) {
@@ -287,7 +300,8 @@ export class NativeCompanion {
       run.hwnd = message.hwnd;
       run.hz = message.hz;
     } else if (message.type === 'state' && run.hwnd && sameRoom(message, run.pending) &&
-        message.busy === run.pending.busy && message.paused === run.pending.paused) {
+        message.busy === run.pending.busy && message.paused === run.pending.paused &&
+        (message.activity ?? null) === run.pending.activity) {
       clearTimeout(run.ackTimer);
       const first = !run.applied;
       run.applied = run.pending;

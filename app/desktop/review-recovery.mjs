@@ -9,6 +9,7 @@ import {contentHash, MEMORY_KINDS, operationObservation} from '../core/memory-po
 import {sourceBody} from '../core/memory-schema.mjs';
 import {storyReceipt, storyProgressEvidence} from '../core/story-evidence.mjs';
 import {readHomeAwayArchive} from '../core/home-away.mjs';
+import {createContinuityService, PRIVATE_READ_METHODS} from './continuity-service.mjs';
 
 const registryKey = 'review.restores.v1';
 const isolationKey = 'p0.restoreIsolation';
@@ -206,7 +207,7 @@ export function registerReviewRestore(studio, directory) {
 }
 
 /** A closure around one registered database. It exposes no SQLite or Store object. */
-export function openRegisteredReviewRestore(studio, file) {
+export function openRegisteredReviewRestore(studio, file, {daily = false} = {}) {
   const owner = reviewOwner(studio);
   const selected = localPath(file);
   if (path.basename(selected) !== databaseName) throw failure('REVIEW_RESTORE_PATH');
@@ -225,7 +226,13 @@ export function openRegisteredReviewRestore(studio, file) {
   } catch (error) {
     throw publicError(error, 'REVIEW_RESTORE_CHANGED');
   }
-  let closed = false;
+  let closed = false, continuity;
+  try {
+    if (daily) continuity = createContinuityService({db:{db}}, {readOnly:true});
+  } catch (error) {
+    db.close();
+    throw publicError(error, 'REVIEW_RECOVERY_READ');
+  }
   function close() {
     if (!closed) { closed = true; db.close(); }
   }
@@ -233,13 +240,14 @@ export function openRegisteredReviewRestore(studio, file) {
     invoke(action, args = {}) {
       try {
         if (closed || studio.closed) throw failure('REVIEW_RECOVERY_CLOSED');
-        const fields = validateAction(action, args);
+        const privateMethod = daily && Object.hasOwn(PRIVATE_READ_METHODS, action) ? PRIVATE_READ_METHODS[action] : null;
+        const fields = privateMethod ? args : validateAction(action, args);
         if (!sameTarget(inspectTarget(target.directory), target)) throw failure('REVIEW_RESTORE_CHANGED');
         checkJournalHeader(target);
         db.exec('BEGIN');
         try {
           const isolation = checkedIsolation(db, entry);
-          const value = project(db, isolation, action, fields);
+          const value = privateMethod ? continuity[privateMethod](fields) : project(db, isolation, action, fields, daily);
           if (!sameTarget(inspectTarget(target.directory), target)) throw failure('REVIEW_RESTORE_CHANGED');
           return {ok:true, value};
         } finally {
@@ -469,18 +477,19 @@ function stories(db, scope, before) {
     } catch { return null; }
   });
 }
-function project(db, isolation, action, args) {
+function project(db, isolation, action, args, daily = false) {
   if (action === 'recovery.status') {
     const {restoreId,backupId,restoredAt} = isolation;
     return {isolated:true, readOnly:true, verified:true, restoreId, backupId, restoredAt,
-      schemaVersion:SCHEMA_VERSION, revocationHistoryVerified:false};
+      schemaVersion:SCHEMA_VERSION, revocationHistoryVerified:false, ...(daily ? {daily:true} : {})};
   }
   if (action === 'recovery.homeAway') return readHomeAwayArchive(db);
   if (action === 'recovery.roles') return prepareRead(db, 'SELECT id,name FROM roles ORDER BY created,id').all().map(row => ({...row}));
   if (action === 'recovery.conversations') {
     if (!prepareRead(db, 'SELECT 1 FROM roles WHERE id=?').get(args.roleId)) throw failure('REVIEW_RECOVERY_SCOPE');
     return prepareRead(db, conversationSql + " ORDER BY c.room<>'desktop',c.created,c.id").all(args.roleId)
-      .filter(row => checkedConversation(db,row)).map(({id,name,channel,state}) => ({id,name,channel,state}));
+      .filter(row => checkedConversation(db,row)).map(({id,name,channel,state,room}) => ({id,name,channel,state,
+        ...(daily && channel === 'desktop' ? {room} : {})}));
   }
   const scope = scoped(db, args), before = args.before ?? null;
   switch (action) {

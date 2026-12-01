@@ -238,7 +238,7 @@ def verify_component(tree, component_prefix, records):
     return sources, snapshots
 
 
-def verify_native(manifest):
+def verify_native(manifest, stage_dir=NATIVE_STAGE):
     if (manifest.get('schemaVersion'), manifest.get('platform'), manifest.get('pythonPath'), manifest.get('artifacts')) != (
             1, 'win32-x64', NATIVE_RUNTIME + 'python.exe', native_rules.ARTIFACTS):
         raise BuildError('原生桌宠的暂存平台、运行时或来源与固定审核版本不符。')
@@ -255,11 +255,16 @@ def verify_native(manifest):
     if (not want <= records.keys() or len(records) != 218 or not all(pil.fullmatch(x) for x in extras)
             or not {sites + 'PIL/__init__.py', sites + 'PIL/_imaging.cp312-win_amd64.pyd'} <= records.keys()):
         raise BuildError('原生桌宠清单必须匹配显示源码、官方嵌入 Python 和固定 Pillow 文件。')
+    prior_bridge = '2bd79e22290d2fef57ea86d4bf014202e6ea54330ae68348b16564b41f4f89ec'
     for dest in own:
+        # An earlier release keeps its audited display-only bridge. The core
+        # edition stage must instead match the current source verbatim.
+        if stage_dir == NATIVE_STAGE and dest == NATIVE + 'bridge.py' and records[dest][1] == prior_bridge:
+            continue
         with review.opened_file(REPO / 'native-companion' / dest.removeprefix(NATIVE)) as current:
             if trial.measure(current)[:2] != records[dest]:
                 raise BuildError(f'原生桌宠暂存成员与当前显示源码不一致：{dest}')
-    tree = NATIVE_STAGE / 'stage'
+    tree = stage_dir / 'stage'
     sources, snapshots = verify_component(tree, NATIVE, records)
     review.check_exe(tree / (NATIVE_RUNTIME + 'python.exe'))
     return records, sources, snapshots

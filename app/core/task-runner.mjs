@@ -23,7 +23,7 @@ export class TaskRunner{
     return this.schedule(this.createChatTask(args),{returnEnvelope});
   }
   // The trusted turn API wraps this acceptance path in its own transaction.
-  createChatTask({roleId,room='desktop',content,images=[],source='desktop',existingId=null,route=null,memoryCandidate=false},coreTurn=null){this.assertOpen();if(typeof memoryCandidate!=='boolean'&&memoryCandidate!=='role-choice')throw Error('请明确是否让她考虑记住这句话');this.store.assertExternalAllowed();if(images.length&&this.store.setting('offline.profile',null))throw runtimeError('OFFLINE_MEDIA_DISABLED','离线群演练只使用合成文字，不读取图片或执行媒体程序');if(!body(content)&&!images.length)throw Error('先说点什么或选择一张图片');const conversation=this.store.memory.conversation(roleId,room);if(source==='desktop'&&conversation.channel!=='desktop'||source==='qq'&&(!route||!existingId)||!['desktop','qq'].includes(source))throw Error('请求来源与会话渠道不匹配');const config=this.store.modelConfig(roleId);if(!config||config.status==='unconfigured'){
+  createChatTask({roleId,room='desktop',content,images=[],source='desktop',existingId=null,route=null,memoryCandidate=false,acceptDraft},coreTurn=null){this.assertOpen();if(typeof memoryCandidate!=='boolean'&&memoryCandidate!=='role-choice')throw Error('请明确是否让她考虑记住这句话');this.store.assertExternalAllowed();if(images.length&&this.store.setting('offline.profile',null))throw runtimeError('OFFLINE_MEDIA_DISABLED','离线群演练只使用合成文字，不读取图片或执行媒体程序');if(!body(content)&&!images.length)throw Error('先说点什么或选择一张图片');const conversation=this.store.memory.conversation(roleId,room);if(source==='desktop'&&conversation.channel!=='desktop'||source==='qq'&&(!route||!existingId)||!['desktop','qq'].includes(source))throw Error('请求来源与会话渠道不匹配');const config=this.store.modelConfig(roleId);if(!config||config.status==='unconfigured'){
       const message='先为当前角色保存自己的模型设置';
       throw coreTurn?runtimeError('MODEL_CONFIGURATION',message):Error(message);
     }
@@ -46,6 +46,12 @@ export class TaskRunner{
       }
       const created = this.runtime.createTask({roleId,room,source,configId:config.id,route,transport:{generationOnly:true},input});
       if (memoryCandidate) this.studio.memoryCandidates.register(created);
+      if (acceptDraft !== undefined) {
+        if (source !== 'desktop' || existingId || typeof acceptDraft !== 'function') {
+          throw runtimeError('DRAFT_SCOPE','这条输入没有本机草稿受理权限。');
+        }
+        if (acceptDraft(conversation) !== undefined) throw TypeError('草稿受理钩子必须同步完成。');
+      }
       return created;
     });
   }

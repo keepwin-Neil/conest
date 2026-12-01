@@ -7,8 +7,8 @@ const methods = new Map([
 
 export const isHomeAwayCommand = action => methods.has(action);
 
-export function mountHomeAway(studio, integration, {power, clock = {}, period = 30000} = {}) {
-  const domain = createHomeAway(studio, {...clock, roomFor: () => integration.view()});
+export function mountHomeAway(studio, integration, {power, clock = {}, period = 30000, readingChoices = false} = {}) {
+  const domain = createHomeAway(studio, {...clock, readingChoices, roomFor: () => integration.view()});
   let closed = false, suspended = false, error = false;
   const unavailable = () => Object.assign(Error('小屋日常暂时停用，请检查当前资料和时间。'), {code: 'HOME_AWAY_UNAVAILABLE'});
   const tick = (announce = true) => {

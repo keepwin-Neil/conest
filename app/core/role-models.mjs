@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {modelEndpoint} from './model.mjs';
+import {modelEndpoint,temperaturePresets} from './model.mjs';
 
 const string=(value,n=500)=>String(value??'').trim().slice(0,n);
 export const MODEL_TABLE_COLUMNS={
@@ -26,8 +26,12 @@ export function normalizeModelSettings(input={}, {allowEmpty=false}={}){
   const authMode=input.authMode||'bearer';if(!['bearer','none'].includes(authMode))throw new Error('模型认证方式无效');
   const temperature=input.temperature===undefined||input.temperature===null||input.temperature===''?null:Number(input.temperature);
   if(temperature!==null&&(!Number.isFinite(temperature)||temperature<0||temperature>2))throw new Error('生成温度超出允许范围');
+  const preset = input.temperaturePreset;
+  if (preset != null && preset !== '' && (typeof preset !== 'string' || !Object.hasOwn(temperaturePresets, preset))) {
+    throw new Error('生成发挥度档位无效');
+  }
   return Object.freeze({provider:string(input.provider||'custom',80),protocol:'openai-chat-completions',baseUrl,model,visionModel:string(input.visionModel,120),authMode,
-    temperature,maxOutputTokens:integer(input.maxOutputTokens,1200,64,8000,'输出上限'),maxHistoryChars:integer(input.maxHistoryChars,10000,1000,60000,'历史上下文上限'),
+    temperature,...(preset ? {temperaturePreset:preset} : {}),maxOutputTokens:integer(input.maxOutputTokens,1200,64,8000,'输出上限'),maxHistoryChars:integer(input.maxHistoryChars,10000,1000,60000,'历史上下文上限'),
     timeoutMs:integer(input.timeoutMs,45000,5000,180000,'等待时间'),ffmpeg:string(input.ffmpeg||'ffmpeg')});
 }
 export function transaction(db,fn){if(db.isTransaction)return fn();db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}

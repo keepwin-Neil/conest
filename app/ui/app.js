@@ -1,6 +1,8 @@
 import {homeFigure} from './companion-figure.js';
 import {roomPanel} from './integration-room.js';
 import {renderHomeAway} from './home-away.js';
+import {createCoreEdition} from './core-edition.js';
+import {bindDailyLayout,createDailyDrafts,createDailyHistory,createDailyPortraits,dailyPrivateScope} from './daily-convergence.js';
 const api=window.studio;
 const $=s=>document.querySelector(s),el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n;};
 const button=(label,fn,cls='')=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;return b;};
@@ -13,11 +15,14 @@ let homeStoryIntent=null, homeInputIntent=null;
 const storyChoice={continue:'继续',revise:'调整计划',pause:'暂缓',abandon:'放弃这次计划',unchanged:'本轮不改变创作'};
 function memoryDisplayContent(memory){const operation=memory.claim?.operation;return memory.claim?.creationMethod==='story_progress_choice'&&operation?.state==='succeeded'?operation.actor+'：'+operation.action+'。\n作品：'+operation.target+'。':memory.content;}
 const roleImages=id=>imageDrafts.get(id)||[];
-const nav=[['family','⌂','家庭客厅'],['roles','◉','伙伴们'],['groups','◎','共同空间'],['chat','☷','单独聊天'],['study','▤','网页阅读'],['bili','▷','B 站窗口'],['contacts','◴','主动联系'],['memory','⌘','记忆书架'],['works','◇','作品'],['accounts','⌁','Snow 接入'],['runtime','⏯','运行与预算'],['settings','⚙','模型与用量'],['preferences','⚙','设置'],['connections','⌁','接入'],['backup','▣','备份与恢复'],['events','◷','活动记录']];
+const nav=[['family','⌂','家庭客厅'],['roles','◉','伙伴们'],['groups','◎','共同空间'],['chat','☷','单独聊天'],['study','▤','网页阅读'],['bili','▷','B 站窗口'],['contacts','◴','主动联系'],['memory','⌘','记忆书架'],['works','◇','作品'],['days','◷','一起的日子'],['accounts','⌁','Snow 接入'],['runtime','⏯','运行与预算'],['settings','⚙','模型与用量'],['preferences','⚙','设置'],['connections','⌁','接入'],['backup','▣','备份与恢复'],['events','◷','活动记录']];
 const isStandalone=()=>snapshot.integration?.standalone===true;
 const isReview=()=>snapshot.integration?.review===true;
 const isFriend=()=>isReview()&&snapshot.integration.friend===true;
 const isDailyCandidate=()=>!!snapshot.integration?.candidate;
+const isDailyConvergence=()=>snapshot.integration?.daily===true;
+const isCoreEdition=()=>snapshot.integration?.coreEdition===true;
+const originalTrial=()=>snapshot.integration?.originalTrial??null;
 const reviewArchive=()=>isReview()&&snapshot.integration.archive===true;
 const usesHomeLanding=()=>isStandalone()||isFriend()||!isReview()&&(isDailyCandidate()||snapshot.integration?.archive===true);
 const FRIEND_DEMO={id:'conest-local-demo',base:'http://127.0.0.1:9/v1',model:'conest-local-demo',label:'本机示例（无需账号）',models:[]};
@@ -40,8 +45,44 @@ const portablePets=()=>reviewWritable()&&snapshot.integration.portablePets===tru
 const markReview=(node,part,value='')=>{if(isReview())node.setAttribute('data-review-'+part,value);return node;};
 const pageLabel=(id)=>isReview()&&id==='settings'?'模型设置':isReview()&&id==='roles'?'角色管理':nav.find(n=>n[0]===id)[2];
 let reviewModelReturn=null,snapshotLoaded=false;
-async function call(action,args={}){const r=await api.invoke(action,args);if(!r.ok)throw new Error(r.error);return r.value;}
+async function call(action,args={}){
+  const r=await api.invoke(action,args);
+  if(!r.ok)throw Object.assign(new Error(r.error),{hostRejected:true});
+  return r.value;
+}
 function notify(message,error=false){$('#notice').textContent=message;$('#notice').classList.toggle('error',error);clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').textContent='',6500);}
+const dailyDrafts=createDailyDrafts({api,call,el,button,enabled:isDailyConvergence,notify});
+const dailyHistory=createDailyHistory({call,el,button});
+const coreEdition = createCoreEdition({
+  call, el, button, notify,
+  canManage: () => isCoreEdition() && !snapshot.integration?.archive && !snapshot.recovery?.isolated &&
+    !snapshot.safe?.active && !snapshot.withdrawals?.blocked && !snapshot.integrity?.externalBlocked &&
+    !(snapshot.offline?.profile && !snapshot.offline.active),
+  openChat: (roleId, context) => context.current() ? openHomePrivate(roleId) : undefined,
+  locateChat: openCorePrivateRecord,
+});
+const syncDailyLayout=bindDailyLayout(isDailyConvergence);
+const dailyPortraits=createDailyPortraits({call,el,button,enabled:isDailyConvergence,metadata:()=>snapshot.portraits,
+  defaultArt:key=>Object.hasOwn(householdPortraits,key)?householdPortraits[key]:null,
+  onChange:(scope,revision)=>{
+    const portraits=snapshot.portraits;
+    if(portraits){
+      if(scope.kind==='brand')snapshot.portraits={...portraits,brand:revision};
+      else snapshot.portraits={...portraits,roles:[...(portraits.roles||[]).filter(item=>item.roleId!==scope.roleId),
+        ...(revision?[{roleId:scope.roleId,revision}]:[])]};
+    }
+    void refresh(false).catch(()=>{});
+  }});
+let dailyHistoryJump=null, deferredDailyChat=false;
+function dailyDraftAccess(data){
+  return JSON.stringify([data.conversation?.state,!!snapshot.safe?.active,!!snapshot.recovery?.isolated,
+    !!snapshot.withdrawals?.blocked,!!snapshot.integrity?.externalBlocked,!!snapshot.offline?.profile,!!snapshot.offline?.active]);
+}
+function dailyChatGuard(currentRole){
+  return JSON.stringify([currentRole?.modelConfig?.status,currentRole?.modelConfig?.id,!!snapshot.safe?.active,
+    !!snapshot.recovery?.isolated,!!snapshot.withdrawals?.blocked,!!snapshot.integrity?.externalBlocked,
+    !!snapshot.runtime?.paused,!!snapshot.offline?.profile,!!snapshot.offline?.active]);
+}
 async function safe(fn,current=()=>true){try{return await fn();}catch(e){if(current())notify(e.message,true);}}
 function role(){return snapshot.roles.find(x=>x.id===selected);}
 function choose(id){selected=id;room='desktop';selectionGeneration++;homeStoryIntent=null;homeInputIntent=null;}
@@ -61,7 +102,8 @@ function updateModelStatus(){
       else if(config?.status==='configured')status.textContent=role().name+' · 自设模型';
       else status.textContent=config?.status==='needs_credentials'?'当前角色缺少模型凭据':'当前角色尚未配置模型';
     }else if(view==='family')status.textContent=(snapshot.withdrawals?.blocked||snapshot.integrity?.externalBlocked)?'资料待核对 · 模型调用关闭':'家庭客厅 · 角色模型';
-    $('#integration-profile').textContent=isStandalone()&&!reviewArchive()?'独立版 · 本机资料':
+    $('#integration-profile').textContent=originalTrial()?'原档试接 · 本机示例':isCoreEdition()&&!reviewArchive()?'核心初版 · 独立本机资料':
+      isDailyConvergence()&&!reviewArchive()?'日用合流候选 · 独立本机资料':isStandalone()&&!reviewArchive()?'独立版 · 本机资料':
       isFriend()?(reviewArchive()?'共栖朋友版 · 隔离恢复副本':'共栖朋友版 · 独立本机资料'):
         reviewArchive()?'评审版 · 恢复副本':'独立评审档';
     stop.hidden=reviewArchive()||isFriend()&&view!=='runtime';
@@ -117,6 +159,13 @@ async function refresh(render=true){
   }
   updateModelStatus();
   document.body.dataset.standalone=String(isStandalone());
+  document.body.toggleAttribute('data-core-edition',isCoreEdition());
+  if(isCoreEdition())document.body.dataset.coreEdition='true';
+  if(isDailyConvergence()){
+    document.body.dataset.daily='true';
+    syncDailyLayout();
+    dailyPortraits.sync();
+  }
   if(render&&whenRequested===renderGeneration){await draw();return renderGeneration===whenRequested+1;}
   return false;
 }
@@ -173,11 +222,11 @@ const archiveReviewNavigationGroups = [
 ];
 let navigationProfile;
 function drawNavigation(){
-  const profile=isStandalone()&&!reviewArchive()?'standalone':isFriend()&&!reviewArchive()?'friend':isDailyCandidate()?'candidate':reviewArchive()?'archive-review':isReview()?'review':'legacy';
+  const profile=isCoreEdition()&&!snapshot.integration?.archive?'core-edition':isStandalone()&&!reviewArchive()?'standalone':isFriend()&&!reviewArchive()?'friend':isDailyCandidate()?'candidate':reviewArchive()?'archive-review':isReview()?'review':'legacy';
   if(navigationProfile===profile)return;
   navigationProfile=profile;
   const target=$('#nav');target.replaceChildren();
-  const groups=profile==='standalone'?[['日常',['family','chat','memory','works']],['管理',['preferences']]]:profile==='friend'?friendNavigationGroups:isDailyCandidate()?[['小家',['family','chat','roles','memory']],['本机记录',['backup','events']]]:reviewArchive()?archiveReviewNavigationGroups:isReview()?reviewNavigationGroups:navigationGroups;
+  const groups=profile==='core-edition'?[['日常',['family','chat','memory','works','days']],['管理',['preferences']]]:profile==='standalone'?[['日常',['family','chat','memory','works']],['管理',['preferences']]]:profile==='friend'?friendNavigationGroups:isDailyCandidate()?[['小家',['family','chat','roles','memory']],['本机记录',['backup','events']]]:reviewArchive()?archiveReviewNavigationGroups:isReview()?reviewNavigationGroups:navigationGroups;
   for (const [groupLabel, ids] of groups) {
     const group = el('div', 'navigation-group');
     group.setAttribute('role', 'group');
@@ -199,6 +248,7 @@ function drawNavigation(){
       symbol.setAttribute('aria-hidden', 'true');
       entry.prepend(symbol);
       entry.dataset.view=id;
+      if(id==='days')entry.dataset.coreNav=id;
       markReview(entry,'nav',id);
       group.append(entry);
     }
@@ -474,7 +524,7 @@ function paintSafeBar(){
   const reason=snapshot.safe.reason?'原因：'+snapshot.safe.reason:'手动进入';
   bar.querySelector('.safe-bar-text').textContent='安全模式：插件与外网已关闭，数据只读。'+reason+'。看完再退出，不会丢东西。';
 }
-async function draw(){stopVoiceOutsideChat();paintSafeBar();if(view!=='family')familyUI.sourceRequest++;if(view!=='chat'||room!=='desktop'){homeStoryIntent=null;homeInputIntent=null;}if(view==='groups'&&!(snapshot.groups||[]).some(g=>g.scene_id===selectedGroup))selectedGroup=snapshot.groups?.[0]?.scene_id||null;const generation=++renderGeneration,context={view,roleId:selected,room,groupId:selectedGroup,selection:selectionGeneration};context.current=()=>generation===renderGeneration&&context.view===view&&context.roleId===selected&&context.room===room&&context.selection===selectionGeneration&&(context.view!=='groups'||context.groupId===selectedGroup);
+async function draw(){if(isCoreEdition())coreEdition.clearEvidence();stopVoiceOutsideChat();paintSafeBar();if(view!=='family')familyUI.sourceRequest++;if(view!=='chat'||room!=='desktop'){homeStoryIntent=null;homeInputIntent=null;}if(view==='groups'&&!(snapshot.groups||[]).some(g=>g.scene_id===selectedGroup))selectedGroup=snapshot.groups?.[0]?.scene_id||null;const generation=++renderGeneration,context={view,roleId:selected,room,groupId:selectedGroup,selection:selectionGeneration};context.current=()=>generation===renderGeneration&&context.view===view&&context.roleId===selected&&context.room===room&&context.selection===selectionGeneration&&(context.view!=='groups'||context.groupId===selectedGroup);
   return safe(()=>renderPage(context),context.current);
 }
 async function renderPage(context){activeImagePainter=null;
@@ -484,6 +534,7 @@ async function renderPage(context){activeImagePainter=null;
   drawNavigation();
   updateModelStatus();
   const privateRole=view==='chat'&&room==='desktop'?role():null;
+  dailyPortraits.header(view==='chat'?role():null);
   $('#page-title').textContent=privateRole?(isStandalone()?privateRole.name+' · 私聊':'和'+privateRole.name+'单独聊聊'):pageLabel(view);
   for (const entry of $('#nav').querySelectorAll('[data-view]')) {
     const active = entry.dataset.view === view || (isFriend()||isStandalone())&&entry.dataset.view==='preferences'&&(friendSettingsPages.has(view)||view==='events'&&!isReview());
@@ -498,12 +549,21 @@ async function renderPage(context){activeImagePainter=null;
     if(!sameScope)host.replaceChildren(content);
     paintIntegrityWarning(content);paintOfflineWarning(content);paintWithdrawalWarning(content);
     await drawChat(content,context);if(!context.current())return;
-    const old=document.activeElement,input=content.querySelector('.composer textarea'),oldLog=host.querySelector('.messages');
+    const old=document.activeElement,input=content.querySelector('.composer textarea'),oldLog=host.querySelector('.messages'),oldPage=host.firstElementChild;
     const caret=input&&old?.matches('.composer textarea')?[old.selectionStart,old.selectionEnd]:null;
     const shareFocus=old?.dataset.coreShareFocus,chatFocus=sameScope?old?.dataset.chatFocus:null;
     const reading=sameScope&&oldLog?{top:oldLog.scrollTop,bottom:oldLog.scrollHeight-oldLog.scrollTop-oldLog.clientHeight<48}:null;
-    if(input)input.value=chatDrafts.get(scope)||'';content.refreshMemoryChoice?.();
-    host.replaceChildren(content);const log=content.querySelector('.messages');if(log)log.scrollTop=reading&&!reading.bottom?reading.top:log.scrollHeight;
+    if(input)input.value=content.dailyDraft?.text??(chatDrafts.get(scope)||'');content.refreshMemoryChoice?.();
+    host.replaceChildren(content);
+    const log=content.querySelector('.messages');
+    if(log)log.scrollTop=reading&&(!reading.bottom||content.dailyHistoryState?.around)?reading.top:log.scrollHeight;
+    content.dailyDraftMounted?.();
+    content.dailyHistoryControls?.mount(old,oldPage?.dailyHistoryState);
+    const jump=dailyHistoryJump;
+    dailyHistoryJump=null;
+    if(jump?.roleId===context.roleId&&jump.room===context.room&&jump.conversationId===content.dataset.dailyConversation){
+      void content.dailyHistoryControls?.locate(jump.messageId);
+    }
     if(!document.querySelector('dialog[open]')){
       if(homeInputIntent?.roleId===selected&&homeInputIntent.selection===context.selection&&room==='desktop'){
         homeInputIntent=null;
@@ -543,7 +603,10 @@ async function renderPage(context){activeImagePainter=null;
     if(isReview())sectionHead(content,reviewArchive()?'副本中的伙伴':'住在这里的伙伴 · '+snapshot.roles.length);
     for(const r of snapshot.roles){
       const card=markReview(el('article','card'),'role',r.id);
-      card.append(el('div','avatar',r.name[0]),el('h3','',r.name),el('p','muted',r.aliases?.length?'也叫 '+r.aliases.join('、'):'家庭角色记录'));
+      if(isDailyConvergence()){
+        const head=el('div','daily-card-face');head.append(dailyPortraits.face(r.id,r.name,'avatar'),dailyPortraits.trigger(r.id,r.name));card.append(head);
+      }else card.append(el('div','avatar',r.name[0]));
+      card.append(el('h3','',r.name),el('p','muted',r.aliases?.length?'也叫 '+r.aliases.join('、'):'家庭角色记录'));
       if(reviewWritable())card.append(el('p','muted',r.modelConfig?.status==='configured'?'模型已设置':r.modelConfig?.status==='needs_credentials'?'模型待补充密钥':'尚未设置模型'));
       const actions=el('div','card-footer');
       if(!isFriend())actions.append(markReview(button('单独聊聊',()=>{choose(r.id);view='chat';draw();},'primary'),'role-chat',r.id),button('记忆书架',()=>{choose(r.id);view='memory';draw();}));
@@ -565,6 +628,13 @@ async function renderPage(context){activeImagePainter=null;
   if(view==='chat')return drawChat(content,context);
   if(view==='memory')return drawMemory(content,context);
   if(view==='works')return drawWorks(content,context);
+  if(view==='days'&&isCoreEdition()&&!snapshot.integration?.archive){
+    const resident=role();
+    if(!resident){content.append(el('p','empty','先迎接一位伙伴，再回看一起的日子。'));return;}
+    selectRole(content);
+    content.coreEditionRefresh=coreEdition.mountDays(content,{roleId:resident.id,context});
+    return;
+  }
   if(view==='study')return drawStudy(content,context);
   if(view==='bili')return drawBili(content,context);
   if(view==='accounts')return drawAccounts(content);
@@ -595,7 +665,7 @@ async function drawWorks(content,context){
 function storyPreferences(r,w){openEditor('和'+r.name+'的共创设置',box=>{
   const label=el('label','check'),memory=el('input');memory.type='checkbox';memory.checked=w.allowMemory;label.append(memory,document.createTextNode('允许她选择记住真实共创进展'));box.append(label,el('p','muted','只记下实际表达的选择和已经保存的稿件进展。故事情节仍是虚构。关闭后不再新增这类记忆，已有记忆可在书架更正或撤回。'));return {memory};
 },f=>call('story.control',{roleId:r.id,storyId:w.id,expectedVersion:w.version,allowMemory:f.memory.checked}));}
-async function drawStoryCard(box,r,context,draftKey,{works=false}={}){
+async function drawStoryCard(box,r,context,draftKey,{works=false,draftState=null}={}){
   if(!works&&context.room!=='desktop')return;
   const intent=!works&&homeStoryIntent?.roleId===r.id&&homeStoryIntent.selection===context.selection?homeStoryIntent:null;
   let data;try{data=await call('story.view',{roleId:r.id,...(intent?.token?{resumeToken:intent.token}:{})});}catch(e){if(context.current()){if(intent)homeStoryIntent=null;box.append(el('p','wide-note','共创记录暂不可用：'+e.message));}return;}
@@ -618,7 +688,16 @@ async function drawStoryCard(box,r,context,draftKey,{works=false}={}){
   const openChat=()=>{choose(r.id);view='chat';storyExpanded.set(draftKey,true);draw();};
   const start=async()=>{
     await call('story.start',{roleId:r.id,expectedStoryId:w?.id||null,expectedVersion:w?.version||0,allowMemory:false});
-    if(!chatDrafts.get(draftKey))chatDrafts.set(draftKey,'我们一起构思一段短故事吧。你想怎么写？也可以暂缓或换个想法。');
+    const prefill='我们一起构思一段短故事吧。你想怎么写？也可以暂缓或换个想法。';
+    if(isDailyConvergence()){
+      let draft=draftState;
+      if(!draft&&works){
+        const history=await call('history',{roleId:r.id,room:'desktop'});
+        const scope=dailyPrivateScope(history.conversation,r.id,'desktop');
+        if(scope)draft=await dailyDrafts.load(scope,dailyDraftAccess(history));
+      }
+      if(draft&&!draft.text&&context.current())dailyDrafts.queue(draft,prefill);
+    }else if(!chatDrafts.get(draftKey))chatDrafts.set(draftKey,prefill);
     storyExpanded.set(draftKey,true);
     if(works&&context.current())openChat();
     await refresh(context.current());
@@ -629,6 +708,7 @@ async function drawStoryCard(box,r,context,draftKey,{works=false}={}){
       markReview(button('去原私聊',openChat,'quiet'),'work-chat'));
     return;
   }
+  if(!w&&originalTrial())return;
   if(!w){body.append(el('p','','和她商量一个小计划。真正写出的稿件会保存在这里，重开后还能接着聊。'),el('p','muted','点击开始只准备创作空间和一段可编辑的开场白；发出消息后才使用她的模型。'),markReview(button('开始共创',()=>safe(start,context.current),'primary'),'work-start'));
   }else{
     if(!browseOnly){
@@ -640,14 +720,14 @@ async function drawStoryCard(box,r,context,draftKey,{works=false}={}){
     if(data.execution?.failure){const failure=el('div','story-failure');failure.setAttribute('role','status');failure.append(el('p','error','本次未保存的原因：'+data.execution.failure.message),el('p','muted','原稿与角色已有选择保持不变。程序不会自动重试；再次手动发送会发起新的模型请求。'));body.append(failure);}
     if(w.plan){const list=el('ol','story-plan');for(const step of w.plan.steps)list.append(el('li','',step));body.append(list);}
     if(data.reason&&!w.userPaused&&!snapshot.integration?.archive)body.append(el('p','error',data.reason));
-    if(!w.systemHold&&!reviewArchive())actions.append(button(w.userPaused?'恢复共创回应':'先暂停创作',()=>safe(async()=>{await call('story.control',{roleId:r.id,storyId:w.id,expectedVersion:w.version,userPaused:!w.userPaused});await refresh(context.current());},context.current),'quiet'));
-    if(!snapshot.integration?.archive)actions.append(button('共创设置',()=>storyPreferences(r,w),'quiet'));
+    if(!w.systemHold&&!reviewArchive()&&(!originalTrial()||originalTrial().storyId===w.id))actions.append(button(w.userPaused?'恢复共创回应':'先暂停创作',()=>safe(async()=>{await call('story.control',{roleId:r.id,storyId:w.id,expectedVersion:w.version,userPaused:!w.userPaused});await refresh(context.current());},context.current),'quiet'));
+    if(!snapshot.integration?.archive&&!originalTrial())actions.append(button('共创设置',()=>storyPreferences(r,w),'quiet'));
     }
     if(works)actions.append(markReview(button(reviewArchive()?'查看这段对话':'回原私聊',openChat,'quiet'),'work-chat'));
     if(data.drafts.length){const versions=el('select');versions.setAttribute('aria-label','已保存的稿件版本');for(const draft of data.drafts){const option=el('option','','第'+draft.number+'稿 · '+draft.title);option.value=draft.taskId;versions.append(option);}markReview(versions,'work-version');actions.append(versions,markReview(button('查看稿件',()=>safe(()=>showStoryDraft(r.id,w,versions.value,context),context.current)),'work-read'));let cursor=data.draftCursor;if(cursor){const earlier=button('更早稿件',()=>safe(async()=>{earlier.disabled=true;try{const page=await call('story.view',{roleId:r.id,beforeDraft:cursor});if(!context.current())return;if(page.work?.id!==w.id)throw Error('当前故事已变化，请重新打开稿件。');for(const draft of page.drafts){const option=el('option','','第'+draft.number+'稿 · '+draft.title);option.value=draft.taskId;versions.append(option);}cursor=page.draftCursor;if(!cursor)earlier.remove();}finally{earlier.disabled=false;}},context.current),'quiet');actions.append(earlier);}}
-    if(!browseOnly&&!snapshot.integration?.archive)actions.append(button('另起一段故事',()=>openEditor('另起一段故事',node=>{node.append(el('p','','当前计划与旧稿继续保留。新故事从这位伙伴原来的私人对话开始；真实进展记忆默认关闭。'));return {};},start,'开始新故事'),'quiet'));
+    if(!browseOnly&&!snapshot.integration?.archive&&!originalTrial())actions.append(button('另起一段故事',()=>openEditor('另起一段故事',node=>{node.append(el('p','','当前计划与旧稿继续保留。新故事从这位伙伴原来的私人对话开始；真实进展记忆默认关闭。'));return {};},start,'开始新故事'),'quiet'));
     body.append(actions);
-    if(!browseOnly)body.append(el('p','muted','进展记忆：'+(w.allowMemory?'允许她自行选择保留真实进展':'本段未开启；可在共创设置中允许')));
+    if(!browseOnly&&!originalTrial())body.append(el('p','muted','进展记忆：'+(w.allowMemory?'允许她自行选择保留真实进展':'本段未开启；可在共创设置中允许')));
   }
   if(!browseOnly&&!data.modelReady&&!snapshot.integration?.archive)body.append(el('p','muted','她的模型尚未配置。可以先准备空间；配置后才能真实讨论和写稿。'));
   card.append(body);box.append(card);
@@ -933,12 +1013,13 @@ function coreTurnCard(context,turnCall,onState) {
   return {card,paint,external:labelExternal};
 }
 
-async function submitCoreTurn(scopeKey,text,paint,turnCall) {
+async function submitCoreTurn(scopeKey,text,paint,turnCall,{draftRevision,onDispatch,onAccepted}={}) {
   let draft=uncertainCoreSubmissions.get(scopeKey);
-  if(!draft||draft.text!==text){
-    draft={submissionId:crypto.randomUUID(),text};
+  if(!draft||draft.text!==text||draft.draftRevision!==draftRevision){
+    draft={submissionId:crypto.randomUUID(),text,...(draftRevision?{draftRevision}:{})};
     uncertainCoreSubmissions.set(scopeKey,draft);
   }
+  onDispatch?.(draft.submissionId);
   let receipt;
   try {receipt=await turnCall('submit',draft);}
   catch(error) {
@@ -946,7 +1027,9 @@ async function submitCoreTurn(scopeKey,text,paint,turnCall) {
     receipt=await turnCall('status',{submissionId:draft.submissionId}).catch(()=>null);
     if(!receipt)throw error;
   }
+  if(!receipt?.turnId)throw Error('本轮未收到可核对的编号。');
   uncertainCoreSubmissions.delete(scopeKey);
+  onAccepted?.(receipt);
   paint(receipt);
   const deadline=Date.now()+310000;
   while(coreTurnWaitStates.has(receipt.state)&&Date.now()<deadline){
@@ -956,6 +1039,132 @@ async function submitCoreTurn(scopeKey,text,paint,turnCall) {
     receipt=next;paint(receipt);
   }
   return receipt;
+}
+
+async function checkDailySubmission(state, attempt) {
+  if (attempt.submissionId) {
+    const receipt = await attempt.turnCall('status',{submissionId:attempt.submissionId});
+    if (receipt?.turnId) return 'accepted';
+    return attempt.hostRejected ? 'unaccepted' : 'uncertain';
+  }
+  const [draft,page] = await Promise.all([call('private.draft.get',state.scope),call('private.history.page',state.scope)]);
+  const rows = page.messages || [];
+  const priorTail = attempt.priorTail;
+  const boundary = priorTail ? rows.findIndex(item=>item.id===priorTail) : -1;
+  if (priorTail && boundary < 0) return 'uncertain';
+  const hasInput = rows.slice(boundary+1).some(item=>item.speaker==='user'&&item.source==='desktop'&&item.content===attempt.historyText);
+  if (hasInput && (!attempt.revision || draft.revision !== attempt.revision)) return 'accepted';
+  if (attempt.hostRejected && !hasInput && draft.revision===attempt.revision && draft.text===attempt.text) return 'unaccepted';
+  return 'uncertain';
+}
+function settleDailySubmission(state,attempt,outcome) {
+  if (state.attempt !== attempt) return;
+  if (outcome==='accepted') {
+    attempt.accepted=true;
+    dailyDrafts.accepted(state,attempt.revision);
+    const sent=new Set(attempt.attachments);
+    imageDrafts.set(attempt.draftKey,roleImages(attempt.draftKey).filter(item=>!sent.has(item.id)));
+    memoryChoices.delete(attempt.draftKey);
+    chatDrafts.delete(attempt.draftKey);
+  }
+  if (outcome==='uncertain') attempt.phase='uncertain';
+  else {
+    if (attempt.submissionId && uncertainCoreSubmissions.get(attempt.turnKey)?.submissionId===attempt.submissionId) uncertainCoreSubmissions.delete(attempt.turnKey);
+    state.attempt=null;
+  }
+  state.paint?.();
+}
+function currentDailyComposer(state){
+  const page=$('#content .page-content');
+  return view==='chat'&&page?.dailyDraft===state?page:null;
+}
+async function refreshDailyChat(state){
+  const page=currentDailyComposer(state);
+  if(!page){await refresh(false);return;}
+  if(dailyChatComposing(page)||dailyPortraits.dialogOpen()){
+    deferredDailyChat=true;
+    await refresh(false);
+    return;
+  }
+  if(!await refresh()&&currentDailyComposer(state))await draw();
+}
+async function recheckDailySubmission(state) {
+  const attempt=state.attempt;
+  if (attempt?.phase!=='uncertain'||attempt.checking) return;
+  attempt.checking=true;state.paint?.();
+  try {
+    const outcome=await checkDailySubmission(state,attempt).catch(()=>'uncertain');
+    settleDailySubmission(state,attempt,outcome);
+    if(currentDailyComposer(state))notify(outcome==='accepted'?'原话已经入库，草稿已由本轮受理。':outcome==='unaccepted'?'本轮未受理，草稿已保留。':'结果仍待核对，保留草稿且未重发。');
+    if(outcome!=='uncertain')await refreshDailyChat(state);
+  } finally {attempt.checking=false;state.paint?.();}
+}
+async function sendDailyPrivate({state,draftKey,input,content,context,images,memoryCandidate,coreTurn,turnCall}) {
+  const navigation=navigationGeneration;
+  const matchesScope=()=>{
+    const {roleId,room:scopeRoom,conversationId}=state.scope;
+    const live=$('#content .page-content');
+    return isDailyConvergence()&&view==='chat'&&selected===roleId&&room===scopeRoom&&
+      context.selection===selectionGeneration&&navigation===navigationGeneration&&
+      (!live?.dataset.dailyConversation||live.dataset.dailyConversation===conversationId);
+  };
+  const writable=()=>state.loaded&&state.editable&&!snapshot.safe?.active&&!snapshot.recovery?.isolated&&
+    !snapshot.withdrawals?.blocked&&!snapshot.integrity?.externalBlocked&&!snapshot.runtime?.paused&&
+    !(snapshot.offline?.profile&&!snapshot.offline.active)&&role()?.modelConfig?.status==='configured';
+  // A refresh can replace the DOM during a flush. Only real navigation or
+  // a change of the authorized draft cancels the user's pending click.
+  if(!writable()||state.attempt||input.dailyComposing||!input.isConnected||!matchesScope())return;
+  const text=input.value, attachments=images.map(item=>item.id);
+  if(!text.trim()&&!attachments.length)return;
+  dailyDrafts.queue(state,text);
+  const attempt={text,attachments,draftKey,phase:'sending',revision:null,priorTail:null,
+    historyText:(text.trim()+(attachments.length?'\n[本轮附图 '+attachments.length+' 张]':'')).trim()};
+  const numbered=!!coreTurn&&!memoryCandidate&&!attachments.length;
+  state.attempt=attempt;sendingRoles.add(draftKey);state.paint?.();
+  let dispatched=false;
+  try {
+    attempt.revision=await dailyDrafts.flush(state,text);
+    if(text&&!attempt.revision)throw Error('草稿未保存，请检查输入框。');
+    if(!numbered) {
+      const prior=await call('private.history.page',state.scope);
+      attempt.priorTail=prior.messages.at(-1)?.id||null;
+    }
+    if(!matchesScope())return;
+    const activePage=currentDailyComposer(state)||content;
+    const currentInput=activePage.querySelector('[data-daily-chat-input]');
+    if(!writable()||state.attempt!==attempt||state.text!==text||state.dirty||state.revision!==attempt.revision||
+        currentInput&&currentInput.value!==text||(memoryChoices.get(draftKey)||false)!==memoryCandidate||
+        roleImages(draftKey).slice(0,3).map(item=>item.id).join()!==attachments.join()){
+      notify('输入或当前权限已变化，草稿仍在，请核对后发送。',true);return;
+    }
+    const saved=activePage.querySelector('.story-card[data-story-active="true"] .story-save-state');
+    if(saved)saved.textContent=saved.textContent.split(' · ')[0]+' · 正在处理本轮，尚未保存新稿';
+    dispatched=true;
+    if(numbered) {
+      attempt.turnKey=JSON.stringify(['review',state.scope.roleId,state.scope.room,state.scope.conversationId]);
+      attempt.turnCall=turnCall;
+      await submitCoreTurn(attempt.turnKey,text,coreTurn.paint,turnCall,{draftRevision:attempt.revision||undefined,
+        onDispatch:id=>{attempt.submissionId=id;},onAccepted:()=>settleDailySubmission(state,attempt,'accepted')});
+    } else {
+      const {roleId,room,conversationId}=state.scope;
+      await call('chat.send',{roleId,room,content:text,attachments,memoryCandidate,
+        ...(attempt.revision?{draftRevision:attempt.revision,draftConversationId:conversationId}:{})});
+      settleDailySubmission(state,attempt,'accepted');
+      coreTurn?.external();
+    }
+  } catch (error) {
+    if(dispatched&&!attempt.accepted) {
+      attempt.hostRejected=error?.hostRejected===true;
+      const outcome=await checkDailySubmission(state,attempt).catch(()=>'uncertain');
+      settleDailySubmission(state,attempt,outcome);
+      if(currentDailyComposer(state))notify(outcome==='accepted'?'本轮原话已保存，回复未完成。':outcome==='unaccepted'?error.message:'发送结果待核对，未重发。',true);
+    } else if(currentDailyComposer(state)&&!attempt.accepted)notify(error.message,true);
+  } finally {
+    if(state.attempt===attempt&&attempt.phase!=='uncertain')state.attempt=null;
+    sendingRoles.delete(draftKey);
+    state.paint?.();
+    if(dispatched)await refreshDailyChat(state);
+  }
 }
 
 let friendVoiceTask=null;
@@ -974,12 +1183,19 @@ async function friendVoiceAction(kind,scope,messageId){
   try{
     const result=await call('friend.voice.'+kind,{...scope,...(messageId?{messageId}:{})});
     if(kind!=='listen'||friendVoiceTask!==task||!sameVoiceChat(task))return;
-    const key=JSON.stringify([scope.roleId,'desktop']);
-    const before=chatDrafts.get(key)||'';
+    const key=JSON.stringify([scope.roleId,'desktop']),page=$('#content .page-content');
+    const draft=isDailyConvergence()?page?.dailyDraft:null;
+    if(isDailyConvergence()&&(!draft?.loaded||!draft.editable||draft.attempt||draft.scope.conversationId!==scope.conversationId)){
+      notify('当前输入框暂不可编辑，转写未放入草稿。',true);return;
+    }
+    const before=draft?.text??(chatDrafts.get(key)||'');
     const text=before?before+'\n'+result.text:result.text;
-    chatDrafts.set(key,text);
-    const entry=$('#content .composer textarea');
-    if(entry&&$('#content .page-content')?.dataset.chatScope===key){
+    if(draft){
+      if(text.length>10000){notify('转写超过草稿剩余空间，原草稿已保留。',true);return;}
+      dailyDrafts.queue(draft,text);
+    }else chatDrafts.set(key,text);
+    const entry=page?.querySelector('.composer textarea');
+    if(entry&&page.dataset.chatScope===key){
       entry.value=text;entry.focus();entry.setSelectionRange(text.length,text.length);
     }
     notify('转写已放入输入框，检查后再发送。');
@@ -1008,6 +1224,17 @@ async function drawChat(content,context){
   const r=role(),activeRoom=context.room,draftKey=JSON.stringify([r.id,activeRoom]),bar=selectRole(content);
   const data=await call('history',{roleId:r.id,room:activeRoom,decisionSummaries:activeRoom==='desktop'});
   if(!context.current())return;
+  const daily=isDailyConvergence(),privateScope=daily?dailyPrivateScope(data.conversation,r.id,activeRoom):null;
+  let draftState=null,historyState=null;
+  if(privateScope){
+    historyState=dailyHistory.select(privateScope,context);
+    [draftState]=await Promise.all([dailyDrafts.load(privateScope,dailyDraftAccess(data)),
+      dailyHistory.load(privateScope,historyState,context,data.messages)]);
+    if(!context.current())return;
+    content.dailyDraft=draftState;content.dailyHistoryState=historyState;
+    content.dailyChatGuard=dailyChatGuard(r);
+    content.dataset.dailyConversation=privateScope.conversationId;
+  }
   const friend=isFriend();
   const voice=friend?snapshot.integration?.extensions?.voice:null;
   const voiceScope=voice?.enabled&&activeRoom==='desktop'&&data.conversation?.channel==='desktop'&&
@@ -1025,7 +1252,17 @@ async function drawChat(content,context){
     content.append(turnHint);
     sceneControls(optionBody,optionActions,r,data,context);
   }else sceneControls(content,bar,r,data,context);
-  const layout=el('div','chat-layout'),box=el('div','chat-box'),messages=el('div','messages');
+  if(originalTrial())content.append(el('p','wide-note',privateScope?.conversationId===originalTrial().conversationId?
+    '原档试接使用本机示例。新回复和稿件只存入这份副本。':'试接续写使用原来的桌面私聊。这里可查看保存的历史。'));
+  if(isCoreEdition()&&activeRoom==='desktop'&&data.conversation?.channel==='desktop'&&
+      data.conversation.audience_verified===1&&!data.conversation.worldId&&!snapshot.integration?.archive){
+    content.coreEditionRefresh=coreEdition.mountMemory(content,{roleId:r.id,surface:'chat',context});
+  }
+  const layout=el('div','chat-layout'+(privateScope?' daily-chat-layout':'')),box=el('div','chat-box'+(privateScope?' daily-chat-box':'')),messages=el('div','messages');
+  if(privateScope){
+    messages.dataset.dailyChatHistory='';messages.tabIndex=0;
+    messages.setAttribute('role','region');messages.setAttribute('aria-label','聊天记录');
+  }
   if(isStandalone()){
     messages.tabIndex=0;messages.setAttribute('role','region');messages.setAttribute('aria-label','聊天记录');
     if(!data.messages.some(message=>message.source!=='memory-proposal'))messages.append(el('div','empty','还没有聊天记录。'));
@@ -1048,14 +1285,16 @@ async function drawChat(content,context){
     if(!isReview()&&snapshot.integration?.coreShare)coreTurn.card.append(coreSharePanel(context));
     (optionBody||box).append(coreTurn.card);
   }
-  await drawStoryCard(box,r,context,draftKey);if(!context.current())return;
+  await drawStoryCard(box,r,context,draftKey,{draftState});if(!context.current())return;
   const proposals=activeRoom==='desktop'&&!snapshot.offline?.profile?await call('memory.candidates',{roleId:r.id}).catch(()=>null):[];if(!context.current())return;const proposalByAnswer=new Map((proposals||[]).map(p=>[p.answerMessageId,p]));
   const memories=new Map(data.memories.map(m=>[m.id,m]));
   const summaries=new Map((data.decisionSummaries||[]).map(item=>[item.messageId,item]));
-  for(const m of data.messages){
-    if(m.source==='memory-proposal')continue;
+  const renderMessage=m=>{
     const node=markReview(el('article','message '+(m.speaker==='assistant'?'assistant':'user')),'message',m.id);
-    node.append(el('small','',m.speaker==='assistant'?r.name+(m.source==='story-draft'?' · 虚构作品':m.source==='story-reply'?' · 回复与共创记录':''):data.conversation?.channel==='desktop'||activeRoom==='desktop'?'你':'QQ来信'),el('p','',m.content));
+    if(privateScope)node.dataset.continuityMessage=m.id;
+    const author=el('small','',m.speaker==='assistant'?r.name+(m.source==='story-draft'?' · 虚构作品':m.source==='story-reply'?' · 回复与共创记录':''):data.conversation?.channel==='desktop'||activeRoom==='desktop'?'你':'QQ来信');
+    if(daily&&m.speaker==='assistant'){author.classList.add('daily-avatar-author');author.prepend(dailyPortraits.face(r.id,r.name));}
+    node.append(author,el('p','',m.content));
     if(m.recallState&&m.recallState!=='available')node.append(el('small','',m.recallReason==='persona_changed'?'旧设定下的回复，保留供查看，不会自动用于新回复':m.recallState==='needs_review'?'旧资料待整理，尚未用于自动回忆':'依据或范围已变化，当前不用于自动回忆'));
     const basis=m.speaker==='assistant'&&recallIds.has(m.id);
     const canRemember=!snapshot.integration?.archive&&m.recallState!=='unavailable';
@@ -1075,20 +1314,37 @@ async function drawChat(content,context){
     if(p)node.append(memoryCandidateCard(p,r,context,memories));
     if(summary)node.append(decisionTurnCard(summary,r,context));
     if(basis)actions.append(recallBasisCard(r,context,m.id));
-    messages.append(node);
-  }
+    return node;
+  };
+  if(privateScope){
+    content.dailyHistoryControls=dailyHistory.controls({scope:privateScope,state:historyState,context,content,box,messages,renderMessage,roleName:r.name});
+  }else for(const m of data.messages)if(m.source!=='memory-proposal')messages.append(renderMessage(m));
   box.append(messages);
-  if(!reviewArchive()&&(data.conversation?.channel==='desktop'||activeRoom==='desktop')&&data.conversation?.state!=='closed'&&!snapshot.integrity?.externalBlocked&&!snapshot.recovery?.isolated&&!snapshot.withdrawals?.blocked&&!(snapshot.offline?.profile&&!snapshot.offline.active)){const composer=el('div','composer'),input=el('textarea');input.placeholder=box.querySelector('.story-card')?.dataset.storyActive==='true'?'说点什么，让故事继续……':'说点什么……';input.setAttribute('aria-label','聊天内容');input.value=chatDrafts.get(draftKey)||'';input.oninput=()=>chatDrafts.set(draftKey,input.value);const imageLabel=el('div','attachments'),bottom=el('div','composer-footer'),left=el('div'),memoryOption=el('div','memory-choice'),memoryCheck=el('input'),roleChoiceCheck=el('input'),memoryHint=el('small','muted');memoryCheck.type=roleChoiceCheck.type='checkbox';const memoryLabel=el('label','check'),roleChoiceLabel=el('label','check');memoryLabel.append(memoryCheck,document.createTextNode('让她考虑记住这句话'));roleChoiceLabel.append(roleChoiceCheck,document.createTextNode('让她考虑记住自己这次公开说出的选择'));memoryOption.append(memoryLabel,roleChoiceLabel,memoryHint);const choiceBlock=()=>activeRoom!=='desktop'||snapshot.offline?.profile?'这一版只在个人桌面对话中使用。':proposals===null?'记忆提议暂不可用，请刷新后再试。':box.querySelector('.story-card')?.dataset.storyActive==='true'?'请先暂停故事共创；也可以取消勾选，继续当前故事。':roleImages(draftKey).length?'这一版只支持纯文字，请先移除附图或取消勾选。':null;const paintMemoryChoice=()=>{const mode=memoryChoices.get(draftKey),blocked=choiceBlock();memoryCheck.checked=mode===true;roleChoiceCheck.checked=mode==='role-choice';memoryCheck.disabled=!!blocked&&!memoryCheck.checked;roleChoiceCheck.disabled=!!blocked&&!roleChoiceCheck.checked;memoryHint.textContent=blocked||(roleChoiceCheck.checked?'只对本次发送生效。她可以提议保留不超过600字的完整公开回复，你采纳后才保存。':[...input.value.trim()].length>600?'这句话超过600个字符：仍可正常聊天，本版不会截断后提议记忆。':'只对本次发送生效。她可以不提议；你确认后才保存。完整原话最多600个字符。');};memoryCheck.onchange=()=>{memoryChoices.set(draftKey,memoryCheck.checked);paintMemoryChoice();};roleChoiceCheck.onchange=()=>{memoryChoices.set(draftKey,roleChoiceCheck.checked?'role-choice':false);paintMemoryChoice();};input.oninput=()=>{chatDrafts.set(draftKey,input.value);paintMemoryChoice();};content.refreshMemoryChoice=paintMemoryChoice;paintMemoryChoice();
-    const paintImages=()=>{imageLabel.replaceChildren();const list=roleImages(draftKey);for(const item of list){const chip=el('span'),remove=button('移除',()=>{imageDrafts.set(draftKey,roleImages(draftKey).filter(x=>x.id!==item.id));paintImages();},'quiet');remove.setAttribute('aria-label','移除 '+item.name);chip.append(el('span','',item.name),remove);imageLabel.append(chip);}if(list.length>3)imageLabel.append(el('span','','本条发送前3张，其余保留到下一条。'));paintMemoryChoice();};activeImagePainter={scopeKey:draftKey,paint:()=>{if(context.current())paintImages();}};paintImages();
-    if(!snapshot.integration||reviewWritable())left.append(markReview(button('＋ 图片 / 动图',()=>safe(async()=>{if(roleImages(draftKey).length>=3){notify('待发送附图已有3张，请先发送或移除。');return;}const list=await call('image.choose',{roleId:r.id,room:activeRoom});if(!context.current())return;const available=3-roleImages(draftKey).length;imageDrafts.set(draftKey,[...roleImages(draftKey),...list.slice(0,available)]);paintImages();if(list.length>available)notify('本次保留前'+available+'张，其余图片请下一条再选择。');},context.current),'quiet'),'chat-attachment'));
+  if((!daily||privateScope&&!snapshot.safe?.active)&&(!originalTrial()||privateScope?.conversationId===originalTrial().conversationId)&&!reviewArchive()&&(data.conversation?.channel==='desktop'||activeRoom==='desktop')&&data.conversation?.state!=='closed'&&!snapshot.integrity?.externalBlocked&&!snapshot.recovery?.isolated&&!snapshot.withdrawals?.blocked&&!(snapshot.offline?.profile&&!snapshot.offline.active)){const composer=el('div','composer'),input=el('textarea');input.placeholder=box.querySelector('.story-card')?.dataset.storyActive==='true'?'说点什么，让故事继续……':'说点什么……';input.setAttribute('aria-label','聊天内容');input.value=draftState?.text??(chatDrafts.get(draftKey)||'');const imageLabel=el('div','attachments'),bottom=el('div','composer-footer'),left=el('div'),memoryOption=el('div','memory-choice'),memoryCheck=el('input'),roleChoiceCheck=el('input'),memoryHint=el('small','muted');memoryCheck.type=roleChoiceCheck.type='checkbox';const memoryLabel=el('label','check'),roleChoiceLabel=el('label','check');memoryLabel.append(memoryCheck,document.createTextNode('让她考虑记住这句话'));roleChoiceLabel.append(roleChoiceCheck,document.createTextNode('让她考虑记住自己这次公开说出的选择'));memoryOption.append(memoryLabel,roleChoiceLabel,memoryHint);const choiceBlock=()=>activeRoom!=='desktop'||snapshot.offline?.profile?'这一版只在个人桌面对话中使用。':proposals===null?'记忆提议暂不可用，请刷新后再试。':box.querySelector('.story-card')?.dataset.storyActive==='true'?'请先暂停故事共创；也可以取消勾选，继续当前故事。':roleImages(draftKey).length?'这一版只支持纯文字，请先移除附图或取消勾选。':null;const paintMemoryChoice=()=>{const mode=memoryChoices.get(draftKey),blocked=choiceBlock();memoryCheck.checked=mode===true;roleChoiceCheck.checked=mode==='role-choice';memoryCheck.disabled=!!draftState?.attempt||!!blocked&&!memoryCheck.checked;roleChoiceCheck.disabled=!!draftState?.attempt||!!blocked&&!roleChoiceCheck.checked;memoryHint.textContent=blocked||(roleChoiceCheck.checked?'只对本次发送生效。她可以提议保留不超过600字的完整公开回复，你采纳后才保存。':[...input.value.trim()].length>600?'这句话超过600个字符：仍可正常聊天，本版不会截断后提议记忆。':'只对本次发送生效。她可以不提议；你确认后才保存。完整原话最多600个字符。');};memoryCheck.onchange=()=>{memoryChoices.set(draftKey,memoryCheck.checked);paintMemoryChoice();};roleChoiceCheck.onchange=()=>{memoryChoices.set(draftKey,roleChoiceCheck.checked?'role-choice':false);paintMemoryChoice();};input.oninput=()=>{
+      if(draftState)dailyDrafts.queue(draftState,input.value);
+      else chatDrafts.set(draftKey,input.value);
+      paintMemoryChoice();
+    };content.refreshMemoryChoice=paintMemoryChoice;paintMemoryChoice();
+    if(draftState){
+      input.dataset.dailyChatInput='';input.maxLength=10000;
+      input.addEventListener('compositionstart',()=>{input.dailyComposing=true;});
+      input.addEventListener('compositionend',()=>{input.dailyComposing=false;dailyDrafts.queue(draftState,input.value);});
+    }
+    const paintImages=()=>{imageLabel.replaceChildren();const list=roleImages(draftKey);for(const item of list){const chip=el('span'),remove=button('移除',()=>{if(draftState?.attempt)return;imageDrafts.set(draftKey,roleImages(draftKey).filter(x=>x.id!==item.id));paintImages();},'quiet');remove.setAttribute('aria-label','移除 '+item.name);chip.append(el('span','',item.name),remove);imageLabel.append(chip);}if(list.length>3)imageLabel.append(el('span','','本条发送前3张，其余保留到下一条。'));paintMemoryChoice();};activeImagePainter={scopeKey:draftKey,paint:()=>{if(context.current())paintImages();}};paintImages();
+    if(!originalTrial()&&(!snapshot.integration||reviewWritable()))left.append(markReview(button('＋ 图片 / 动图',()=>safe(async()=>{if(draftState?.attempt||draftState&&!draftState.editable)return;if(roleImages(draftKey).length>=3){notify('待发送附图已有3张，请先发送或移除。');return;}const list=await call('image.choose',{roleId:r.id,room:activeRoom});if(!context.current()||draftState?.attempt)return;const available=3-roleImages(draftKey).length;imageDrafts.set(draftKey,[...roleImages(draftKey),...list.slice(0,available)]);paintImages();if(list.length>available)notify('本次保留前'+available+'张，其余图片请下一条再选择。');},context.current),'quiet'),'chat-attachment'));
     markReview(input,'chat-input');markReview(memoryCheck,'chat-memory-candidate');markReview(roleChoiceCheck,'chat-role-candidate');
-    const sendBlocked=()=>reviewWritable()&&role()?.modelConfig?.status!=='configured';
+    const modelNotReady=()=>reviewWritable()&&snapshot.roles.find(item=>item.id===r.id)?.modelConfig?.status!=='configured';
+    const sendBlocked=()=>modelNotReady()||!!(draftState&&(!draftState.loaded||!draftState.editable||draftState.attempt||snapshot.safe?.active||snapshot.runtime?.paused||snapshot.withdrawals?.blocked||snapshot.integrity?.externalBlocked));
     const send=markReview(button('发送',()=>safe(async()=>{
       if(sendingRoles.has(draftKey)||sendBlocked())return;
       const value=input.value,images=roleImages(draftKey).slice(0,3);
       if(reviewWritable()&&!value.trim()&&!images.length)return;
       const memoryCandidate=memoryChoices.get(draftKey)||false;
       if(memoryCandidate&&choiceBlock())throw Error(choiceBlock());
+      if(draftState){
+        await sendDailyPrivate({state:draftState,draftKey,input,content,context,images,memoryCandidate,coreTurn,turnCall});
+        return;
+      }
       memoryChoices.delete(draftKey);paintMemoryChoice();
       sendingRoles.add(draftKey);send.disabled=true;
       if(friend)stop.hidden=false;
@@ -1135,13 +1391,17 @@ async function drawChat(content,context){
       }
     },context.current),'primary'),'chat-send');
     send.disabled=sendingRoles.has(draftKey)||sendBlocked();
-    if(reviewWritable()&&sendBlocked()){
+    if(reviewWritable()&&modelNotReady()){
       const setup=markReview(el('div','wide-note review-chat-setup'),'chat-model-setup');
       setup.append(el('p','','为'+r.name+'保存自己的模型配置后，就能在这段私聊中发送。'),reviewModelButton(r.id,'模型设置',activeRoom,'primary'));
       composer.append(setup);
     }
-    if(reviewWritable()||isStandalone())input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}};
-    if(isFriend()&&!sendBlocked()){
+    if(reviewWritable()||isStandalone())input.onkeydown=e=>{
+      if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(!draftState||!e.repeat&&e.keyCode!==229&&!input.dailyComposing)){
+        e.preventDefault();send.click();
+      }
+    };
+    if(isFriend()&&!modelNotReady()){
       const local=isFriendDemo(r.modelConfig);
       composer.append(markReview(el('p','muted friend-chat-mode',local?friendLocalNotice:friendExternalNotice),'chat-model-mode',local?'local-demo':'external'));
     }
@@ -1154,7 +1414,7 @@ async function drawChat(content,context){
     if(compactChat){
       const more=friendDisclosure('本条选项',draftKey+':message','friend-composer-options');
       if(memoryChoices.get(draftKey))more.open=true;
-      more.append(...left.childNodes,memoryOption);
+      more.append(...left.childNodes);if(!originalTrial())more.append(memoryOption);
       if(voiceScope&&voice.recognition==='available'){
         const listen=button('语音转文字',()=>void friendVoiceAction('listen',voiceScope),'quiet');
         listen.dataset.friendVoiceListen='';listen.disabled=voice.state!=='idle';more.append(listen);
@@ -1168,6 +1428,15 @@ async function drawChat(content,context){
       left.append(more);
       composer.append(input,imageLabel,bottom);
     }else composer.append(input,imageLabel,memoryOption,bottom);
+    if(draftState)content.dailyDraftMounted=dailyDrafts.installStatus(composer,draftState,{
+      input, reread:()=>safe(()=>draw(),context.current), check:()=>safe(()=>recheckDailySubmission(draftState),()=>!!currentDailyComposer(draftState)),
+      update:()=>{
+        if(!input.dailyComposing&&input.value!==draftState.text)input.value=draftState.text;
+        send.disabled=sendingRoles.has(draftKey)||sendBlocked();
+        if(friend)stop.hidden=!sendingRoles.has(draftKey)&&!snapshot.busy?.includes(r.id+'|'+activeRoom);
+        paintMemoryChoice();
+      },
+    });
     box.append(composer);
     box.querySelector('.story-card[data-has-saved-draft] .story-card-body')?.prepend(button('去聊天输入框',()=>{
       if(!context.current()||!input.isConnected||input.disabled||input.readOnly)return;
@@ -1175,13 +1444,34 @@ async function drawChat(content,context){
       input.focus({preventScroll:true});
     },'quiet story-input-jump'));
   }else box.append(el('p','wide-note',(data.conversation?.channel==='desktop'||activeRoom==='desktop')?'当前会话不能生成回复，仍可查看已有聊天。':isReview()?'这里只显示保存的外部会话记录。':'这里展示QQ会话记录。自动回复的开启与停止请到“Snow 接入”管理。'));
+  if(draftState&&!box.querySelector('.composer')&&draftState.text){
+    const preview=el('div','wide-note');
+    const draft=el('p','',draftState.text);draft.dataset.continuityDraftPreview='';
+    const status=el('small','muted','本机草稿 · 只读');status.dataset.continuityDraftState='readonly';
+    preview.append(status,draft);box.append(preview);
+  }
+  const recap=privateScope&&!data.conversation?.worldId?dailyHistory.recap({scope:privateScope,context,roleName:r.name,locate:content.dailyHistoryControls.locate}):null;
+  if(recap)content.dailyRecapRefresh=recap.refresh;
   if(isStandalone()&&!friend){
     const usage=r.usage;
     optionBody.append(el('p','muted','今日用量 '+usage.charged.toLocaleString()+' / '+r.daily_limit.toLocaleString()+' token'+
       (usage.unknown?'，含未确认用量的预留额度。':'。')+' 用量不是扣费金额。'));
   }
-  if(compactChat){layout.classList.add('friend-chat-layout');layout.append(box);content.append(layout);messages.scrollTop=messages.scrollHeight;return;}
-   const side=el('aside','notes-side'),usage=el('article','card');usage.append(el('h3','','今天的用量'),el('strong','',r.usage.charged.toLocaleString()),el('p','',`每日上限 ${r.daily_limit.toLocaleString()} token`),el('p','',r.usage.unknown?'含未确认用量的预留额度。':'按模型返回的用量记录。'),el('p','','用量不是扣费金额，实际费用以模型服务商账单为准。'));const memory=el('article','card');memory.append(el('h3','','她的记忆'),el('p','muted',snapshot.integration?.archive?'书架保留她原来的记忆与出处。':'在书架核对记忆的原话和出处。'),button('看她的记忆',()=>{view='memory';draw();},'quiet'));side.append(usage,memory);layout.append(box,side);content.append(layout);messages.scrollTop=messages.scrollHeight;
+  if(compactChat){
+    layout.classList.add('friend-chat-layout');layout.append(box);
+    if(privateScope){
+      const side=el('aside','daily-chat-side'),shelf=el('article','card');
+      shelf.append(el('h3','','记忆书架'),el('p','muted','核对这段私聊里允许使用的记忆和出处。'),
+        button('查看这段对话的记忆',()=>{view='memory';draw();},'quiet'));
+      side.append(shelf);layout.append(side);
+    }
+    content.append(layout);
+    if(recap){recap.panel.classList.add('daily-chat-recap');content.append(recap.panel);}
+    messages.scrollTop=messages.scrollHeight;return;
+  }
+   const side=el('aside','notes-side'),usage=el('article','card');usage.append(el('h3','','今天的用量'),el('strong','',r.usage.charged.toLocaleString()),el('p','',`每日上限 ${r.daily_limit.toLocaleString()} token`),el('p','',r.usage.unknown?'含未确认用量的预留额度。':'按模型返回的用量记录。'),el('p','','用量不是扣费金额，实际费用以模型服务商账单为准。'));const memory=el('article','card');memory.append(el('h3','','她的记忆'),el('p','muted',snapshot.integration?.archive?'书架保留她原来的记忆与出处。':'在书架核对记忆的原话和出处。'),button('看她的记忆',()=>{view='memory';draw();},'quiet'));side.append(usage,memory);layout.append(box,side);content.append(layout);
+  if(recap){recap.panel.classList.add('daily-chat-recap');content.append(recap.panel);}
+  messages.scrollTop=messages.scrollHeight;
 }
 async function drawContacts(content,context){
   const r=role();selectRole(content);const data=await call('contact.status',{roleId:r.id});if(!context.current())return;
@@ -1257,6 +1547,21 @@ async function drawMemory(content,context){
   sectionHead(content,snapshot.integration?.archive?'原有记忆':'可查看、可修正的记忆',add);
   content.append(el('p','muted',reviewArchive()?'在这里查阅副本保留的记忆和来源。':isReview()?'性质、来源与可见范围分别记录。撤回会停止后续使用，并让依赖这条记忆的在途内容失效。':'性质、来源与可见范围分别记录。撤回会停止后续使用并使相关在途内容失效；已发到QQ的内容不会因此自动收回。本轮不做物理删除或旧备份清理。'));
   if(!snapshot.integration?.archive)content.append(el('p','muted','撤回某条记忆不会连带停用同一条原聊天。若希望原话也不再带入新请求，请在「查看来源」里选择停用来源。'));
+  if(isCoreEdition()&&activeRoom==='desktop'&&data.conversation?.channel==='desktop'&&
+      data.conversation.audience_verified===1&&!data.conversation.worldId&&!snapshot.integration?.archive){
+    content.coreEditionRefresh=coreEdition.mountMemory(content,{roleId:r.id,surface:'shelf',context});
+  }
+  const recapScope=isDailyConvergence()&&!data.conversation?.worldId?dailyPrivateScope(data.conversation,r.id,activeRoom):null;
+  if(recapScope){
+    const recap=dailyHistory.recap({scope:recapScope,context,roleName:r.name,locate:messageId=>{
+      if(!context.current())return;
+      navigationGeneration++;
+      dailyHistoryJump={...recapScope,messageId};
+      view='chat';
+      return draw();
+    }});
+    content.dailyRecapRefresh=recap.refresh;content.append(recap.panel);
+  }
   const list=el('div','memory-list');if(!data.memories.length)list.append(el('div','empty','记忆书架还是空的。可以从一件重要的小事开始。'));for(const m of data.memories){const item=markReview(el('article','memory-item '+(m.status==='retracted'?'retracted':'')),'memory',m.id),label=m.claim?.kind==='fiction'?'虚构剧情 · '+(data.conversation?.worldId===m.claim.worldId?data.conversation.name:'其他剧情实例'):m.label||'性质待整理';item.append(el('small','',label+' · 版本 '+(m.version||'—')+(m.status==='retracted'?' · 已撤回':'')),el('p','',memoryDisplayContent(m)));
     const roleChoice=m.claim?.proposal?.format===2;
     if(m.claim?.creationMethod==='role_proposal_owner_accepted')item.append(el('p','muted',roleChoice
@@ -1295,7 +1600,16 @@ function approveIntroEditor(preview){openEditor('核对这份公开介绍',box=>
 const groupDecisionLabels={DIRECTED:'已交给指定伙伴',ORDINARY:'已选择一位伙伴',TARGET_UNAVAILABLE:'指定伙伴本轮未参与，请检查暂停、冷却或模型设置',NO_ELIGIBLE_ROLE:'目前没有可以回应的伙伴',ADDRESSEE_AMBIGUOUS:'点名有歧义，本轮没有代答',OTHER_ADDRESSEE:'本轮没有点名空间里的伙伴',ADDRESSEE_UNRESOLVED:'未识别到明确的点名对象',MULTI_NOT_ENABLED:'多人依次讨论尚未开放',UNADDRESSED_DISABLED:'普通消息暂不自动选择回应者'};
 async function drawGroups(content,context){const groups=snapshot.groups||[],bar=el('div','toolbar'),readOnly=reviewArchive();content.append(el('p','muted',readOnly?'查阅副本中保存的共同空间记录。':isReview()?'共同空间供你与选中的伙伴交流。私人记忆需先批准具体摘要。':snapshot.offline?.profile?'离线群演练：消息、账号和回执均为模拟，不连接真实QQ或模型服务。':'本机共同空间：你与选中的伙伴在这里交流。QQ家庭群尚未接入；私人记忆需要先批准具体摘要。'));if(!readOnly)bar.append(markReview(button('＋ 创建共同空间',()=>editGroup(null),'primary'),'group-create'));content.append(bar);if(!groups.length){content.append(el('div','empty',readOnly?'副本中没有共同空间记录。':'邀请几位伙伴，给他们一个一起说话的地方。'));return;}const spaceSelect=el('select');spaceSelect.setAttribute('aria-label','共同空间');markReview(spaceSelect,'group-select');for(const g of groups){const option=el('option','',g.name+(g.state==='closed'?' · 已关闭':''));option.value=g.scene_id;spaceSelect.append(option);}spaceSelect.value=context.groupId;spaceSelect.onchange=()=>{selectedGroup=spaceSelect.value;selectionGeneration++;draw();};bar.prepend(spaceSelect);const data=await call('group.view',{sceneId:context.groupId});if(!context.current())return;const g=groups.find(g=>g.scene_id===context.groupId);if(!readOnly&&data.space.channel==='desktop-group')bar.append(button('管理成员',()=>editGroup(g),'quiet'),button(data.space.state==='closed'?'重新打开空间':'关闭空间',()=>safe(async()=>{await call('group.update',{sceneId:context.groupId,state:data.space.state==='closed'?'active':'closed'});await refresh(context.current());},context.current),'quiet'));
   if(data.space.channel==='onebot-simulation')await drawSimulation(content,context);if(!context.current())return;
-  const layout=el('div','group-layout'),main=el('section','card group-conversation'),side=el('aside','group-side'),members=el('article','card');members.append(el('h3','','在这里的伙伴'));for(const p of data.participants){const row=el('div','group-member');row.append(el('strong','',p.name),el('small','muted',p.participating?(snapshot.roles.find(r=>r.id===p.roleId)?.modelConfig?.status==='configured'?'参与中':'待设置模型'):'暂不参与'));if(!readOnly)row.append(isReview()?reviewModelButton(p.roleId,'模型'):button('模型',()=>{choose(p.roleId);view='settings';draw();},'quiet'),button('设置',()=>safe(()=>editGroupParticipant(context.groupId,p,context),context.current),'quiet'),button('公开介绍',()=>safe(()=>editGroupIntro(context.groupId,p,context),context.current),'quiet'));members.append(row);}side.append(members);const history=el('div','group-history');if(!data.posts.length)history.append(el('p','empty','还没有共同的对话，从一句问候开始。'));for(const post of data.posts){const item=el('article','group-post '+post.kind);item.append(el('strong','',post.actorLabel),el('small','muted',new Date(post.created).toLocaleString('zh-CN')),el('p','',post.body));if(post.status==='retracted'||post.withdrawalRecorded)item.append(el('small','muted','已停止后续使用 · 保留发生过的记录'));else if(!readOnly)item.append(button('停止后续引用',()=>safe(async()=>{await call('group.post.withdraw',{sceneId:context.groupId,id:post.id});await refresh(context.current());},context.current),'quiet'));if(post.kind==='human'){const state={queued:'等待前面的对话',running:'正在思考',completed:'本轮已结束',failed:'本轮未完成',cancelled:'本轮已停止',expired:'等待过久，本轮已结束',unknown:'生成结果未确认，未自动重试'}[post.taskState];item.append(el('small','group-turn-note',state||groupDecisionLabels[post.decision]||'仅记录'));}history.append(item);}main.append(history);
+  const layout=el('div','group-layout'),main=el('section','card group-conversation'),side=el('aside','group-side'),members=el('article','card');members.append(el('h3','','在这里的伙伴'));for(const p of data.participants){const row=el('div','group-member');
+    if(isDailyConvergence())row.append(dailyPortraits.face(p.roleId,p.name));
+    row.append(el('strong','',p.name),el('small','muted',p.participating?(snapshot.roles.find(r=>r.id===p.roleId)?.modelConfig?.status==='configured'?'参与中':'待设置模型'):'暂不参与'));if(!readOnly)row.append(isReview()?reviewModelButton(p.roleId,'模型'):button('模型',()=>{choose(p.roleId);view='settings';draw();},'quiet'),button('设置',()=>safe(()=>editGroupParticipant(context.groupId,p,context),context.current),'quiet'),button('公开介绍',()=>safe(()=>editGroupIntro(context.groupId,p,context),context.current),'quiet'));
+    if(isDailyConvergence()&&!readOnly)row.append(dailyPortraits.trigger(p.roleId,p.name));
+    members.append(row);}side.append(members);const history=el('div','group-history');if(!data.posts.length)history.append(el('p','empty','还没有共同的对话，从一句问候开始。'));for(const post of data.posts){const item=el('article','group-post '+post.kind);
+    const actor=el('strong','',post.actorLabel);
+    if(isDailyConvergence()&&post.kind==='role'&&post.actor?.startsWith('role:')){
+      actor.classList.add('daily-avatar-author');actor.prepend(dailyPortraits.face(post.actor.slice(5),post.actorLabel));
+    }
+    item.append(actor,el('small','muted',new Date(post.created).toLocaleString('zh-CN')),el('p','',post.body));if(post.status==='retracted'||post.withdrawalRecorded)item.append(el('small','muted','已停止后续使用 · 保留发生过的记录'));else if(!readOnly)item.append(button('停止后续引用',()=>safe(async()=>{await call('group.post.withdraw',{sceneId:context.groupId,id:post.id});await refresh(context.current());},context.current),'quiet'));if(post.kind==='human'){const state={queued:'等待前面的对话',running:'正在思考',completed:'本轮已结束',failed:'本轮未完成',cancelled:'本轮已停止',expired:'等待过久，本轮已结束',unknown:'生成结果未确认，未自动重试'}[post.taskState];item.append(el('small','group-turn-note',state||groupDecisionLabels[post.decision]||'仅记录'));}history.append(item);}main.append(history);
   if(!readOnly&&data.space.channel==='desktop-group'&&data.space.state==='active'&&!snapshot.integrity?.externalBlocked&&!snapshot.recovery?.isolated&&!snapshot.withdrawals?.blocked&&!(snapshot.offline?.profile&&!snapshot.offline.active)){const composer=el('div','group-composer'),input=el('textarea'),target=selector(composer,'这次请谁回应',[{value:'',label:'由空间选择一位伙伴'},...data.participants.map(p=>({value:p.roleId,label:p.name})),...(groupTargets.get(context.groupId)&&!data.participants.some(p=>p.roleId===groupTargets.get(context.groupId))?[{value:groupTargets.get(context.groupId),label:'原点名对象已离开，请重新选择'}]:[])],groupTargets.get(context.groupId)||'');target.onchange=()=>groupTargets.set(context.groupId,target.value);input.setAttribute('aria-label','共同空间聊天内容');markReview(input,'group-input');input.placeholder='说点什么，也可以在上方明确点名。';input.value=groupDrafts.get(context.groupId)||'';input.oninput=()=>groupDrafts.set(context.groupId,input.value);const send=button('发送到共同空间',()=>safe(async()=>{const value=input.value;if(!value.trim())return;input.value='';groupDrafts.delete(context.groupId);try{await call('group.send',{sceneId:context.groupId,content:value,targetRoleId:target.value||null});if(context.current())await refresh();}catch(e){if(!groupDrafts.has(context.groupId))groupDrafts.set(context.groupId,value);throw e;}},context.current),'primary');composer.append(input,markReview(send,'group-send'));main.append(composer);}else main.append(el('p','wide-note',data.space.channel==='onebot-simulation'?'模拟消息通过上方演练入口接收；得到回执后，回复会显示在这里。':'当前空间或资料处于停止状态，仍可查看已有记录。'));layout.append(main,side);content.append(layout);
   if(readOnly)return;const shares=await call('group.share.ownerList',{sceneId:context.groupId});if(!context.current())return;const shelf=el('article','card group-shares');shelf.append(el('h3','','由你管理的分享'),el('p','muted','去记忆书架选择一条记忆，再整理愿意分享的摘要。只有批准后的有效版本进入角色上下文。'));for(const sh of shares){const row=el('div','group-share');row.append(el('small','muted',sh.withdrawalRecorded?'已撤回':({pending:'待你确认',approved:sh.currentUsable===true?'已批准 · 当前可引用':'已批准 · 当前不可引用',revoked:'已撤回',rejected:'未批准'})[sh.state]),el('p','',sh.proposal.summary));if(sh.state==='pending'&&!sh.withdrawalRecorded)row.append(button('核对并批准',()=>approvalEditor(sh.proposal)));if(['pending','approved'].includes(sh.state)&&!sh.withdrawalRecorded)row.append(button(sh.state==='pending'?'不分享':'撤回分享',()=>safe(async()=>{await call('group.share.revoke',{id:sh.id});await refresh(context.current());},context.current),'quiet'));shelf.append(row);}side.append(shelf);}
 function editAccount(a){if(!snapshot.roles.length){notify('先创建一个角色，再为它接入QQ');return;}openEditor(a?'编辑 Snow 接入':'连接一个QQ账号',box=>{const f={name:field(box,'接入名称',a?.name||'Snow 接入'),role:selector(box,'交给哪个角色',snapshot.roles.map(r=>({value:r.id,label:r.name})),a?.role_id||selected),url:field(box,'Snow 的 WebSocket 地址',a?.ws_url||'ws://127.0.0.1:3001'),token:field(box,'连接令牌（留空保留原值）','','password'),self:field(box,'QQ账号（用于核对，建议填写）',a?.self_id||''),owners:field(box,'允许自动回复的主人QQ号',a?.owners?.join(' ')||'','text','多个号码用空格分开')};const label=el('label','check'),check=el('input');check.type='checkbox';check.checked=a?.reply_enabled||false;label.append(check,document.createTextNode('启用主人私聊自动回复（初始关闭）'));box.append(label,el('p','muted','先用仅接收模式核对消息。准备切换时，停用旧程序对同一账号的自动回复。'));f.reply=check;return f;},async(f,session)=>{await call('account.save',{id:a?.id,name:f.name.value,roleId:f.role.value,wsUrl:f.url.value,token:f.token.value,selfId:f.self.value,owners:f.owners.value,replyEnabled:f.reply.checked});if(session.current())notify('接入配置已保存，点击连接即可开始');});}
@@ -1319,6 +1633,10 @@ const modelPresets=[
 ];
 function modelPresetFor(base){const clean=String(base||'').replace(/\/+$/,'').toLowerCase();return modelPresets.find(item=>item.base&&item.base.replace(/\/+$/,'').toLowerCase()===clean)||modelPresets.at(-1);}
 async function drawSettings(content,context){
+  if(originalTrial()){
+    content.append(el('article','card','原档试接固定使用本机示例。可在原私聊核对回复和续稿。'));
+    return;
+  }
   if(!role()){content.append(el('div','empty','先创建一个角色，再为它连接模型。'));return;}
   selectRole(content);const r=role(),binding=r.modelConfig,c=binding?.settings||{},grid=el('div','settings-grid'),form=el('form','card'),guide=el('article','card');
   const friend=isFriend(),savedDemo=isFriendDemo(binding),presets=savedDemo?[FRIEND_DEMO,...modelPresets]:modelPresets;
@@ -1341,7 +1659,17 @@ async function drawSettings(content,context){
   fillModelChoices(initialPreset);
   const auth=selector(form,'认证方式',[{value:'bearer',label:'使用API密钥'},{value:'none',label:'无需密钥的本地或匿名服务'}],binding?.status==='unconfigured'?'bearer':c.authMode||'bearer'),key=field(form,binding?.hasCredential?(friend?'API密钥（原地址留空时保留）':'API密钥（留空保留当前角色原值）'):'API密钥','','password');
   const output=field(form,'每次回复上限（token）',c.maxOutputTokens||1200,'number'),history=field(form,'历史对话文字上限',c.maxHistoryChars||10000,'number'),timeout=field(form,'等待上限（秒，5–180）',(c.timeoutMs||45000)/1000,'number'),temperature=field(form,'生成温度（留空由服务商决定）',c.temperature??'','number');temperature.step='0.1';
-  const ffmpeg=field(form,'本角色的FFmpeg程序路径',reviewWritable()?(c.ffmpeg==='ffmpeg'?'':c.ffmpeg||''):(binding?.status==='unconfigured'?'D:/AI/ffmpeg/ffmpeg.exe':c.ffmpeg||'ffmpeg'),'text',reviewWritable()?'选填，留空使用系统 PATH':'');
+  const temperaturePreset=isDailyConvergence()?selector(form,'发挥度',[
+    {value:'',label:'跟随自定温度'}, {value:'steady',label:'稳'}, {value:'natural',label:'自然'}, {value:'lively',label:'活泼'},
+  ],c.temperaturePreset||''):null;
+  const presetHint=temperaturePreset?el('p','muted'):null;
+  if(temperaturePreset){
+    temperaturePreset.dataset.generationPreset='';
+    temperature.step='any';temperature.min='0';temperature.max='2';
+    const paint=()=>{presetHint.textContent=temperaturePreset.value?'当前档位覆盖自定温度，原数值仍保留。':'数值留空时沿用服务商默认值。';};
+    temperaturePreset.onchange=paint;paint();form.append(presetHint);
+  }
+  const ffmpeg=field(form,'本角色的FFmpeg程序路径',reviewWritable()?(c.ffmpeg==='ffmpeg'?'':c.ffmpeg||''):(c.ffmpeg||'ffmpeg'),'text',reviewWritable()?'选填，留空使用系统 PATH':'');
   if(reviewWritable()){
     markReview(form,'model-form');
     for(const [name,input] of Object.entries({provider,baseUrl:base,model,visionModel:vision,authMode:auth,key,ffmpeg,maxOutputTokens:output,maxHistoryChars:history,timeout,temperature}))markReview(input,'model-field',name);
@@ -1354,6 +1682,7 @@ async function drawSettings(content,context){
     const advanced=friendDisclosure('高级参数','model:'+r.id,'friend-model-advanced');
     const fields=el('div','friend-disclosure__body');
     for(const input of [provider,vision,output,history,timeout,temperature,ffmpeg])fields.append(input.closest('.form-row'));
+    if(temperaturePreset)fields.append(temperaturePreset.closest('.form-row'),presetHint);
     advanced.append(fields);form.append(advanced);
   }
   const updateAuth=()=>{key.disabled=auth.value==='none';if(key.disabled)key.value='';};updateAuth();
@@ -1469,7 +1798,7 @@ async function drawSettings(content,context){
     if(friend&&(!base.value.trim()||!model.value.trim()))throw Error('请填写要使用的服务地址和模型名。');
     save.disabled=true;
     try{
-      const result=await call('model.save',{roleId:r.id,expectedConfigId:binding?.id||null,provider:provider.value,baseUrl:base.value,model:model.value,visionModel:vision.value,authMode:auth.value,key:key.value,ffmpeg:ffmpeg.value,maxOutputTokens:Number(output.value),maxHistoryChars:Number(history.value),timeoutMs:Number(timeout.value)*1000,temperature:temperature.value===''?null:Number(temperature.value)});
+      const result=await call('model.save',{roleId:r.id,expectedConfigId:binding?.id||null,provider:provider.value,baseUrl:base.value,model:model.value,visionModel:vision.value,authMode:auth.value,key:key.value,ffmpeg:ffmpeg.value,maxOutputTokens:Number(output.value),maxHistoryChars:Number(history.value),timeoutMs:Number(timeout.value)*1000,temperature:temperature.value===''?null:Number(temperature.value),...(temperaturePreset?{temperaturePreset:temperaturePreset.value}:{} )});
       key.value='';
       if(await refresh(context.current()))notify(r.name+'的模型配置已保存'+(reviewWritable()&&result?.status==='needs_credentials'?'，还需要填写 API 密钥。':''));
     }finally{save.disabled=false;}
@@ -1694,6 +2023,20 @@ function householdPortrait(key, useWhale=false) {
   figure.append(portrait);
   return figure;
 }
+async function openCorePrivateRecord(roleId,item,context){
+  if(!isCoreEdition()||!context.current()||!snapshot.roles.some(resident=>resident.id===roleId)||
+      item.roleId&&item.roleId!==roleId||item.room!=='desktop')return;
+  const navigation=++navigationGeneration;
+  const scope={roleId,room:'desktop',conversationId:item.conversationId};
+  const result=await call('private.history.around',{...scope,messageId:item.messageId});
+  if(!context.current()||navigation!==navigationGeneration)return;
+  if(!result?.messages?.some(message=>message.id===item.messageId&&message.recallState==='available'))
+    throw Error('这条原话的出处已变化，请重新核对。');
+  choose(roleId);
+  dailyHistoryJump={...scope,messageId:item.messageId};
+  view='chat';
+  await draw();
+}
 const matchesHomeDraft=(work,draft)=>!!work&&!!draft&&work.id===draft.id&&work.version===draft.version&&work.latestDraftTaskId===draft.taskId;
 async function openHomePrivate(roleId,resume=null,{focusInput=false,draft=null}={}){
   if(view!=='family')return;
@@ -1913,7 +2256,10 @@ function drawFamilyHome(content,data,restricted,ctx,scene){
     const status=position ? position+(restricted?' · 可查阅':state.canSpeak?(isReview()?' · 可接话':' · 可试聊'):isReview()?' · '+state.label:'') : state.label;
     const label=el('span','home-person-label');label.append(el('strong','',member.name),el('small','',status));
     markReview(actor,'home-member',member.key);
-    actor.append(householdPortrait(member.key,scene?.whale===true&&!!data.sceneId&&member.key==='fish'&&!!member.id),label);seat.append(actor);
+    const figure=householdPortrait(member.key,scene?.whale===true&&!!data.sceneId&&member.key==='fish'&&!!member.id);
+    if(isDailyConvergence()&&member.id){figure.classList.add('daily-card-portrait');dailyPortraits.mount(figure,{kind:'role',roleId:member.id});}
+    actor.append(figure,label);seat.append(actor);
+    if(isDailyConvergence()&&member.id)seat.append(dailyPortraits.trigger(member.id,member.name,'daily-house-avatar-edit'));
     if(member.id&&!isFriend()&&(!isStandalone()||member.key!=='fish')){
       const privateChat=markReview(button(isStandalone()?'私聊':'单独聊聊',()=>{if(privateChat.isConnected)void safe(()=>openHomePrivate(member.id),()=>view==='family');},'home-private'),'home-private',member.id);
       privateChat.setAttribute('aria-label','和'+member.name+'单独聊聊');
@@ -1995,7 +2341,14 @@ function drawWindowTools(content,petStatus=null) {
     }),'quiet'),visible?'pets-close':'pets-open-in-tools');
     if(!visible)markReview(toggle,'pets-open');
     toggle.dataset.familyFocus='friends-pets-toggle';
-    actions.append(toggle);tools.append(actions);content.append(tools);return;
+    actions.append(toggle);
+    if(isDailyConvergence()){
+      const native=button('打开原生小鲸鱼',()=>safe(async()=>{await call('pets.native');if(view==='family')await draw();}),'quiet');
+      native.dataset.dailyNativePet='';native.dataset.familyFocus='daily-native-pet';native.disabled=petStatus?.available?.native!==true;
+      const classic=button('打开旧三伙伴窗口',()=>safe(async()=>{await call('pets.legacy');if(view==='family')await draw();}),'quiet');
+      classic.dataset.dailyLegacyPet='';classic.dataset.familyFocus='daily-legacy-pet';actions.append(native,classic);
+    }
+    tools.append(actions);content.append(tools);return;
   }
   const choices=portablePets() ? [
     ['pets.open','打开桌面伙伴','pets-open-in-tools'],['pets.hideMain','隐藏小屋，保留桌面伙伴','pets-hide-main'],
@@ -2038,8 +2391,15 @@ async function drawFamily(content,ctx){
   ]);
   if(!ctx.current())return;
   const landing=usesHomeLanding();
-  if(landing){drawHomeLanding(content,data,ctx,scene);drawWindowTools(content,petStatus);}
-  drawFamilyHome(content,data,restricted,ctx,scene);
+  if(landing)drawHomeLanding(content,data,ctx,scene);
+  if(isCoreEdition()&&!snapshot.integration?.archive){
+    const resident=data.members.find(item=>item.key==='fish'&&item.id)||data.members.find(item=>item.id);
+    if(resident)content.coreEditionRefresh=coreEdition.mountNow(content,{roleId:resident.id,roleName:resident.name,context:ctx});
+  }
+  if(landing)drawWindowTools(content,petStatus);
+  const housePanels=isDailyConvergence()?el('div','daily-house-panels'):content;
+  if(housePanels!==content)content.append(housePanels);
+  drawFamilyHome(housePanels,data,restricted,ctx,scene);
   for(const m of data.members)if(m.otherCandidates?.length)content.append(el('p','wide-note','当前客厅使用 '+m.name+'（'+m.id.slice(0,8)+'）。另有同名或别名候选：'+m.otherCandidates.map(r=>r.name+'（'+r.id.slice(0,8)+'）').join('、')+'。现有绑定和各自记忆均已保留；如需换人，请先核对归属，不会自动合并。'));
   if(!data.sceneId&&duplicates.length&&!restricted){
     const card=el('section','card');card.append(el('h3','','先认一下同名的伙伴'));
@@ -2050,7 +2410,7 @@ async function drawFamily(content,ctx){
   }
   const conversation = el('section', 'home-conversation');
   conversation.setAttribute('aria-label', '客厅对话');
-  content.append(conversation);
+  housePanels.append(conversation);
   const controls=el('div','family-toolbar');
   controls.append(el('h2', '', '客厅对话'));
   if(isFriend())controls.append(button('共同空间',()=>safe(()=>friendPage('groups')),'quiet friend-group-link'));
@@ -2078,7 +2438,9 @@ async function drawFamily(content,ctx){
   if(!data.posts.length)log.append(el('div','family-empty','客厅里还没有人开口。你可以说：“外面下雨了，周末还要不要去散步？”'));
   for(const post of data.posts){
     const member=data.members.find(m=>'role:'+m.id===post.actor),row=el('article','family-line '+(post.kind==='human'?'owner':member?.key||''));
-    const who=el('div','family-speaker');who.append(el('strong','',post.kind==='human'?'你':post.actorLabel));
+    const who=el('div','family-speaker');
+    if(isDailyConvergence()&&member?.id)who.append(dailyPortraits.face(member.id,member.name));
+    who.append(el('strong','',post.kind==='human'?'你':post.actorLabel));
     if(post.replyTo&&post.replyTo!=='你')who.append(el('small','muted','接 '+post.replyTo+' 的话'));
     row.append(who,el('p','family-bubble',post.body));log.append(row);
   }
@@ -2453,10 +2815,23 @@ if($('#open-motion-pet'))$('#open-motion-pet').onclick=()=>safe(()=>call('pets.c
 const sharedChatSelected=()=>view==='chat'&&room==='desktop'&&snapshot.integration?.coreShare&&selected===snapshot.integration.coreTurn?.roleId;
 const composingInputs=new WeakSet();
 let deferredSharedRedraw=false;
+function dailyChatComposing(page=$('#content .page-content')){
+  return !!(page?.contains(document.activeElement)&&document.activeElement?.dailyComposing||page?.dailyHistoryControls?.composing());
+}
+document.addEventListener('keydown',event=>{
+  if(!isDailyConvergence()||view!=='chat'||event.defaultPrevented||event.isComposing||event.keyCode===229||
+      !event.ctrlKey||event.altKey||event.shiftKey||event.metaKey||event.key.toLowerCase()!=='f'||$('dialog[open]'))return;
+  const page=$('#content .page-content');
+  if(!page?.dailyHistoryControls||dailyChatComposing(page))return;
+  event.preventDefault();page.dailyHistoryControls.openSearch();
+});
 document.addEventListener('compositionstart',event=>{
   if(event.target?.matches('.composer textarea')&&sharedChatSelected())composingInputs.add(event.target);
 });
 document.addEventListener('compositionend',event=>{
+  if(isDailyConvergence()&&view==='chat'&&deferredDailyChat&&!dailyChatComposing()&&!$('dialog[open]')){
+    deferredDailyChat=false;void draw();
+  }
   if(!composingInputs.delete(event.target))return;
   if(deferredSharedRedraw){
     deferredSharedRedraw=false;
@@ -2464,15 +2839,32 @@ document.addEventListener('compositionend',event=>{
   }
 });
 api.onChange(()=>{
+  if(isCoreEdition())coreEdition.clearEvidence();
   if(refreshQueued)return;
   refreshQueued=true;
   setTimeout(async()=>{
     refreshQueued=false;
     try{
       const focused=document.activeElement,editingGroup=view==='groups'&&!!focused?.closest('.group-composer');
+      if(isDailyConvergence()&&view==='chat'){
+        await refresh(false);
+        if(view!=='chat')return;
+        paintSafeBar();
+        const page=$('#content .page-content');
+        void page?.coreEditionRefresh?.();
+        if(page?.dailyDraft&&page.dailyChatGuard!==dailyChatGuard(role())){
+          if(dailyChatComposing(page)||$('dialog[open]'))deferredDailyChat=true;
+          else {deferredDailyChat=false;await draw();}
+        } else {
+          void page?.dailyRecapRefresh?.();
+          page?.dailyDraft?.paint?.();
+          if(deferredDailyChat&&!dailyChatComposing(page)&&!$('dialog[open]')){deferredDailyChat=false;await draw();}
+        }
+        return;
+      }
       const sharedChat=sharedChatSelected(),composing=sharedChat&&composingInputs.has(focused);
       if(composing)deferredSharedRedraw=true;
-      await refresh(!$('#editor').open&&view!=='settings'&&!editingGroup&&
+      await refresh(!$('#editor').open&&!dailyPortraits.dialogOpen()&&view!=='settings'&&!editingGroup&&
         (view!=='chat'||(sharedChat&&!composing&&!coreShareBusy)));
     }catch(e){notify(e.message,true);}
   },400);

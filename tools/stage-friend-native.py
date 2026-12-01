@@ -26,6 +26,7 @@ from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / 'preview' / 'friends-native-stage'
+ARCHIVE_CACHE = WORK / 'archives'
 BUNDLE = 'resources/native-companion'
 RUNTIME = f'{BUNDLE}/runtime'
 PYTHON_VERSION = '3.12.10'
@@ -91,7 +92,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def asset_archive(spec, fetch):
-    cache = WORK / 'archives'
+    cache = ARCHIVE_CACHE
     checks.make_directory(cache)
     archive = cache / spec['name']
     if checks.checked_path(archive, missing=True) is None:
@@ -296,10 +297,14 @@ def record(path, value):
 
 
 def main():
+    global WORK
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fetch', action='store_true', help='仅获取缺失的官方固定归档')
     parser.add_argument('--node', type=Path, help='另外核对待用于共享 CLI 的官方 Node 22.23.3 x64')
+    parser.add_argument('--core-initial', action='store_true', help='将核心初版的桌宠桥暂存到新的工作目录')
     args = parser.parse_args()
+    if args.core_initial:
+        WORK = ROOT / 'preview' / 'core-initial-native'
     if os.name != 'nt':
         raise StageError('原生桌宠 staging 需要 Windows x64。')
     checks.make_directory(WORK)

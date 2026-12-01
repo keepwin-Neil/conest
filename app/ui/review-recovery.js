@@ -27,6 +27,12 @@ const panels = Object.fromEntries(['history','memories','stories'].map(key => [k
 const empty = {history:'这段私聊还没有可查看的文本。', memories:'这段私聊没有已保存的记忆版本。', stories:'这段私聊没有可核对的旧稿。'};
 let selectionVersion = 0;
 let detailVersion = 0;
+let dailyRecovery = false;
+let listedConversations = new Map();
+const privateArchive = text('div', '', 'record');
+privateArchive.hidden = true;
+privateArchive.setAttribute('data-review-recovery-private-archive', '');
+panels.history.list.before(privateArchive);
 
 function text(tag, value, className) {
   const element = document.createElement(tag);
@@ -57,10 +63,71 @@ function showError(message = '') {
   error.textContent = message;
   error.hidden = message === '';
 }
-async function invoke(name, args = {}) {
-  const reply = await window.studio.invoke('recovery.' + name, args);
+async function invokeAction(action, args = {}) {
+  const reply = await window.studio.invoke(action, args);
   if (!reply?.ok) throw Error(reply?.error || '读取失败，请关闭并重新打开恢复副本。');
   return reply.value;
+}
+const invoke = (name, args) => invokeAction('recovery.' + name, args);
+
+async function showPrivateArchive(scope, version) {
+  const selected = listedConversations.get(scope.conversationId);
+  privateArchive.replaceChildren();
+  privateArchive.hidden = !dailyRecovery || selected?.channel !== 'desktop' || typeof selected.room !== 'string';
+  if (privateArchive.hidden) return;
+  const precise = {...scope, room:selected.room};
+  const compose = document.createElement('form');
+  const query = document.createElement('input');
+  query.setAttribute('aria-label', '查找这段私聊的原话');
+  query.placeholder = '查找这段私聊的原话';
+  query.maxLength = 100;
+  query.required = true;
+  const submit = text('button', '搜索原话');
+  submit.type = 'submit';
+  const matches = text('ul', '', 'records');
+  const draft = text('details', '');
+  draft.hidden = true;
+  compose.append(query, submit);
+  privateArchive.append(draft, compose, matches);
+  let request = 0;
+  const current = id => version === selectionVersion && request === id;
+  compose.addEventListener('submit', async event => {
+    event.preventDefault();
+    const id = ++request;
+    matches.replaceChildren(text('li', '正在查找…', 'muted'));
+    try {
+      const page = await invokeAction('private.history.search', {...precise,query:query.value});
+      if (!current(id)) return;
+      matches.replaceChildren();
+      for (const result of page.results) {
+        const item = text('li', '');
+        item.append(button(result.snippet, 'locate-private-quote', async () => {
+          const detail = ++request;
+          try {
+            const located = await invokeAction('private.history.around', {...precise,messageId:result.id});
+            if (!current(detail)) return;
+            const nearby = located.messages.map(row => makeHistory({id:row.id,speaker:row.speaker,
+              body:row.content,created:row.created,state:row.recallState==='needs_review'?'needs_review':'archived'}));
+            matches.replaceChildren(...nearby);
+          } catch (error) { if (current(detail)) showError(error.message); }
+        }));
+        matches.append(item);
+      }
+      if (!page.results.length) matches.append(text('li', '没有找到匹配的原话。', 'muted'));
+      if (page.older) matches.append(text('li', '已显示最近 24 条匹配，可以缩小查找范围。', 'hint'));
+    } catch (error) { if (current(id)) matches.replaceChildren(text('li', error.message, 'error')); }
+  });
+  try {
+    const saved = await invokeAction('private.draft.get', precise);
+    if (selectionVersion === version && saved.editable === false && saved.text) {
+      const body = text('p', saved.text, 'record-body');
+      body.setAttribute('data-review-recovery-unsent-draft', '');
+      draft.append(text('summary', '未发送草稿 · 只读'), body);
+      draft.hidden = false;
+    }
+  } catch (error) {
+    if (selectionVersion === version) showError(error.message);
+  }
 }
 function fillSelect(select, options, label, blank) {
   select.replaceChildren();
@@ -181,8 +248,8 @@ function chooseConversation() {
   showError();
   const scope = {roleId:role.value, conversationId:conversation.value};
   records.hidden = conversation.disabled || !scope.conversationId;
-  if (records.hidden) return Promise.resolve();
-  return Promise.all(Object.keys(panels).map(key => loadPanel(key, version, scope)));
+  if (records.hidden) { privateArchive.hidden = true; return Promise.resolve(); }
+  return Promise.all([...Object.keys(panels).map(key => loadPanel(key, version, scope)), showPrivateArchive(scope,version)]);
 }
 async function chooseRole() {
   const version = ++selectionVersion;
@@ -194,6 +261,7 @@ async function chooseRole() {
   try {
     const options = await invoke('conversations', {roleId:role.value});
     if (version !== selectionVersion) return;
+    listedConversations = new Map(options.map(item => [item.id,item]));
     fillSelect(conversation, options, item => `${item.name}${item.state === 'closed' ? '（已关闭）' : ''}`, '没有可核对的私聊');
     await chooseConversation();
   } catch (err) {
@@ -236,6 +304,7 @@ async function init() {
   try {
     const checked = await invoke('status');
     if (checked.isolated !== true || checked.readOnly !== true || checked.verified !== true) throw Error('隔离状态未通过核对。');
+    dailyRecovery = checked.daily === true;
     status.textContent = '只读 · 隔离中';
     const restored = find('restored-at');
     restored.textContent = `恢复时间 ${date.format(Date.parse(checked.restoredAt))}`;

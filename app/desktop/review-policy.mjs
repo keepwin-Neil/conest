@@ -5,6 +5,43 @@ import {createCoreTurnApi} from '../core/core-turn-api.mjs';
 import {isHomeAwayCommand} from './home-away-host.mjs';
 import {FRIEND_DEMO_ID, friendDemoSettings, isFriendDemoAddress} from './friend-model.mjs';
 import {modelBase} from '../core/model.mjs';
+import {createContinuityService, isDraftRevision, PRIVATE_READ_METHODS} from './continuity-service.mjs';
+import {createPortraitService} from './portrait-service.mjs';
+
+const dailyMethods = new Map([
+  ...Object.entries(PRIVATE_READ_METHODS), ['private.draft.put','putDraft'],
+]);
+const originalTrialReads = new Set(`
+  snapshot history family.view family.notes family.note.view family.note.source
+  group.list group.view group.participant.ownerInfo group.share.ownerList
+  story.view story.homeResume story.draft memory.source memory.candidates memory.candidate.source
+  home.snapshot home.events home.memory home.digest home.away.status home.away.read
+  life.state.view life.memory.view life.days.view
+  integration.view pets.status portraits.read model.requests recall.mode recall.basis recall.source
+  runtime.status maintenance.status maintenance.withdrawals.status safe.status
+`.trim().split(/\s+/u));
+const originalTrialControls = new Set([
+  'home.away.leave', 'home.away.return', 'integration.move', 'pets.native', 'pets.open',
+  'pets.legacy', 'pets.close', 'pets.restore', 'pets.hideMain', 'safe.enter', 'safe.exit',
+]);
+const originalTrialEdits = new Set([
+  'private.draft.put', 'review.turn.submit', 'review.turn.read', 'review.turn.status',
+  'memory.save', 'memory.revise', 'memory.source.retract', 'chat.stop', 'story.control',
+  'life.state.change', 'life.memory.configure', 'life.memory.review', 'life.memory.forget',
+]);
+function allowedOriginalTrial(action, args, binding) {
+  if (action === 'recall.mode') return empty(args);
+  if (originalTrialReads.has(action) || Object.hasOwn(PRIVATE_READ_METHODS, action)) return true;
+  if (action === 'integration.move') return args.roleId === binding.roleId;
+  if (originalTrialControls.has(action)) return true;
+  if (!originalTrialEdits.has(action) || args.roleId !== binding.roleId ||
+      (args.room !== undefined && args.room !== 'desktop') ||
+      (args.conversationId !== undefined && args.conversationId !== binding.conversationId)) return false;
+  if (action === 'story.control') return args.storyId === binding.storyId && args.allowMemory !== true;
+  return true;
+}
+
+const portraitMethods = new Map(['read','pick','save','restore','discard'].map(method => ['portraits.'+method,method]));
 
 // The renderer can invoke only the owner-facing surfaces present in this build.
 const supported = new Set(`
@@ -27,6 +64,12 @@ const supported = new Set(`
   maintenance.status maintenance.backup maintenance.restore maintenance.withdrawals.status
   maintenance.withdrawals.recheck maintenance.turnRepair.status maintenance.turnRepair.preview maintenance.turnRepair.apply
 `.trim().split(/\s+/u));
+const lifeMethods = new Map([
+  ['life.state.view', ['state', 'view']], ['life.state.change', ['state', 'change']],
+  ['life.memory.view', ['memory', 'view']], ['life.memory.configure', ['memory', 'configure']],
+  ['life.memory.review', ['memory', 'review']], ['life.memory.forget', ['memory', 'forget']],
+  ['life.days.view', ['days', 'view']],
+]);
 const turnMethods = new Map([
   ['review.turn.submit', 'submit'], ['review.turn.status', 'status'], ['review.turn.read', 'read']
 ]);
@@ -46,7 +89,7 @@ function empty(args) {
   return Reflect.ownKeys(args).length === 0;
 }
 
-function boundReviewTurn(studio, raw) {
+function boundReviewTurn(studio, raw, method, continuity) {
   const {roleId, room, conversationId, ...args} = raw;
   if (![roleId, room, conversationId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 160)) {
     throw Object.assign(Error('请先打开对应角色的私人对话。'), {code: 'TURN_SCOPE'});
@@ -54,11 +97,22 @@ function boundReviewTurn(studio, raw) {
   const match = studio.db.db.prepare(`SELECT id FROM conversations
     WHERE id=? AND role_id=? AND room=? AND channel='desktop'`).get(conversationId, roleId, room);
   if (!match) throw Object.assign(Error('角色或对话已变化，请重新打开。'), {code: 'TURN_SCOPE'});
-  return {api: createCoreTurnApi(studio, {roleId, conversationId}), args};
+  let beforeCommit;
+  if (Object.hasOwn(args, 'draftRevision')) {
+    const revision = args.draftRevision;
+    if (!continuity || method !== 'submit' || !isDraftRevision(revision)) {
+      throw Object.assign(Error('回合参数格式无效。'), {code: 'TURN_ARGUMENTS'});
+    }
+    delete args.draftRevision;
+    beforeCommit = accepted => continuity.consumeTurnDraft(accepted, revision);
+  }
+  return {api: createCoreTurnApi(studio, {roleId, conversationId}, {beforeCommit}), args};
 }
 
-export function createReviewDispatcher({studio, window, dialog, pets, integration, homeAway, registerRestore, openRestore, extensions, friend = false, standalone = false}) {
-  const dispatch = createCommandDispatcher({studio, window, dialog, bili: null});
+export function createReviewDispatcher({studio, window, dialog, pets, integration, homeAway, registerRestore, openRestore, extensions, friend = false, standalone = false, daily = false, coreEdition = false, dailyPets = null, originalBinding = null}) {
+  const continuity = daily ? createContinuityService(studio) : null;
+  const portraits = daily ? createPortraitService({studio, window, dialog}) : null;
+  const dispatch = createCommandDispatcher({studio, window, dialog, bili: null, continuity});
   const previewScene = () => studio.family.record()?.preview;
   const projection = () => ({...integration.view(), whale: integration.appearance().whale});
   let openingRestore = false;
@@ -67,6 +121,9 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
     if (studio.closed || typeof action !== 'string' || !reviewArguments(args)) return argumentError();
     try {
       if (JSON.stringify(args).length > 52000) return argumentError();
+      if (originalBinding && !allowedOriginalTrial(action, args, originalBinding)) {
+        return fail('ORIGINAL_TRIAL_COMMAND', '原档试接仅在绑定的原私聊和原作品中使用本机示例。');
+      }
       if (args.sceneId && args.sceneId === previewScene()) return unlabeled();
       if ((action === 'family.mode' || action === 'family.send') && args.mode !== 'model') return unlabeled();
       if (friend && action.startsWith('plugins.')) return unlabeled();
@@ -76,14 +133,31 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
       assertSafeModeCommand(studio.db, action, args);
       if (friend && extensions?.handles(action)) return ok(await extensions.invoke(action, args));
 
+      const life = coreEdition ? studio.coreLife : null;
+      const lifeMethod = lifeMethods.get(action);
+      if (lifeMethod) {
+        if (!life) return unlabeled();
+        const [service, method] = lifeMethod;
+        return ok(life[service][method](args));
+      }
       if (isHomeAwayCommand(action)) {
         if (!homeAway) return unlabeled();
-        return ok(homeAway.invoke(action, args));
+        const returning = life && action === 'home.away.return' ? homeAway.status()?.active?.id : null;
+        const result = homeAway.invoke(action, args);
+        if (returning && !result.active && result.recent?.some(visit => visit.id === returning)) {
+          life.afterReturn(returning);
+          studio.update();
+        }
+        return ok(result);
       }
       const method = turnMethods.get(action);
       if (method) {
-        const {api, args: boundArgs} = boundReviewTurn(studio, args);
+        const {api, args: boundArgs} = boundReviewTurn(studio, args, method, continuity);
         return ok(api[method](boundArgs));
+      }
+      if (dailyMethods.has(action)) return continuity ? ok(continuity[dailyMethods.get(action)](args)) : unlabeled();
+      if (portraitMethods.has(action)) {
+        return portraits ? ok(await portraits[portraitMethods.get(action)](args)) : unlabeled();
       }
 
       switch (action) {
@@ -91,8 +165,13 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
           if (!empty(args)) return argumentError();
           const value = studio.snapshot(), connected = friend ? extensions?.state() : null;
           return ok({...value,
+            ...(portraits ? {portraits: portraits.summary()} : {}),
             groups: value.groups.filter(group => group.scene_id !== previewScene()),
             integration: {review: true, portablePets: true, archive: false,
+                ...(daily ? {daily: true} : {}),
+                ...(coreEdition ? {coreEdition: true} : {}),
+                ...(originalBinding ? {originalTrial:{roleId:originalBinding.roleId, conversationId:originalBinding.conversationId,
+                  storyId:originalBinding.storyId, draftCount:originalBinding.draftCount}} : {}),
                coreTurn: connected?.shareScope ?? null, coreShare: !!connected?.share,
                ...(connected ? {extensions: connected} : {}),
                ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
@@ -138,12 +217,20 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
           break;
         case 'integration.move': return ok(integration.move(args));
         case 'integration.appearance': return ok(integration.appearance(args));
-        case 'pets.status': return empty(args) ? ok(pets.status()) : argumentError();
-        case 'pets.open':
-        case 'pets.legacy': return empty(args) ? ok(await pets.open()) : argumentError();
-        case 'pets.restore': return empty(args) ? ok(await pets.restore()) : argumentError();
-        case 'pets.hideMain': return empty(args) ? ok(await pets.hideMain()) : argumentError();
-        case 'pets.close': return empty(args) ? ok(pets.close()) : argumentError();
+        case 'pets.status': return empty(args) ? ok(daily && dailyPets ? dailyPets.status() : pets.status()) : argumentError();
+        case 'pets.open': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open() : pets.open())) : argumentError();
+        case 'pets.legacy':
+        case 'pets.native': {
+          if (!empty(args)) return argumentError();
+          if (daily && dailyPets) {
+            await dailyPets.select(action === 'pets.native' ? 'native' : 'desktop');
+            return ok(await dailyPets.open());
+          }
+          return action === 'pets.legacy' ? ok(await pets.open()) : unlabeled();
+        }
+        case 'pets.restore': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open({restore:true}) : pets.restore())) : argumentError();
+        case 'pets.hideMain': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open({hideMain:true}) : pets.hideMain())) : argumentError();
+        case 'pets.close': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.stop() : pets.close())) : argumentError();
         case 'review.backup.open': {
           if (!empty(args)) return argumentError();
           if (openingRestore) return fail('RESTORE_BUSY', '恢复副本选择窗口已打开。');

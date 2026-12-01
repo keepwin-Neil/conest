@@ -14,6 +14,9 @@ import {createProtectedVault} from './credential-vault.mjs';
 const rootName = 'CoNestReview';
 const friendRootName = 'CoNestFriendTest';
 const standaloneRootName = 'CoNest';
+const dailyRootName = 'CoNestDailyCandidate';
+const coreRootName = 'CoNestCoreInitial';
+const originalRootName = 'CoNestOriginTrial';
 const markerName = 'conest-review-profile.json';
 const profileKey = 'review.profile.v1';
 const libraryKey = 'p1b.libraryIdentity';
@@ -51,10 +54,10 @@ function requireDirectory(directory, create) {
   return directory;
 }
 
-function pathsAt(localAppData, create, {friend, standalone}) {
-  if (!absolute(localAppData) || (standalone && !friend)) throw badProfile();
+function pathsAt(localAppData, create, {friend, standalone, daily, coreEdition, originalTrial}) {
+  if (!absolute(localAppData) || standalone && !friend || daily && !standalone || coreEdition && !daily || originalTrial && !coreEdition) throw badProfile();
   const base = requireDirectory(path.resolve(localAppData), false);
-  const editionRoot = standalone ? standaloneRootName : friend ? friendRootName : rootName;
+  const editionRoot = originalTrial ? originalRootName : coreEdition ? coreRootName : daily ? dailyRootName : standalone ? standaloneRootName : friend ? friendRootName : rootName;
   const root = requireDirectory(path.join(base, editionRoot), create);
   const profile = requireDirectory(path.join(root, 'profile'), create);
   const windowData = requireDirectory(path.join(profile, 'window'), create);
@@ -63,9 +66,9 @@ function pathsAt(localAppData, create, {friend, standalone}) {
   return {profile, windowData, library};
 }
 
-export function prepareReviewPaths(localAppData, {friend = false, standalone = false} = {}) {
+export function prepareReviewPaths(localAppData, {friend = false, standalone = false, daily = false, coreEdition = false, originalTrial = false} = {}) {
   // A pre-existing library directory, even if empty, must not be claimed here.
-  return Object.freeze(pathsAt(localAppData, true, {friend, standalone}));
+  return Object.freeze(pathsAt(localAppData, true, {friend, standalone, daily, coreEdition, originalTrial}));
 }
 
 function checkedPaths(paths, edition) {
@@ -263,9 +266,9 @@ function seed(studio, instanceId, initialModel) {
   });
 }
 
-export function openReviewProfile(paths, {storage, model, friend = false, standalone = false, initialModel} = {}) {
+export function openReviewProfile(paths, {storage, model, friend = false, standalone = false, daily = false, coreEdition = false, initialModel, now} = {}) {
   if (friend && (typeof model !== 'function' || typeof initialModel !== 'function')) throw badProfile();
-  const checked = checkedPaths(paths, {friend, standalone});
+  const checked = checkedPaths(paths, {friend, standalone, daily, coreEdition});
   const {profile, library} = checked;
   let installLock, lock, studio, closed = false;
   const close = () => {
@@ -286,7 +289,7 @@ export function openReviewProfile(paths, {storage, model, friend = false, standa
     if (JSON.stringify(before) !== JSON.stringify(current)) throw badProfile();
     const initializing = marker.state === 'initializing';
     const vault = createProtectedVault(storage, () => studio.db);
-    studio = new Studio({directory: library, executionLock: lock, vault, model,
+    studio = new Studio({directory: library, executionLock: lock, vault, model, now,
       autoEnrollNewWithdrawals: initializing, connectorFactory: noConnector});
     if (initializing && !current && studio.db.withdrawals.status().state !== 'active') studio.db.withdrawals.enroll();
     if (studio.db.withdrawals.status().state !== 'active') throw badProfile();

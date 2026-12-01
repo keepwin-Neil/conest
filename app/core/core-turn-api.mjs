@@ -143,8 +143,9 @@ function readOutputs(store, scope, {task,input}) {
 }
 
 /** The caller is the trusted host. Each operation uses only this bound private conversation. */
-export function createCoreTurnApi(studio, options) {
+export function createCoreTurnApi(studio, options, {beforeCommit} = {}) {
   const {roleId,conversationId,principal=owner} = fields(options,['roleId','conversationId','principal']);
+  if (beforeCommit !== undefined && typeof beforeCommit !== 'function') throw argumentError();
   if (!validId(roleId) || !validId(conversationId) || principal !== owner) throw scopeError();
   const store = studio.db, db = store.db, runner = studio.runner;
   runner.assertOpen();
@@ -201,6 +202,11 @@ export function createCoreTurnApi(studio, options) {
             .get(roleId,conversationId,submissionId)) throw recordError();
           const binding = {format:1,roleId,conversationId,sceneId:scope.sceneId,principal,submissionId,payloadHash};
           task = runner.createChatTask({roleId,room:scope.room,content:text},binding);
+          // Host-only, after replay checks and within the durable acceptance transaction.
+          if (beforeCommit) {
+            const result = beforeCommit(Object.freeze({...scope, text, inputId:task.input_id}));
+            if (result !== undefined) throw TypeError('编号回合的受理钩子必须同步完成。');
+          }
           db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(submissionKey(submissionId),
             JSON.stringify({...binding,taskId:task.id,inputId:task.input_id,taskHash:fingerprint(task.input_json)}));
           store.setSetting(latestKey,{submissionId,turnId:task.id});

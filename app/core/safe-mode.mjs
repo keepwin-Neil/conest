@@ -19,6 +19,8 @@ const inspectionCommands = new Set([
   'plugins.list', 'plugins.status', 'runtime.status',
   'home.away.status', 'home.away.read', 'integration.view', 'pets.status', 'review.backup.open',
   'review.turn.status', 'review.turn.read', 'core.turn.status', 'core.turn.read', 'core.share.state',
+  'private.history.page', 'private.history.search', 'private.history.around', 'private.history.recap',
+  'private.draft.get', 'portraits.read', 'life.state.view', 'life.memory.view', 'life.days.view',
   'recall.basis', 'recall.source', 'qq.status', 'qq.inbox', 'activities.journal',
 ]);
 const stopOrBackupCommands = new Set([

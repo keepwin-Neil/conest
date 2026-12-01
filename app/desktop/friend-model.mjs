@@ -76,16 +76,21 @@ function exampleText(messages) {
   return answer;
 }
 
-// Only the exact internal model tuple routes locally. The reserved address can
-// never fall through to HTTP, even if a stale configuration references it.
-export async function friendComplete(request) {
+export async function localDemoComplete(request) {
   if (!isFriendDemo(request.config)) {
-    if (isFriendDemoAddress(request.config.baseUrl) || request.config.provider === FRIEND_DEMO_ID || request.config.model === FRIEND_DEMO_ID) {
-      throw new ModelCallError('LOCAL_NOT_SUBMITTED', '请在模型设置重新选择本机示例或保存自用服务地址。');
-    }
-    return complete(request);
+    throw new ModelCallError('LOCAL_NOT_SUBMITTED', '原档试接使用固定的本机示例。');
   }
   request.signal?.throwIfAborted();
   if (request.beforeSubmit && request.beforeSubmit() !== true) throw new ModelCallError('LOCAL_NOT_SUBMITTED', '本轮状态已变化。');
   return {answer:exampleText(request.messages),usage:{prompt_tokens:0,completion_tokens:0},reportedModel:'本机示例'};
+}
+
+// Only the exact internal model tuple routes locally. The reserved address can
+// never fall through to HTTP, even if a stale configuration references it.
+export async function friendComplete(request) {
+  if (isFriendDemo(request.config)) return localDemoComplete(request);
+  if (isFriendDemoAddress(request.config.baseUrl) || request.config.provider === FRIEND_DEMO_ID || request.config.model === FRIEND_DEMO_ID) {
+    throw new ModelCallError('LOCAL_NOT_SUBMITTED', '请在模型设置重新选择本机示例或保存自用服务地址。');
+  }
+  return complete(request);
 }

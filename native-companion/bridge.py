@@ -48,6 +48,7 @@ SWP_SHOWWINDOW = 0x0040
 TPM_RIGHTBUTTON = 0x0002
 WM_INPUT_LINE = 0x8040
 WM_PET_MENU = 0x8041
+LIFE_STATUS = {"想接着写", "先放一放", "写完一稿"}
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class Projection:
     paused: bool
     archive: bool
     revision: int
+    activity: str | None = None
 
     @property
     def quiet(self):
@@ -78,7 +80,10 @@ class Projection:
         # JSON 转义也可能造出非 UTF-8 字符；在管道线程上过滤。
         for value in strings:
             value.encode("utf-8")
-        return cls(*strings, *flags, revision)
+        activity = row.get("activity")
+        if activity is not None and (type(activity) is not str or activity not in LIFE_STATUS):
+            return None
+        return cls(*strings, *flags, revision, activity)
 
     def identity(self):
         return dict(roleId=self.role_id, location=self.location, revision=self.revision)
@@ -181,6 +186,8 @@ class NativeCompanion(win.NativePet if win else object):
         p = self.person
         text = [" ".join(p.name.split())[:10], " ".join(p.location.split())[:10]]
         text.extend(label for label, on in (("忙碌", p.busy), ("暂停", p.paused), ("存档", p.archive)) if on)
+        if p.activity and not p.quiet:
+            text.append(p.activity)
         text = " · ".join(filter(None, text))
         font = win._status_font()
         if font.getlength(text) <= 190:
@@ -231,7 +238,7 @@ class NativeCompanion(win.NativePet if win else object):
 
     def _ack(self):
         p = self.person
-        self._emit("state", **p.identity(), busy=p.busy, paused=p.paused)
+        self._emit("state", **p.identity(), busy=p.busy, paused=p.paused, activity=p.activity)
 
     def _action(self, name):
         self._emit("action", action=name, roleId=self.person.role_id)

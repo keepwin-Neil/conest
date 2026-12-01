@@ -88,14 +88,17 @@ verify_zip = _trial.verify_zip
 checked_path = _trial.checked_path
 opened_file = _trial.opened_file
 
-CORE = (*_trial.CORE, "home-away.mjs")
+CORE = (*_trial.CORE, "home-away.mjs", "life-service.mjs", "life-memory.mjs", "life-state.mjs", "life-days.mjs")
 DESKTOP = """
     review-main.mjs review-profile.mjs review-policy.mjs review-recovery.mjs home-away-host.mjs
     preload.cjs commands.mjs credential-vault.mjs pets.mjs pet-policy.mjs pet-preload.cjs
     integration-state.mjs integration-archive.mjs memory-export.mjs
+    draft-close-gate.mjs native-companion.mjs friend-pets.mjs continuity-service.mjs portrait-service.mjs
+    original-trial-import.mjs original-trial-profile.mjs
 """.split()
 UI = """
     index.html app.js style.css home-theme.css review.css integration-room.js integration-room.css
+    daily-convergence.js daily-convergence.css core-edition.js core-edition.css
     companion-figure.js pets.html pets.js pets.css home-away.js home-away.css
     review-recovery.html review-recovery.js review-recovery.css
     art/home-doorway.webp art/home-mom.webp art/home-dragon.webp art/home-fish.webp

@@ -365,7 +365,7 @@ export class MemoryStore{
     return decision;
   }
   buildContext(...args){return this.withdrawalRead(()=>this._buildContext(...args));}
-  _buildContext(roleId,room,{inputId,requestId,taskId=null,route=null,maxHistoryChars=10000,webSourceId=null,requiredSources=[],ownerMemoryDecisions=false,markRecall=false,recallLab=null}={}){return transaction(this.db,()=>{
+  _buildContext(roleId,room,{inputId,requestId,taskId=null,route=null,maxHistoryChars=10000,webSourceId=null,requiredSources=[],requiredMemories=[],ownerMemoryDecisions=false,markRecall=false,recallLab=null}={}){return transaction(this.db,()=>{
     this.assertRunAllowed?.();const isolation=prepareRead(this.db,"SELECT value FROM settings WHERE key='p0.restoreIsolation'").get();if(isolation&&json(isolation.value).isolated)throw new Error('恢复副本仍处于隔离核对状态');
     assertTurnOrderHealthy(this.db);const scope=this.scope(roleId,room);if(!scope.verifiedAudience||scope.sceneState!=='active'||scope.audience.some(p=>!scope.activeMembers.includes(p)))throw new Error('会话受众或成员尚未核对，暂不调用模型');
     if(route&&JSON.stringify(route)!==scope.conversation.route_json)throw invalid();
@@ -496,6 +496,7 @@ export class MemoryStore{
     for(const m of rows){if(remaining<=0||history.length>=18)break;const source=prepareRead(this.db,"SELECT id FROM content_sources WHERE kind='message' AND ref_id=?").get(m.id);if(!source){suppressed++;continue;}const allowed=attempt(map=>this._source(source.id,scope,map,resolution));if(allowed){const content=allowed.body.slice(-Math.min(remaining,1800));history.unshift({role:m.speaker==='assistant'?'assistant':'user',content});remaining-=content.length;}}
     }
     for(const sourceId of requiredSources)this._source(sourceId,scope,proofs,resolution);
+    for(const memoryId of requiredMemories)this._memory(memoryId,scope,proofs,resolution);
     if(proofs.size>MAX_PROOFS-2)throw invalid();
     if(inputId){const input=prepareRead(this.db,"SELECT id FROM content_sources WHERE kind='message' AND ref_id=? AND role_id=?").get(inputId,roleId);if(!input)throw invalid();this._source(input.id,scope,proofs);}
     else if(!contact&&(!webSourceId||!prepareRead(this.db,'SELECT 1 FROM study_drafts WHERE task_id=? AND source_id=?').get(taskId,webSourceId)))throw invalid();

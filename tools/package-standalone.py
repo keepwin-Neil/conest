@@ -34,6 +34,9 @@ ZIP_NAME = f"{ROOT_NAME}-{RELEASE_VERSION}-win-x64.zip"
 SHA_NAME = f"{ZIP_NAME}.sha256"
 QUICK_START = "快速开始.txt"
 PROFILE_ROOT = "CoNest"
+DAILY = False
+CORE_EDITION = False
+ORIGIN_TRIAL = False
 APP_META = {
     "name": "conest-standalone",
     "productName": "共栖",
@@ -75,6 +78,57 @@ OMITTED_PARTS = friend.OMITTED_PARTS | {
 OMITTED_SUFFIXES = friend.OMITTED_SUFFIXES | {".lnk", ".url", ".ps1", ".cmd", ".bat"}
 
 
+def configure_daily(core_edition=False, origin_trial=False):
+    global DAILY, CORE_EDITION, ORIGIN_TRIAL, VARIANT, RELEASE_VERSION, DIST, STAGE, WORK, ZIP_NAME, SHA_NAME, PROFILE_ROOT
+    DAILY = True
+    ORIGIN_TRIAL = origin_trial
+    CORE_EDITION = core_edition or origin_trial
+    VARIANT = "origin-trial.1" if ORIGIN_TRIAL else "core-initial.1" if CORE_EDITION else "daily-convergence.1"
+    RELEASE_VERSION = f"{VERSION}-{VARIANT}"
+    DIST = RELEASE / f"{VARIANT}-dist"
+    STAGE = RELEASE / f"{VARIANT}-stage"
+    WORK = RELEASE / f"{VARIANT}-work"
+    ZIP_NAME = f"{ROOT_NAME}-{RELEASE_VERSION}-win-x64.zip"
+    SHA_NAME = f"{ZIP_NAME}.sha256"
+    PROFILE_ROOT = "CoNestOriginTrial" if ORIGIN_TRIAL else "CoNestCoreInitial" if CORE_EDITION else "CoNestDailyCandidate"
+    if ORIGIN_TRIAL:
+        APP_META.update(name="conest-origin-trial", productName="共栖 原档试接")
+    elif CORE_EDITION:
+        APP_META.update(name="conest-core-initial", productName="共栖 核心初版")
+    else:
+        APP_META.update(name="conest-daily-candidate", productName="共栖 日用合流候选")
+    trial.WORK = WORK
+
+
+def daily_inputs():
+    # Reuse exact audited component manifests, never copy a whole worktree or profile.
+    spec = importlib.util.spec_from_file_location("_daily_components", REPO / "tools/package-friend-complete.py")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(module)
+        entries, paths, snapshots = {}, {}, {}
+        for label, manifest, verify, _ in module.ASSETS:
+            if label == 'world':
+                continue
+            if CORE_EDITION and label == 'nativeCompanion':
+                native_dir = REPO / 'preview/core-initial-native'
+                expected, sources, identities = verify(module.read_manifest(native_dir / 'stage-manifest.json'), native_dir)
+            else:
+                expected, sources, identities = verify(module.read_manifest(manifest))
+            if paths.keys() & sources.keys():
+                raise BuildError('日用组件声明重复的包成员。')
+            entries.update(expected)
+            paths.update(sources)
+            snapshots.update(identities)
+        return entries, paths, snapshots
+    except (module.BuildError, OSError, ValueError, KeyError, TypeError) as error:
+        raise BuildError(f"原生桌宠或本机召回组件预检失败：{error}") from error
+    finally:
+        sys.dont_write_bytecode = previous
+
+
 def source_table():
     version = review.read_json(REPO / "app/package.json").get("version")
     if version != VERSION:
@@ -100,6 +154,10 @@ review.source_table = source_table
 def license_index():
     lines = _review_license_index().splitlines(keepends=True)
     lines[0] = "共栖随附第三方组件\n".encode("utf-8")
+    if DAILY:
+        lines.append(("\n包内原生小鲸鱼运行时许可：resources/native-companion/runtime/LICENSE.txt 和 Lib/site-packages 中的 Pillow 许可。\n"
+                      "包内 Node 许可：resources/runtime/node/LICENSE。\n"
+                      "本机召回模型与运行组件归属：resources/recall-engine/ATTRIBUTION.txt。\n").encode("utf-8"))
     return b"".join(lines)
 
 
@@ -108,8 +166,9 @@ review.third_party_index = license_index
 
 def wiring_pending():
     expected = {
-        f"app/{APP_META['main']}": (APP_META["name"], "CoNest.Standalone"),
-        "app/desktop/review-profile.mjs": (f"const standaloneRootName = '{PROFILE_ROOT}'",),
+        f"app/{APP_META['main']}": (APP_META["name"], "CoNest.OriginTrial" if ORIGIN_TRIAL else "CoNest.CoreInitial" if CORE_EDITION else "CoNest.DailyCandidate" if DAILY else "CoNest.Standalone"),
+        "app/desktop/review-profile.mjs": (
+            f"const {'originalRootName' if ORIGIN_TRIAL else 'coreRootName' if CORE_EDITION else 'dailyRootName' if DAILY else 'standaloneRootName'} = '{PROFILE_ROOT}'",),
     }
     pending = []
     for name, markers in expected.items():
@@ -130,21 +189,36 @@ def check_inputs(sources):
     pending = wiring_pending()
     if pending:
         raise BuildError("独立版启动接线待齐备：\n  " + "\n  ".join(pending))
-    return snapshots
+    entries, components, extra = daily_inputs() if DAILY else ({}, {}, {})
+    if {p.casefold() for p in (*sources, *GENERATED)} & {p.casefold() for p in components}:
+        raise BuildError("日用组件与共栖程序包含同名成员。")
+    return {**snapshots, **extra}, components, entries
 
 
-def build_tree(tree, sources, snapshots):
+def build_tree(tree, sources, snapshots, expected_components):
     records = review.build_tree(tree, sources, snapshots)
+    if any(records.get(name, ())[:2] != expected for name, expected in expected_components.items()):
+        raise BuildError("打包后的日用组件与审核清单不一致。")
     # Add edition metadata and the generated start guide to the inherited
     # content manifest before checking or exposing the new tree.
     guide = (
         f"共栖 {RELEASE_VERSION}\nWindows x64 独立试用\n\n"
         f"请完整解压 ZIP，打开 {ROOT_NAME} 文件夹，双击 {EXE_NAME}。\n"
         "程序和同目录的资源文件需一起保留。\n\n"
-        "从客厅进入私聊可以直接试用本机示例。要接自己的模型，打开「设置」→「模型设置」。\n"
+        "从客厅进入私聊可试本机示例。\n"
         f"首次运行会在 %LOCALAPPDATA%\\{PROFILE_ROOT}\\profile 创建独立资料，现有版本的资料保留在原处。\n"
         "运行所需组件已随包提供，第三方许可见“第三方许可证.txt”。\n"
     )
+    if ORIGIN_TRIAL:
+        guide += ("\n原档试接请先退出日用版。首次开启后可建立独立副本，原私聊、记忆和作品可在本机核对。\n"
+                  "进客厅点「接着写」。试接固定用本机示例，新回复和稿件保存在试接副本。\n")
+    elif CORE_EDITION:
+        guide += ("\n核心初版可在客厅查看「他现在」，在记忆书架开启「他想留下」。\n"
+                  "「一起的日子」支持按周、按月回看。想试跨天惦记，可以先开启记忆提议，再完成一篇共创的第一稿。\n")
+    elif DAILY:
+        guide += ("\n日用合流候选。使用独立试用资料，本机示例不会调用云端模型。\n"
+                  "已核对的正式日用入口继续用于原资料。候选中的新对话和草稿存放在候选资料中。\n"
+                  "在客厅展开桌宠与工具，可打开桌面伙伴或原生小鲸鱼。\n")
     records[QUICK_START] = trial.record_bytes(tree / QUICK_START, guide.encode("utf-8-sig"))
     manifest_path = tree / review.MANIFEST
     manifest = review.read_json(manifest_path)
@@ -173,7 +247,7 @@ def build(sources, *, stage_only):
         raise BuildError("请在 Windows 上构建并验收本包。")
     target = STAGE if stage_only else DIST
     ensure_absent(target)
-    snapshots = check_inputs(sources)
+    snapshots, components, expected_components = check_inputs(sources)
     trial.make_directory(RELEASE)
     trial.make_directory(WORK)
     with trial.build_lock(), tempfile.TemporaryDirectory(prefix="build-", dir=WORK) as temporary:
@@ -181,7 +255,7 @@ def build(sources, *, stage_only):
         scratch = Path(temporary)
         staging = scratch / "独立 验收"
         tree = staging / ROOT_NAME
-        records = build_tree(tree, sources, snapshots)
+        records = build_tree(tree, {**sources, **components}, snapshots, expected_components)
         review.verify_staged_tree(tree, records)
         review.smoke_dependencies(tree)
         if stage_only:
@@ -211,7 +285,13 @@ def main():
     modes.add_argument("--check-inputs", action="store_true", help="只读核对输入，不创建产物")
     modes.add_argument("--stage-only", action="store_true", help="仅生成独立联调目录")
     modes.add_argument("--build", action="store_true", help="生成并核验本地 ZIP 和 SHA-256")
+    editions = parser.add_mutually_exclusive_group()
+    editions.add_argument("--daily", action="store_true", help="构建 0.27.0 日用合流候选，使用独立资料目录")
+    editions.add_argument("--core-initial", action="store_true", help="构建 0.27.0 核心初版，使用独立资料目录")
+    editions.add_argument("--origin-trial", action="store_true", help="构建独立本机原档试接程序")
     args = parser.parse_args()
+    if args.daily or args.core_initial or args.origin_trial:
+        configure_daily(args.core_initial, args.origin_trial)
     sources = source_table()
     if args.plan:
         print(json.dumps({

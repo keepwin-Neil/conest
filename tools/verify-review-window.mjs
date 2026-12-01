@@ -60,11 +60,16 @@ function singleArtifact(root, directory, filename) {
 }
 
 // The host injects this clock only for a fresh, source-mode verification profile.
-export function fixtureAwayClock(verifyRoot) {
+export function fixtureAwayClock(verifyRoot, {coreEdition = false} = {}) {
   checkRoot(verifyRoot);
   const phase = process.env.CONEST_REVIEW_FIXTURE_PHASE;
   assert(['first', 'reopen'].includes(phase));
   let wall = phase === 'first' ? AWAY_START : AWAY_REOPEN;
+  if (coreEdition) {
+    const {start} = readJson(existingFixturePath(verifyRoot, 'core-clock.json'));
+    assert(Number.isSafeInteger(start) && Math.abs(start - Date.now()) < 3 * 86400000);
+    wall = phase === 'first' ? start : start + 2 * 86400000 + 90000;
+  }
   let mono = 0;
   return Object.freeze({
     now: () => wall,
@@ -102,12 +107,16 @@ function checkAwayVisit(visit, {id, roleId}, {withCatchup = false, ended = false
 }
 
 // Only the native picker is replaced; the UI, IPC, restore verification and SQLite remain in production code.
-export function fixtureDialog(verifyRoot) {
+export function fixtureDialog(verifyRoot, {daily = false} = {}) {
   const root = checkRoot(verifyRoot);
   return Object.freeze({
     async showOpenDialog(_window, options) {
       let file;
       switch (options.title) {
+        case '选择伙伴头像':
+        case '选择共栖门牌':
+          if (!daily) throw Error('验收意外调用头像选择器。');
+          file = existingFixturePath(root, 'portrait.png'); break;
         case '选择备份存放位置（会创建一个新目录）': file = existingFixturePath(root, 'backups'); break;
         case '选择备份目录中的 manifest.json': file = singleArtifact(root, 'backups', 'manifest.json'); break;
         case '选择恢复副本存放位置（不会覆盖当前资料）': file = existingFixturePath(root, 'restores'); break;
@@ -183,8 +192,13 @@ function loadFixture(root) {
   return {fixture, phase, bearer};
 }
 
-export async function verifyReviewWindow({window, verifyRoot, studio, getRecovery, getPets, homeAway, awayClock}) {
+export async function verifyReviewWindow({window, verifyRoot, studio, getRecovery, getPets, homeAway, awayClock, daily, native, coreEdition}) {
   const root = checkRoot(verifyRoot);
+  if (daily) {
+    const {verifyDailyWindow} = await import('./verify-daily-convergence.mjs');
+    return verifyDailyWindow({window,studio,getRecovery,homeAway,awayClock,native,root,coreEdition,
+      ui:driver(window),makeDriver:driver});
+  }
   assert.equal(path.relative(existingFixturePath(root, 'CoNestReview', 'profile', 'library'), studio.db.directory), '');
   const {fixture, phase, bearer} = loadFixture(root);
   const report = {ok: false, phase, electron: process.versions.electron, pid: process.pid, checks: []};

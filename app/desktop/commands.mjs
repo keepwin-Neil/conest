@@ -5,7 +5,7 @@ import {assertContactRequest} from '../core/proactive-contact.mjs';
 import {assertCandidateRequest} from '../core/memory-candidates.mjs';
 import {assertStoryRequest} from '../core/story-work.mjs';import {imageType,validateStaticImage} from '../core/media.mjs';import {createBackup,restoreBackup,recheckIsolatedWithdrawals} from '../core/backup.mjs';import {APP_VERSION,SCHEMA_VERSION} from '../core/schema.mjs';import {writeMemoryExport} from './memory-export.mjs';
 // Native main validates frame origin and argument limits before dispatch.
-export function createCommandDispatcher({studio,dialog,window,bili}){const attachments=new Map();return async(action,args)=>{
+export function createCommandDispatcher({studio,dialog,window,bili,continuity=null}){const attachments=new Map();return async(action,args)=>{
   try{
     const guard=()=>assertSafeModeCommand(studio.db,action,args);
     guard();
@@ -172,7 +172,8 @@ export function createCommandDispatcher({studio,dialog,window,bili}){const attac
       case'chat.send':{
         const room=args.room||'desktop',ids=Array.isArray(args.attachments)?args.attachments:[];if(ids.length>3)throw new Error('单条最多3张附图');
         const images=ids.map(id=>{const a=attachments.get(id);if(!a||a.roleId!==args.roleId||a.room!==room)throw new Error('附图已过期或不属于这个会话，请重新选择');return a;});
-        result=await studio.chat({roleId:args.roleId,room,content:args.content,images,memoryCandidate:args.memoryCandidate});for(const id of ids)attachments.delete(id);break;}
+        const acceptDraft=continuity?.prepareDraftConsumption(args,room);
+        result=await studio.chat({roleId:args.roleId,room,content:args.content,images,memoryCandidate:args.memoryCandidate,acceptDraft});for(const id of ids)attachments.delete(id);break;}
       case'image.choose':{
         if(studio.db.setting('offline.profile',null))throw new Error('离线群演练不读取图片或运行媒体工具');
         studio.db.role(args.roleId);const room=args.room||'desktop';if(studio.db.memory.conversation(args.roleId,room).channel!=='desktop')throw new Error('只能为本机私人会话选择附图');const picked=await dialog.showOpenDialog(window,{title:'选择要给角色看的图片或动图',properties:['openFile','multiSelections'],filters:[{name:'图片和动图',extensions:['png','jpg','jpeg','webp','gif']}]});

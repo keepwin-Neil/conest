@@ -27,6 +27,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ui = path.join(root, 'ui');
 const localFiles = new Map([
   'index.html','app.js','style.css','companion-figure.js','home-theme.css','home-away.js','home-away.css',
+  'daily-convergence.js','daily-convergence.css','core-edition.js','core-edition.css',
   'art/home-doorway.webp','art/home-mom.webp','art/home-dragon.webp','art/home-fish.webp',
   'integration-room.js','integration-room.css','integration-art/living.webp','integration-art/kitchen.webp',
   'integration-art/hall.webp','integration-art/daughter.webp','integration-art/bedroom.webp',
