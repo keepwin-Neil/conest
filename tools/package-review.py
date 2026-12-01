@@ -104,6 +104,8 @@ DESKTOP = """
 """.split()
 UI = """
     index.html app.js style.css home-theme.css review.css integration-room.js integration-room.css
+    views/chat.js views/family.js views/friend-panels.js views/groups.js views/maintenance.js
+    views/memory-social.js views/runtime.js views/settings.js views/study-bili.js
     daily-convergence.js daily-convergence.css core-edition.js core-edition.css
     companion-figure.js pets.html pets.js pets.css home-away.js home-away.css
     review-recovery.html review-recovery.js review-recovery.css
