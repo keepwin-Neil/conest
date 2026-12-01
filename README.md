@@ -29,10 +29,10 @@
 - 记忆 = 原话正文 + 内容哈希 + 来源会话 + 受众范围 + 版本号
 - 性质分级：交流观察 / 待确认判断 / 外部资料 / 虚构剧情
 - 读取时**每次都重新核对**：哈希、受众、撤回状态、来源有效性
-- 撤回走独立账本（库内 + 库外 witness），防止已撤回内容从旧上下文复活
+- 撤回走独立账本（库内 + 库外 witness），防止已撤回内容从旧上下文复活（注：witness 与账本位于本机同一用户目录下，用于防范意外回滚、误拷贝与崩溃窗口，而非对抗已获取同机文件权限的恶意改写）
 
 ### 回合
-- 单写者：同一份资料同一时刻只有一个进程能写（SQLite `BEGIN EXCLUSIVE`）
+- 单写者：同一份资料同一时刻只有一个进程能写（独立执行锁库 `.cohabit-executor.sqlite` 持有 `BEGIN EXCLUSIVE` 并校验文件身份，业务库事务使用 `BEGIN IMMEDIATE`）
 - 有编号的桌面回合按提交 ID 去重，返回已经保存的受理状态
 - 原子落盘 + 断点恢复：崩溃不留半条消息
 - 未知结果不自动重试，必须人工核对
@@ -66,17 +66,31 @@ world/           Godot 小屋世界（实验）
 
 ---
 
-## 运行
+## 运行与开发
 
-**环境**：Windows x64，Node.js 22.15 或以上版本。
+**环境**：Windows x64，Node.js 22.15 或以上版本（GIF 动图分镜已内置 `sharp` 渲染回退，无需额外安装 `ffmpeg`）。
 
 ```powershell
 Set-Location app
-npm install
-npm test
+npm ci
+npm test              # 默认核心测试套件
+npm run lint          # ESLint 静态检查
+npm run arch:check    # dependency-cruiser 架构依赖边界检查
+npm run format:check  # Prettier 代码格式检查
 ```
 
-应用与打包说明见[使用说明](使用说明.md)。源码默认启动入口是历史查阅模式，需要预先建立查阅副本。
+本地快速试跑（无需预先准备旧日用副本）：
+
+```powershell
+Set-Location app
+npm run start:rehearsal   # 独立演练档（记忆与故事续写）
+npm run start:candidate   # 自用候选合成档
+npm run start:review      # 完整日用/评审宿主入口
+```
+
+> 如需启用本机中文语义向量召回，另在仓库根目录运行 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\recall-engine\install.ps1` 安装 `recall-engine` 隔离依赖（详见 [recall-engine/README.md](recall-engine/README.md)）。
+
+应用与打包说明见[使用说明](使用说明.md)。`npm start` 默认启动入口是历史查阅模式（`daily-copy`），需要预先建立隔离查阅副本。
 
 数据保存在用户目录的 SQLite 文件中。本机示例在本地运行。配置并使用外部模型时，共栖把本轮所需且获准引用的上下文发给该服务。
 
@@ -86,7 +100,7 @@ npm test
 
 - 渲染层 CSP：`script-src 'self'`，`connect-src 'none'`
 - 渲染层拿不到 Node、拿不到文件系统
-- 只有主进程一个 IPC 入口（`studio:command`），逐字段白名单
+- 只有主进程一个 IPC 入口（`studio:command`），按宿主模式实施动作级白名单，并在回合、联系、故事、候选与扩展等关键域实施严格字段校验
 - 模型密钥用系统级加密（Electron safeStorage / DPAPI）
 - 备份与恢复全部在本机完成
 

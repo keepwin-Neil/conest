@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'refactor/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Lint JS sources
+        working-directory: app
+        run: npm run lint
+
+      - name: Check architecture boundaries
+        working-directory: app
+        run: npm run arch:check
+
+      - name: Run default test suite
+        working-directory: app
+        run: npm test
+
+      - name: Check Python syntax and packager source allowlist
+        shell: pwsh
+        run: |
+          $pyFiles = Get-ChildItem -Recurse -File -Filter *.py | Where-Object { $_.FullName -notmatch '\\(\.git|node_modules|fixtures)\\' } | Select-Object -ExpandProperty FullName
+          python -m py_compile $pyFiles
+          python -I -B -X utf8 -c "import importlib.util; s=importlib.util.spec_from_file_location('ps','tools/package-standalone.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.configure_daily(core_edition=True, origin_trial=True); m.review.check_project_text(m.source_table()); print('packager source check OK')"
+
+      - name: Lint Python sources with Ruff
+        shell: pwsh
+        run: |
+          pip install --quiet ruff
+          ruff check native-companion tools

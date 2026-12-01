@@ -64,7 +64,7 @@ function features(text) {
 function detailsSupported(required,body) {
   if (!required.length) return true;
   // The source must assert a value. A question or a speculative note is not an answer.
-  const assertions=body.split(/[。！!?？\n]/u).filter((part,index,all)=>{
+  const assertions=body.split(/[。！!?？\n]/u).filter(part=>{
     const sentence=part.trim();
     return sentence&&!/不知道|不清楚|待定|没记|没有记录|可能|似乎|猜|谁送|哪位|多少钱|什么颜色|放哪|挪到哪|挪去哪|几点|什么时间/u.test(sentence);
   });

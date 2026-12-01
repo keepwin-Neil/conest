@@ -200,7 +200,8 @@ def audit_db(sandbox, base):
     require(not (sandbox / 'APPDATA' / 'CohabitStudio').exists(), '测试应与旧日用资料目录分离。')
     with closing(sqlite3.connect(file.as_uri() + '?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
-        scalar = lambda q: db.execute(q).fetchone()[0]
+        def scalar(q):
+            return db.execute(q).fetchone()[0]
         require(scalar('PRAGMA user_version') == 12 and scalar('PRAGMA integrity_check') == 'ok' and
                 not db.execute('PRAGMA foreign_key_check').fetchone(), '隔离资料库没有通过版本或完整性核对。')
         require(scalar('SELECT count(*) FROM roles') == 3 and scalar('SELECT count(*) FROM accounts') == 0 and

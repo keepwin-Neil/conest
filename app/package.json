@@ -18,6 +18,10 @@
     "test:all": "node scripts/run-tests.mjs all",
     "test:legacy": "node --test test/contact-compatibility.test.mjs test/memory-candidate-compatibility.test.mjs test/story-compatibility.test.mjs",
     "test:p0": "node --test test/p0.test.mjs",
+    "lint": "eslint core desktop local-ipc plugins scripts trial ui",
+    "arch:check": "depcruise --config .dependency-cruiser.cjs core desktop local-ipc plugins scripts trial ui",
+    "format": "prettier --config ../.prettierrc.json --ignore-path ../.prettierignore --write core desktop local-ipc plugins scripts trial ui",
+    "format:check": "prettier --config ../.prettierrc.json --ignore-path ../.prettierignore --check core desktop local-ipc plugins scripts trial ui",
     "maintenance": "node scripts/maintenance.mjs"
   },
   "dependencies": {
@@ -28,6 +32,10 @@
   },
   "devDependencies": {
     "@electron/packager": "20.3.0",
-    "electron": "45.2.1"
+    "dependency-cruiser": "^18.9.0",
+    "electron": "45.2.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1"
   }
 }

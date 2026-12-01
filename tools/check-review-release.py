@@ -107,7 +107,8 @@ def audit_db(sandbox):
     require(list(sandbox.glob('**/CoNestReview/profile/library/life.sqlite')) == [database], '成品未在隔离的评审库落盘')
     require(not (sandbox / 'APPDATA' / 'CohabitStudio').exists(), '评审成品不应创建原日用资料目录')
     with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
-        scalar = lambda sql: db.execute(sql).fetchone()[0]
+        def scalar(sql):
+            return db.execute(sql).fetchone()[0]
         require(scalar('PRAGMA integrity_check') == 'ok' and scalar('PRAGMA user_version') == 12, '评审 SQLite 结构未通过核对')
         require(scalar('SELECT count(*) FROM roles') == 3 and scalar('SELECT count(*) FROM accounts') == 0, '初始角色或账户记录异常')
         require(scalar("SELECT count(*) FROM settings WHERE key LIKE 'secret:%'") == 0, '本次无需密钥的验收不应产生凭证')

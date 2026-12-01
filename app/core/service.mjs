@@ -91,7 +91,7 @@ export class Studio extends EventEmitter {
     this.db.assertExternalAllowed();
     const task=this.db.runtime.assertTask(execution.taskId);if(this.family.modeOf(task.scene_id)==='preview')throw Error('本地试聊不会提交模型请求。');if(task.role_id!==roleId||task.room!==room||task.input_id!==existingId||JSON.stringify(route)!==task.route_json)throw new Error('任务与当前生成范围不匹配');
     if(images.length&&this.db.setting('offline.profile',null))throw new Error('离线演练不执行媒体处理');images=images.slice(0,3).map(image=>({...image,buffer:Buffer.from(image.buffer)}));
-    const role=this.db.role(roleId),key=roleId+'|'+room;if(this.jobs.has(key)&&this.jobs.get(key)!==execution.controller)throw new Error('上一条还在回复，可以先停止它');
+    this.db.role(roleId);const key=roleId+'|'+room;if(this.jobs.has(key)&&this.jobs.get(key)!==execution.controller)throw new Error('上一条还在回复，可以先停止它');
     if(!text(content)&&!images.length)throw new Error('先说点什么或选择一张图片');
     const conversation=this.db.memory.conversation(roleId,room);
     if(source==='desktop'&&!['desktop','desktop-group'].includes(conversation.channel)||source==='qq'&&(!['qq-private','onebot-simulation'].includes(conversation.channel)||!route||!existingId)||!['desktop','qq'].includes(source))throw new Error('请求来源与会话渠道不匹配');

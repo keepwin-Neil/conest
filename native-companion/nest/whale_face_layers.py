@@ -41,10 +41,10 @@ def _eyes(value: _Gaze) -> tuple[float, float]:
 def _over(canvas: Image.Image, image: Image.Image, xy: tuple[int, int]) -> None:
     """Composite with Pillow's in-place RGBA support and clip off-canvas ROI."""
     x, y = xy
-    l, t = max(x, 0), max(y, 0)
-    r, b = min(x+image.width, canvas.width), min(y+image.height, canvas.height)
-    if l < r and t < b:
-        canvas.alpha_composite(image, dest=(l, t), source=(l-x, t-y, r-x, b-y))
+    left, top = max(x, 0), max(y, 0)
+    right, bottom = min(x + image.width, canvas.width), min(y + image.height, canvas.height)
+    if left < right and top < bottom:
+        canvas.alpha_composite(image, dest=(left, top), source=(left - x, top - y, right - x, bottom - y))
 
 
 def _blend(a: Image.Image, b: Image.Image, amount: float) -> Image.Image:

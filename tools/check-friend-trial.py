@@ -62,8 +62,10 @@ def check(raw):
     file_uri = (lib / 'life.sqlite').as_uri() + '?mode=ro&immutable=1'
     with closing(sqlite3.connect(file_uri, uri=True)) as db:
         db.row_factory = sqlite3.Row
-        one = lambda sql, args=(): db.execute(sql, args).fetchone()
-        scalar = lambda sql, args=(): one(sql, args)[0]
+        def one(sql, args=()):
+            return db.execute(sql, args).fetchone()
+        def scalar(sql, args=()):
+            return one(sql, args)[0]
         require(scalar('PRAGMA user_version') == 12, 'schema_version')
         require(scalar('PRAGMA integrity_check') == 'ok', 'sqlite_integrity')
         source = json.loads(scalar("SELECT value FROM settings WHERE key='friendTrial.profile.v1'"))
