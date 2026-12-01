@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import {MANUAL_RESOURCE_POLICY} from '../core/budget.mjs';
 import {ContactNotifications} from '../desktop/contact-notifications.mjs';
 import {EventEmitter} from 'node:events';
 import {createCommandDispatcher} from '../desktop/commands.mjs';
-const stage=path.resolve('reports/contact-20261107');fs.mkdirSync(stage,{recursive:true});
+const stage=makeTestTempDir('conest-proactive-contact-');
 const rules={timeZone:'Asia/Shanghai',start:'10:00',end:'21:00',minIntervalMinutes:30,dailyLimit:2};
 function fixture(model){
   let now=Date.parse('2026-11-07T02:00:00Z');const calls=[],directory=fs.mkdtempSync(path.join(stage,'core-')),vault=fakeVault();

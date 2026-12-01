@@ -1,6 +1,7 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {Studio} from '../core/service.mjs';import {fakeVault} from './fake-vault.mjs';import {parseMemoryChat} from '../core/memory-candidate-policy.mjs';
-const stage=path.resolve('reports/memory-candidates-20261108');fs.mkdirSync(stage,{recursive:true});
+const stage=makeTestTempDir('conest-memory-candidates-');
 function fixture({model,directory=fs.mkdtempSync(path.join(stage,'core-'))}={}){const vault=fakeVault(),calls=[];const s=new Studio({directory,vault,autoEnrollNewWithdrawals:true,model:async a=>{calls.push(a);const original=a.messages.at(-1).content,value=model?await model(a):{format:'conest-memory-chat-v1',answer:'我理解这句话里的限定。',candidate:{content:original,reason:'希望以后仍按你的原话理解。'}};return {answer:typeof value==='string'?value:JSON.stringify(value),usage:{prompt_tokens:20,completion_tokens:30}};}});vault.bind(s.db);return {s,calls,directory,close(){s.shutdown();const lock=s.db.executionLock;s.db.close();lock.close();}};}
 async function ready(f,name='合成记忆伙伴'){const r=f.s.saveRole({name,dailyLimit:1000000});await f.s.saveModel({roleId:r.id,baseUrl:'http://127.0.0.1:9/v1',model:'local-substitute',authMode:'none'});return r.id;}
 const list=(f,id)=>f.s.memoryCandidates.view({roleId:id});const decide=(f,id,p,decision='accepted')=>f.s.memoryCandidates.review({roleId:id,id:p.id,expectedVersion:p.version,reviewHash:p.reviewHash,decision});

@@ -1,7 +1,8 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {EventEmitter} from 'node:events';import {randomUUID} from 'node:crypto';
 import {Studio} from '../core/service.mjs';import {complete} from '../core/model.mjs';import {OneBot} from '../core/onebot.mjs';import {createCommandDispatcher} from '../desktop/commands.mjs';import {fakeVault} from './fake-vault.mjs';import {insertSource} from '../core/memory-schema.mjs';import {operationObservation,classifyMemory} from '../core/memory-policy.mjs';
 import {enableSyntheticAutomatic} from './runtime-fixture.mjs';
-const root=fileURLToPath(new URL('../reports/p1b-20261103/',import.meta.url));fs.mkdirSync(root,{recursive:true});const suite=fs.mkdtempSync(path.join(root,'review-regressions-'));let number=0;
+const suite=makeTestTempDir('conest-p1b-review-');let number=0;
 const answer=()=>({answer:'合成答复',usage:{prompt_tokens:10,completion_tokens:5}});
 function setup(model=async()=>answer(),directory=path.join(suite,String(++number))){const vault=fakeVault(),s=new Studio({directory,vault,model});vault.bind(s.db);enableSyntheticAutomatic(s);return{s,vault,directory,dispatch:createCommandDispatcher({studio:s,dialog:{},window:null})};}
 const configure=(dispatch,roleId)=>dispatch('model.save',{roleId,baseUrl:'https://example.invalid/v1',model:'mock',authMode:'none'});

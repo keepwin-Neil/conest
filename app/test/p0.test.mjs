@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {createHash} from 'node:crypto';import {spawnSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';import {Store} from '../core/database.mjs';import {Studio} from '../core/service.mjs';
 import {tmpdir} from 'node:os';
@@ -16,7 +17,7 @@ test('a valid deep Windows backup destination fits its staging snapshot and reop
     assert.equal(reopened.manifest.tables.roles.count,3);
   }finally{f.store.close();}
 });
-const root=fileURLToPath(new URL('../reports/p0-20261102/',import.meta.url));fs.mkdirSync(root,{recursive:true});
+const root=makeTestTempDir('conest-p0-');
 const scratch=fs.mkdtempSync(path.join(root,'suite-')),folder=name=>path.join(scratch,name),fileOf=dir=>path.join(dir,'life.sqlite');
 const digest=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const worker=fileURLToPath(new URL('./p0-crash-worker.mjs',import.meta.url));

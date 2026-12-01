@@ -1,6 +1,7 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {Studio} from '../core/service.mjs';import {fakeVault} from './fake-vault.mjs';import {writeMemoryExport} from '../desktop/memory-export.mjs';
-const root=fileURLToPath(new URL('../reports/p1b-20261103/',import.meta.url));fs.mkdirSync(root,{recursive:true});const suite=fs.mkdtempSync(path.join(root,'boundary-suite-'));let number=0;
+const suite=makeTestTempDir('conest-p1b-boundaries-');let number=0;
 function fixture(model=async()=>({answer:'模拟回复',usage:{prompt_tokens:20,completion_tokens:10}})){const directory=path.join(suite,String(++number)),vault=fakeVault(),s=new Studio({directory,vault,model});vault.bind(s.db);return{s,directory};}
 const configure=(s,id)=>s.saveModel({roleId:id,baseUrl:'https://example.invalid/v1',model:'mock',authMode:'none'});
 const close=s=>{s.shutdown();s.db.close();};

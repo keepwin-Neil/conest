@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
@@ -28,8 +29,7 @@ const identity = file => {
 };
 
 function fixture(t, {prepare = true} = {}) {
-  if (process.platform === 'win32') assert.equal(path.parse(workspace).root.toLowerCase(), 'e:\\', 'Windows 评审测试夹具仅在 E 盘建立');
-  const localAppData = fs.mkdtempSync(path.join(workspace, '.review-profile-test-'));
+  const localAppData = fs.mkdtempSync(path.join(os.tmpdir(), 'conest-review-profile-'));
   const paths = prepare ? prepareReviewPaths(localAppData) : null;
   let session;
   t.after(() => { try { session?.close(); } finally { fs.rmSync(localAppData, {recursive: true, force: true}); } });

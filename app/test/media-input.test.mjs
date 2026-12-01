@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
@@ -16,10 +17,9 @@ import {createCommandDispatcher} from '../desktop/commands.mjs';
 import {fakeVault} from './fake-vault.mjs';
 
 const fixtures=fileURLToPath(new URL('./fixtures/media-cards/',import.meta.url));
-const report=fileURLToPath(new URL('../reports/media-20261104/',import.meta.url));
-fs.mkdirSync(report,{recursive:true});
+const report=fs.mkdtempSync(path.join(os.tmpdir(),'conest-media-input-'));
 const cases=fs.mkdtempSync(path.join(report,'input-'));
-const ffmpeg='D:/AI/ffmpeg/ffmpeg.exe';
+const ffmpeg=process.env.CONEST_FFMPEG_PATH||'ffmpeg';
 const card=fs.readFileSync(path.join(fixtures,'blue-card.png'));
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const evidence=[];
@@ -219,7 +219,5 @@ test('a quoted imitation of a picture marker cannot cause a later, unexpanded im
   } finally {f.close();}
 });
 test.after(()=>{
-  if(evidence.length!==17)return;
-  const runtime=process.versions.electron?'electron':'node';
-  fs.writeFileSync(path.join(report,'media-'+runtime+'.json'),JSON.stringify({runtime,cases,evidence},null,2));
+  fs.rmSync(report,{recursive:true,force:true});
 });

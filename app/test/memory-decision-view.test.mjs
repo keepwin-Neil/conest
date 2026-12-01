@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import {Studio} from '../core/service.mjs';
 import {createCommandDispatcher} from '../desktop/commands.mjs';
 import {fakeVault} from './fake-vault.mjs';
 
-const stage=path.resolve('reports/memory-decision-view-20261108');
+const stage=makeTestTempDir('conest-memory-decision-view-');
 fs.mkdirSync(stage,{recursive:true});
 const usage={prompt_tokens:20,completion_tokens:30};
 function fixture(directory=fs.mkdtempSync(path.join(stage,'source-'))) {

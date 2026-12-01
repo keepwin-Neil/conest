@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import {fakeVault} from './fake-vault.mjs';
 import {MANUAL_RESOURCE_POLICY} from '../core/budget.mjs';
 import {readFamilyAnswer} from '../core/family-policy.mjs';
 
-const report=fileURLToPath(new URL('../reports/family-notes-20261105/',import.meta.url));
+const report=makeTestTempDir('conest-family-room-');
 fs.mkdirSync(report,{recursive:true});
 function fixture(reply,dir=fs.mkdtempSync(path.join(report,'room-'))){
   const vault=fakeVault(),calls=[];let network=0;

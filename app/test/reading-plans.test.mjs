@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +13,7 @@ import {createBackup,restoreBackup,migrateWithBackup,dumpTables} from '../core/b
 import {Store} from '../core/database.mjs';
 import {Store as AcceptedStore} from './fixtures/accepted-web-study/core/database.mjs';
 
-const root=fileURLToPath(new URL('../',import.meta.url)),report=path.join(root,'reports/reading-plans-20261104');
+const root=fileURLToPath(new URL('../',import.meta.url)),report=makeTestTempDir('conest-reading-plans-');
 fs.mkdirSync(report,{recursive:true});const evidence=[];
 const instant=(time,day='04')=>Date.parse('2026-11-'+day+'T'+(time.length===5?time+':00':time)+'+08:00');
 async function setup(){

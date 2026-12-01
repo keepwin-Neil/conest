@@ -1,7 +1,8 @@
-import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import {makeTestTempDir} from './test-temp.mjs';
+import fs from 'node:fs';import path from 'node:path';
 import {Studio} from '../core/service.mjs';import {migrateWithBackup} from '../core/backup.mjs';import {createCommandDispatcher} from '../desktop/commands.mjs';
 import {badBeta2,reply,evt} from './p2a-integrity-fixture.mjs';import {fakeVault} from './fake-vault.mjs';
-export const root=fileURLToPath(new URL('../reports/mr2-20261103/',import.meta.url));fs.mkdirSync(root,{recursive:true});
+export const root=makeTestTempDir('conest-turn-repair-fixture-');
 export const preservedTables=['messages','content_sources','runtime_order','task_messages','outbox_parts','operation_reviews','budget_reservations','budget_allocations','usage'];
 export const preserve=db=>Object.fromEntries(preservedTables.map(t=>[t,db.prepare('SELECT * FROM '+t).all()]));
 export async function repairFixture({directory=fs.mkdtempSync(path.join(root,'case-'))}={}){

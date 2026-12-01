@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import {Studio} from '../core/service.mjs';
 import {fakeVault} from './fake-vault.mjs';
 import {storyReceipt,storyProgressEvidence} from '../core/story-evidence.mjs';
 import {createCommandDispatcher} from '../desktop/commands.mjs';
-const stage=path.resolve('reports/story-20261107');fs.mkdirSync(stage,{recursive:true});
+const stage=makeTestTempDir('conest-story-work-');
 const proposal={format:'conest-story-v1',reply:'我们从一段雨夜开始。',decision:'continue',reason:'先完成一个小片段。',plan:{title:'雨夜灯火',steps:['商量主角','写出短稿','讨论一次修改']},draft:'虚构故事：小狐狸在雨夜拾到一盏星星灯。',remember:true};
 function fixture(model=null,directory=fs.mkdtempSync(path.join(stage,'core-'))){
   const vault=fakeVault(),calls=[];const studio=new Studio({directory,vault,autoEnrollNewWithdrawals:true,model:async args=>{calls.push(args);return model?model(args):{answer:JSON.stringify(proposal),usage:{prompt_tokens:20,completion_tokens:40}};}});vault.bind(studio.db);

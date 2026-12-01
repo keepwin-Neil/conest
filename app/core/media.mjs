@@ -1,4 +1,9 @@
-import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {randomUUID} from 'node:crypto';import {spawn} from 'node:child_process';import https from 'node:https';import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {spawn} from 'node:child_process';
+import https from 'node:https';
+import dns from 'node:dns/promises';
 const maxPixels = 16_000_000;
 // A PNG decoder can return the default still image of an APNG without
 // reporting its animation. The animation control chunk precedes image data.
@@ -61,8 +66,34 @@ export function gifTimeline(b){
 function run(exe,args,signal){return new Promise((resolve,reject)=>{const child=spawn(exe,args,{windowsHide:true,stdio:'ignore'});let finished=false;
   const done=(e)=>{if(finished)return;finished=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);e?reject(e):resolve();};
   const abort=()=>{child.kill();done(new Error('媒体处理已停止'));};const timer=setTimeout(()=>{child.kill();done(new Error('动图处理超时'));},20000);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
-  child.on('error',()=>done(new Error('没有找到 FFmpeg，请在设置中选择程序路径')));child.on('close',code=>done(code===0?null:new Error('图片转换失败，未假装完成识别')));
+  child.on('error',err=>done(Object.assign(new Error('没有找到 FFmpeg，请在设置中选择程序路径'),{code:err?.code==='ENOENT'?'FFMPEG_NOT_FOUND':'FFMPEG_ERROR'})));child.on('close',code=>done(code===0?null:new Error('图片转换失败，未假装完成识别')));
 });}
+async function renderGifStoryboardWithSharp(buffer,timeline,signal){
+  signal?.throwIfAborted();
+  const {default:sharp}=await import('sharp');
+  const cellWidth=384,cellHeight=288,padding=6,margin=6;
+  const n=timeline.selected.length,columns=Math.min(3,n),rows=Math.ceil(n/columns);
+  const canvasWidth=margin*2+columns*cellWidth+(columns-1)*padding;
+  const canvasHeight=margin*2+rows*cellHeight+(rows-1)*padding;
+  const white={r:255,g:255,b:255,alpha:1};
+  const composites=[];
+  for(let i=0;i<n;i++){
+    signal?.throwIfAborted();
+    const frame=timeline.selected[i];
+    const tile=await sharp(buffer,{page:frame.index,pages:1,limitInputPixels:maxPixels,failOn:'warning'})
+      .flatten({background:white})
+      .resize(cellWidth,cellHeight,{fit:'contain',background:white,withoutEnlargement:false})
+      .png()
+      .toBuffer();
+    const col=i%columns,row=Math.floor(i/columns);
+    composites.push({input:tile,left:margin+col*(cellWidth+padding),top:margin+row*(cellHeight+padding)});
+  }
+  signal?.throwIfAborted();
+  return sharp({create:{width:canvasWidth,height:canvasHeight,channels:4,background:white}})
+    .composite(composites)
+    .png({compressionLevel:9})
+    .toBuffer();
+}
 export async function prepareImage(buffer,{ffmpeg='ffmpeg',signal}={}){
   if(buffer.length>10*1024*1024)throw new Error('单张图片请控制在10MB以内');const type=imageType(buffer);
   if(type!=='gif'){
@@ -70,11 +101,26 @@ export async function prepareImage(buffer,{ffmpeg='ffmpeg',signal}={}){
     signal?.throwIfAborted();
     return {url:'data:image/'+type+';base64,'+buffer.toString('base64'),note:'静态图片'};
   }
-  const timeline=gifTimeline(buffer),dir=fs.mkdtempSync(path.join(os.tmpdir(),'cohabit-gif-')),input=path.join(dir,'input.gif'),output=path.join(dir,'storyboard.png');
-  try{fs.writeFileSync(input,buffer);const n=timeline.selected.length,columns=Math.min(3,n),rows=Math.ceil(n/columns);
-    const select=timeline.selected.map(f=>'eq(n\\,'+f.index+')').join('+');
-    await run(ffmpeg,['-hide_banner','-nostdin','-loglevel','error','-xerror','-err_detect','explode','-ignore_loop','1','-i',input,'-vf',`select=${select},scale=384:288:force_original_aspect_ratio=decrease,pad=384:288:(ow-iw)/2:(oh-ih)/2:color=white,tile=${columns}x${rows}:nb_frames=${n}:padding=6:margin=6:color=white`,'-frames:v','1','-compression_level','9','-pred','mixed','-y',output],signal);
-    if(!fs.existsSync(output)||fs.statSync(output).size>6*1024*1024)throw new Error('没有生成可用的动图画面');const png=fs.readFileSync(output);
+  const timeline=gifTimeline(buffer),n=timeline.selected.length,columns=Math.min(3,n),rows=Math.ceil(n/columns);
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cohabit-gif-')),input=path.join(dir,'input.gif'),output=path.join(dir,'storyboard.png');
+  try{
+    let png;
+    try{
+      fs.writeFileSync(input,buffer);
+      const select=timeline.selected.map(f=>'eq(n\\,'+f.index+')').join('+');
+      await run(ffmpeg,['-hide_banner','-nostdin','-loglevel','error','-xerror','-err_detect','explode','-ignore_loop','1','-i',input,'-vf',`select=${select},scale=384:288:force_original_aspect_ratio=decrease,pad=384:288:(ow-iw)/2:(oh-ih)/2:color=white,tile=${columns}x${rows}:nb_frames=${n}:padding=6:margin=6:color=white`,'-frames:v','1','-compression_level','9','-pred','mixed','-y',output],signal);
+      if(!fs.existsSync(output)||fs.statSync(output).size>6*1024*1024)throw new Error('没有生成可用的动图画面');
+      png=fs.readFileSync(output);
+    }catch(error){
+      if(error?.code!=='FFMPEG_NOT_FOUND')throw error;
+      try{
+        png=await renderGifStoryboardWithSharp(buffer,timeline,signal);
+      }catch(sharpError){
+        if(signal?.aborted)throw new Error('媒体处理已停止');
+        throw new Error('图片转换失败，未假装完成识别',{cause:sharpError});
+      }
+      if(!png||png.length>6*1024*1024)throw new Error('没有生成可用的动图画面');
+    }
     const coverage=n===timeline.frames?'全部'+n+'帧':'抽取的'+n+'帧';
     return{url:'data:image/png;base64,'+png.toString('base64'),note:`GIF多帧观察，原图${timeline.frames}帧，时长${timeline.duration.toFixed(2)}秒。按从左到右、从上到下的顺序拼接${coverage}，时间点为${timeline.selected.map(f=>f.at.toFixed(2)+'秒').join('、')}。请依据所附画面描述变化。`,timeline};
   }finally{for(const f of[input,output])try{fs.unlinkSync(f);}catch{}try{fs.rmdirSync(dir);}catch{}}

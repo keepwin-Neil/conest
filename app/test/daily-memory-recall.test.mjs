@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import {Studio} from '../core/service.mjs';
 import {createCommandDispatcher} from '../desktop/commands.mjs';
 import {fakeVault} from './fake-vault.mjs';
 
-const stage=path.resolve('reports/daily-memory-recall-20261108');
+const stage=makeTestTempDir('conest-daily-memory-recall-');
 fs.mkdirSync(stage,{recursive:true});
 const agreement='如果窗台土已经干透，就给蓝雪花浇水；下雨当天先不浇。';
 const match='文字线索匹配', fill='近期补齐（本轮无匹配）';

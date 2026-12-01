@@ -1,7 +1,8 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {Studio} from '../core/service.mjs';import {Store} from '../core/database.mjs';import {fakeVault} from './fake-vault.mjs';import {principalList,classifyMemory} from '../core/memory-policy.mjs';import {insertSource,ensureConversation} from '../core/memory-schema.mjs';
 import {enableSyntheticAutomatic} from './runtime-fixture.mjs';
-const root=fileURLToPath(new URL('../reports/p1b-20261103/',import.meta.url));fs.mkdirSync(root,{recursive:true});const suite=fs.mkdtempSync(path.join(root,'suite-'));let number=0;
+const suite=makeTestTempDir('conest-p1b-');let number=0;
 const response=answer=>({answer,usage:{prompt_tokens:20,completion_tokens:10}});
 function fixture(model=async()=>response('模拟回复')){const directory=path.join(suite,String(++number)),vault=fakeVault(),s=new Studio({directory,vault,model});vault.bind(s.db);enableSyntheticAutomatic(s);return{s,directory,vault};}
 const config=(s,id)=>s.saveModel({roleId:id,baseUrl:'https://example.invalid/v1',model:'mock',authMode:'none'});

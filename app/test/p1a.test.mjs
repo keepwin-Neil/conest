@@ -1,8 +1,9 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {spawnSync} from 'node:child_process';import {DatabaseSync} from 'node:sqlite';
 import {Studio} from '../core/service.mjs';import {Store} from '../core/database.mjs';import {complete} from '../core/model.mjs';import {MODEL_SCHEMA_SQL} from '../core/role-models.mjs';
 import {INITIAL_SCHEMA,SCHEMA_VERSION,inspectDatabase} from '../core/schema.mjs';import {createBackup,restoreBackup,migrateWithBackup,dumpTables,verifyBackup} from '../core/backup.mjs';
 import {seedP0} from './p0-fixture.mjs';import {fakeVault} from './fake-vault.mjs';
-const root=fileURLToPath(new URL('../reports/p1a-20261102/',import.meta.url));fs.mkdirSync(root,{recursive:true});const suite=fs.mkdtempSync(path.join(root,'suite-'));
+const suite=makeTestTempDir('conest-p1a-');
 let number=0;function fixture(model){const directory=path.join(suite,String(++number)),vault=fakeVault(),s=new Studio({directory,vault,model});vault.bind(s.db);return{s,vault,directory};}
 const result=answer=>({answer,usage:{prompt_tokens:30,completion_tokens:10},reportedModel:'reported-mock'});
 const configuration=(roleId,label,extras={})=>({roleId,provider:'provider-'+label,baseUrl:'https://'+label+'.example.invalid/v1',model:'model-'+label,key:'SYNTHETIC_KEY_'+label+'_8375',...extras});

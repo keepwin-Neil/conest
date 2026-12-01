@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,7 +30,7 @@ test('pet IPC authority requires the exact live window, main frame, origin and d
 });
 
 test('pet projection exposes only identity and activity flags and never creates a family',async()=>{
-  const report=path.resolve('reports/pets-20261107');fs.mkdirSync(report,{recursive:true});
+  const report=makeTestTempDir('conest-pet-policy-');
   const vault=fakeVault(),studio=new Studio({directory:fs.mkdtempSync(path.join(report,'policy-')),vault,autoEnrollNewWithdrawals:true});vault.bind(studio.db);
   try{
     assert.equal(petProjection(studio).needsSetup,true);assert.equal(studio.db.roles().length,0);

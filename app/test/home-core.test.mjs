@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Studio} from '../core/service.mjs';
 import {fakeVault} from './fake-vault.mjs';
-const root=path.resolve('reports/home-core-20261107');fs.mkdirSync(root,{recursive:true});
+const root=makeTestTempDir('conest-home-core-');
 function fixture(directory=fs.mkdtempSync(path.join(root,'case-'))){
   const vault=fakeVault(),calls=[];
   const s=new Studio({directory,vault,autoEnrollNewWithdrawals:true,connectorFactory:()=>{throw Error('Unexpected QQ');},model:async request=>{calls.push(request);return{answer:'{"say":"收到。","next":null}',usage:{prompt_tokens:10,completion_tokens:10}};}});vault.bind(s.db);

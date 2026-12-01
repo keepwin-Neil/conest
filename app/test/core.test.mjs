@@ -1,6 +1,7 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {Store} from '../core/database.mjs';import {parseSegments,expandForward} from '../core/onebot.mjs';import {complete,modelEndpoint} from '../core/model.mjs';
-const root=fileURLToPath(new URL('../reports/',import.meta.url));fs.mkdirSync(root,{recursive:true});
+const root=makeTestTempDir('conest-core-');
 const fixture=()=>{const dir=fs.mkdtempSync(path.join(root,'test-'));const db=new Store(dir);return{db,dir};};
 test('multiple roles and sessions retain independent histories and memories across restart',()=>{const{db,dir}=fixture();const a=db.saveRole({name:'小鱼'}),b=db.saveRole({name:'第三位伙伴'});const mid=db.addMessage(a.id,'private:1','user','只属于A的事情');db.addMessage(b.id,'private:1','user','只属于B的事情');db.saveMemory({roleId:a.id,room:'private:1',content:'A的记忆',sourceId:mid});assert.equal(db.memories(b.id,'private:1').length,0);assert.equal(db.memories(a.id,'group:1').length,0);assert.throws(()=>db.saveMemory({roleId:b.id,room:'private:1',content:'偷串的记忆',sourceId:mid}));db.close();const restored=new Store(dir);assert.equal(restored.roles().length,2);assert.equal(restored.history(a.id,'private:1')[0].content,'只属于A的事情');restored.close();});
 test('duplicate incoming messages are stored only once in their own role and room',()=>{const{db}=fixture();const a=db.saveRole({name:'测试'});assert.ok(db.addMessage(a.id,'private:1','user','hello','qq','55'));assert.equal(db.addMessage(a.id,'private:1','user','hello','qq','55'),null);assert.ok(db.addMessage(a.id,'group:1','user','hello','qq','55'));db.close();});

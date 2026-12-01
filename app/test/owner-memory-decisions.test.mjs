@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import {Studio} from '../core/service.mjs';
 import {fakeVault} from './fake-vault.mjs';
 
-const stage = path.resolve('reports/owner-memory-decisions-20261108');
+const stage = makeTestTempDir('conest-owner-memory-decisions-');
 fs.mkdirSync(stage,{recursive:true});
 const marker = '本机操作回执（主人在这条来信之前作出的决定）：';
 const usage = {prompt_tokens:20,completion_tokens:30};

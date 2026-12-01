@@ -1,3 +1,4 @@
+import {makeTestTempDir} from './test-temp.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import {fakeVault} from './fake-vault.mjs';
 import {createBackup,restoreBackup,migrateWithBackup,dumpTables} from '../core/backup.mjs';
 import {Studio as PreviousStudio} from './fixtures/accepted-reading-plans/core/service.mjs';
 
-const report=fileURLToPath(new URL('../reports/study-drafts-20261104/',import.meta.url));
+const report=makeTestTempDir('conest-study-drafts-');
 fs.mkdirSync(report,{recursive:true});
 const directory=()=>fs.mkdtempSync(path.join(report,'lib-'));
 const hour=(time,day='04')=>Date.parse('2026-11-'+day+'T'+(time.length===5?time+':00':time)+'+08:00');

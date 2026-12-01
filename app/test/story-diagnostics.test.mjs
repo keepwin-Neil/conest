@@ -1,11 +1,17 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {Studio} from '../core/service.mjs';
-import {Studio as PreviousStudio} from '../reports/story-20261107/candidate-beta2/source/core/service.mjs';
 import {readStoryAnswer,storyPlan,storyFailureReason,StoryResponseError,storyInstruction} from '../core/story-policy.mjs';
-import {readStoryAnswer as oldReadStoryAnswer} from '../reports/story-20261107/candidate-beta2/source/core/story-policy.mjs';
 import {fakeVault} from './fake-vault.mjs';
 import {ModelCallError} from '../core/model-outcome.mjs';
-const stage=path.resolve('reports/story-diagnostics-20261107');fs.mkdirSync(stage,{recursive:true});
+
+const legacyServiceUrl=new URL('../reports/story-20261107/candidate-beta2/source/core/service.mjs',import.meta.url);
+const legacyPolicyUrl=new URL('../reports/story-20261107/candidate-beta2/source/core/story-policy.mjs',import.meta.url);
+const hasLegacySnapshot=fs.existsSync(fileURLToPath(legacyServiceUrl))&&fs.existsSync(fileURLToPath(legacyPolicyUrl));
+const PreviousStudio=hasLegacySnapshot?(await import(legacyServiceUrl.href)).Studio:null;
+const oldReadStoryAnswer=hasLegacySnapshot?(await import(legacyPolicyUrl.href)).readStoryAnswer:null;
+
+const stage=fs.mkdtempSync(path.join(os.tmpdir(),'conest-story-diagnostics-'));
+test.after(()=>{fs.rmSync(stage,{recursive:true,force:true});});
 const plan={title:'合成小灯',steps:['找到小灯','一起回家']},base={format:'conest-story-v1',reply:'继续写一段。',decision:'continue',reason:'先保留原来的方向。',plan,draft:'虚构的合成第一稿。',remember:true};
 const privateMarker='SYNTHETIC_PRIVATE_RESPONSE_DO_NOT_PERSIST';
 function fixture({model=()=>base,directory=fs.mkdtempSync(path.join(stage,'core-')),Class=Studio,now=Date.now}={}){
@@ -30,8 +36,8 @@ test('response categories are stable and sanitized while acceptance matches the 
     ['STORY_CONTINUE_PLAN_MISMATCH',{...base,plan:{...plan,steps:['找到了小灯','一起回家']}},plan],
     ['STORY_INITIAL_PLAN_REQUIRED',{...base,plan:null},null]
   ];
-  for(const [code,value,current] of cases){const raw=typeof value==='string'?value:JSON.stringify(value);assert.throws(()=>oldReadStoryAnswer(raw,current));assert.throws(()=>readStoryAnswer(raw,current),error=>error instanceof StoryResponseError&&error.code===code&&!error.message.includes(privateMarker));assert(!JSON.stringify(storyFailureReason(code)).includes(privateMarker));}
-  for(const value of [{...base,plan:null},base,{...base,decision:'revise',plan:{title:'新的明确计划',steps:['一个新步骤']}},{...base,decision:'pause',plan:null,draft:null},{...base,decision:'unchanged',plan:null,draft:null,remember:false}])assert.deepEqual(readStoryAnswer(JSON.stringify(value),plan),oldReadStoryAnswer(JSON.stringify(value),plan));
+  for(const [code,value,current] of cases){const raw=typeof value==='string'?value:JSON.stringify(value);if(oldReadStoryAnswer)assert.throws(()=>oldReadStoryAnswer(raw,current));assert.throws(()=>readStoryAnswer(raw,current),error=>error instanceof StoryResponseError&&error.code===code&&!error.message.includes(privateMarker));assert(!JSON.stringify(storyFailureReason(code)).includes(privateMarker));}
+  for(const value of [{...base,plan:null},base,{...base,decision:'revise',plan:{title:'新的明确计划',steps:['一个新步骤']}},{...base,decision:'pause',plan:null,draft:null},{...base,decision:'unchanged',plan:null,draft:null,remember:false}]){const parsed=readStoryAnswer(JSON.stringify(value),plan);if(oldReadStoryAnswer)assert.deepEqual(parsed,oldReadStoryAnswer(JSON.stringify(value),plan));}
   assert.throws(()=>storyPlan({title:'x',steps:[]}),error=>!(error instanceof StoryResponseError));
   assert.equal(storyFailureReason('provider echoed '+privateMarker),null);assert.equal(storyFailureReason(null),null);
   const prompt=storyInstruction({plan});assert(prompt.includes('decision="continue"且plan=null'));assert(prompt.includes('逐字原样'));assert(prompt.includes('decision="revise"'));assert(prompt.includes('不会把continue偷偷改成revise'));
@@ -43,12 +49,14 @@ test('mismatch retains existing work and cost, persists only safe code, and surv
     let view=f.s.story.view({roleId:id});assert.deepEqual(view.work,before.work);assert.equal(view.execution.reason,'STORY_CONTINUE_PLAN_MISMATCH');assert.equal(view.execution.failure.message,'更换计划需要明确选择调整。');assert.equal(f.calls.length,2);assert.deepEqual(f.s.db.history(id).filter(m=>m.speaker==='assistant'),history);assert.equal(f.s.db.memory.listMemories(id).length,1);assert.equal(f.s.db.usage(id).charged,80);
     const db=f.s.db.db;for(const table of ['messages','settings','runtime_tasks','task_attempts','model_requests','events'])assert(!JSON.stringify(db.prepare('SELECT * FROM '+table).all()).includes(privateMarker),table);
     const row=db.prepare('SELECT id,reason FROM runtime_tasks WHERE reason=?').get('STORY_CONTINUE_PLAN_MISMATCH'),directory=f.directory;f.close();f=null;
-    f=fixture({directory,Class:PreviousStudio,now:()=>Date.now()+86400000,model:()=>{throw Error('No old-version replay');}});await new Promise(r=>setImmediate(r));assert.equal(f.calls.length,0);assert.equal(f.s.db.runtime.task(row.id).reason,row.reason);f.close();f=null;
+    if(PreviousStudio){
+      f=fixture({directory,Class:PreviousStudio,now:()=>Date.now()+86400000,model:()=>{throw Error('No old-version replay');}});await new Promise(r=>setImmediate(r));assert.equal(f.calls.length,0);assert.equal(f.s.db.runtime.task(row.id).reason,row.reason);f.close();f=null;
+    }
     f=fixture({directory,now:()=>Date.now()+86400000,model:()=>({...base,plan:null,draft:'合成第二稿'})});await new Promise(r=>setImmediate(r));view=f.s.story.view({roleId:id});assert.equal(view.execution.failure.code,row.reason);assert.equal(view.work.draftCount,1);assert.equal(f.calls.length,0);
     await f.s.chat({roleId:id,content:'一次明确的手动续写'});view=f.s.story.view({roleId:id});assert.equal(view.work.draftCount,2);assert.equal(view.execution.failure,null);assert.equal(f.calls.length,1);
   }finally{f?.close();}
 });
-test('legacy generic failure stays unclassified and does not invent a plan mismatch',async()=>{
+test('legacy generic failure stays unclassified and does not invent a plan mismatch',{skip:!PreviousStudio&&'需要历史 candidate-beta2 快照夹具'},async()=>{
   let response=base,f=fixture({Class:PreviousStudio,model:()=>response});try{const id=await ready(f);await f.s.chat({roleId:id,content:'第一稿'});response=privateMarker;await assert.rejects(f.s.chat({roleId:id,content:'只读旧版失败类别'}));const dir=f.directory;assert.equal(f.s.story.view({roleId:id}).execution.reason,'MODEL_RESULT_DISCARDED');f.close();f=null;f=fixture({directory:dir});const failure=f.s.story.view({roleId:id}).execution.failure;assert.equal(failure.code,'MODEL_RESULT_DISCARDED');assert.match(failure.message,/没有可回查的细分原因/);assert(!failure.message.includes('更换计划'));assert.equal(f.calls.length,0);}finally{f?.close();}
 });
 test('failure diagnostics remain private and unknown reasons do not become displayable diagnostics',async()=>{
