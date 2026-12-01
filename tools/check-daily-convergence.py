@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """用实际 Windows Electron 主窗口、独立资料和本机示例检查合流的两个进程。"""
 import argparse
-from datetime import datetime, time, timedelta, timezone
 import json
 import os
-from pathlib import Path
 import secrets
 import shutil
 import subprocess
+from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 

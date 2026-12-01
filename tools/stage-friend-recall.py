@@ -5,20 +5,18 @@ py -3.12 -I -B tools/stage-friend-recall.py [--node OFFICIAL_EXE] [--fetch] [--r
 from __future__ import annotations
 
 import argparse
-from hashlib import file_digest, sha256
 import importlib.util
-from io import RawIOBase
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
-from tarfile import TarError, open as tar_open
+from hashlib import file_digest, sha256
+from pathlib import Path
+from tarfile import open as tar_open
 from tempfile import TemporaryDirectory
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / 'preview' / 'friends-recall-stage'

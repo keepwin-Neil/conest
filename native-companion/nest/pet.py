@@ -23,15 +23,12 @@
 """
 from __future__ import annotations
 
-import json
 import os
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 
-from . import being as being_mod
 from . import bubble as bubble_mod
-from . import clock
 from . import sprite as sprite_mod
 
 # 立绘从哪儿找。**本目录的 assets/ 优先**——这样包是自足的，
@@ -637,7 +634,7 @@ def describe(nest, role: str) -> str:
     if art is None:
         lines = [
             f"桌宠：{person.name}",
-            f"  立绘：（没有）—— 会画一个色块，写上名字",
+            "  立绘：（没有）—— 会画一个色块，写上名字",
             f"  给她指定一张：python run.py face {role} <图片路径或资产名>",
         ]
     else:
@@ -648,7 +645,7 @@ def describe(nest, role: str) -> str:
     lines.extend([
         f"  高度：{PET_HEIGHT} 像素",
         f"  说话：{headline(nest, role)}",
-        f"  位置：屏幕右下角，可拖动",
-        f"  双击：换一句　右键：菜单",
+        "  位置：屏幕右下角，可拖动",
+        "  双击：换一句　右键：菜单",
     ])
     return "\n".join(lines)

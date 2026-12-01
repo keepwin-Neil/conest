@@ -1,14 +1,15 @@
 """Ground-anchored seated pose for the original whale, with live face layers."""
 from __future__ import annotations
 
-from functools import lru_cache
 import json
 import math
+from functools import lru_cache
 from pathlib import Path
-from PIL import Image,ImageDraw
 
-from .pet_whale_visual import HEIGHT,WIDTH,SOLE,smooth
-from .whale_layers import bound,projection
+from PIL import Image, ImageDraw
+
+from .pet_whale_visual import HEIGHT, SOLE, WIDTH, smooth
+from .whale_layers import bound, projection
 
 ROOT=Path(__file__).resolve().parents[1]
 PACK=ROOT/'assets'/'whale-rest'

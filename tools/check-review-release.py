@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
 """Verify the exact review ZIP and drive the extracted production window."""
-from contextlib import closing
-from datetime import datetime, timezone
-from hashlib import sha256
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mmap
 import os
-from pathlib import Path
 import runpy
 import shutil
 import sqlite3
@@ -15,6 +10,11 @@ import subprocess
 import tempfile
 import threading
 import zipfile
+from contextlib import closing
+from datetime import datetime, timezone
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'preview' / 'review-away'

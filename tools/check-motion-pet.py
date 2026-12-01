@@ -1,14 +1,14 @@
 """Run the installed two-body feature with isolated simulation and archive copies."""
 from __future__ import annotations
 
-from contextlib import closing
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -6,9 +6,9 @@ corner. Gaze accepts a common float or a (screen-left, screen-right) pair.
 """
 from __future__ import annotations
 
-from functools import lru_cache
 import json
 import math
+from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image, ImageChops

@@ -2,13 +2,8 @@
 """Verify a fresh extraction with Windows UIAutomation and a local model fixture."""
 from __future__ import annotations
 
-from contextlib import closing
-from datetime import datetime, timezone
-from hashlib import sha256
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import sqlite3
@@ -18,8 +13,13 @@ import subprocess
 import sys
 import tempfile
 import threading
-from uuid import uuid4
 import zipfile
+from contextlib import closing
+from datetime import datetime, timezone
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACT = 'CoNest-0.27.0-friends-complete-win-x64.internal.zip'

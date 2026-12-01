@@ -1,10 +1,10 @@
 """Exercise the installed recall lab in two separate Electron processes."""
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes as W
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
-from queue import Empty, Full, Queue
 import random
 import sys
-from threading import Event, Thread
 import time
+from ctypes import wintypes as W
+from dataclasses import dataclass
+from pathlib import Path
+from queue import Empty, Full, Queue
+from threading import Event, Thread
 
 # 让独立展示目录保持只读，包括 Python 的模块缓存。
 sys.dont_write_bytecode = True
@@ -27,7 +27,13 @@ if sys.platform == "win32":
         if sys.path[:1] != [str(BUNDLE)]:
             sys.path.insert(0, str(BUNDLE))
         from nest import petwin as win
-        from nest.pet_whale_native import CANCEL_MODE, CAPTURE_CHANGED, FRAME, WhaleBody, WhaleDesktop
+        from nest.pet_whale_native import (
+            CANCEL_MODE,
+            CAPTURE_CHANGED,
+            FRAME,
+            WhaleBody,
+            WhaleDesktop,
+        )
     except ImportError as exc:
         if __name__ != "__main__":
             raise

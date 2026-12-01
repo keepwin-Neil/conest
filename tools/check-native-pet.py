@@ -1,17 +1,16 @@
 """Exercise the native desktop-pet feature from the actual integrated main window."""
 from __future__ import annotations
 
-from contextlib import closing
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
-from shutil import rmtree
 import sqlite3
 import subprocess
 import time
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
+from shutil import rmtree
 from uuid import uuid4
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = ROOT / 'profiles'

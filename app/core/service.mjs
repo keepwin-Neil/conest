@@ -6,7 +6,7 @@ import {ProactiveContact} from './proactive-contact.mjs';
 import {contactInstruction} from './contact-answer.mjs';
 import {FamilyRoom} from './family-room.mjs';
 import {HomeState} from './home-state.mjs';
-import {beginBoot,finishBoot,autoSafeModeIfNeeded,safeModeStatus,enterSafeMode,exitSafeMode} from './safe-mode.mjs';
+import {beginBoot,finishBoot,autoSafeModeIfNeeded,safeModeStatus} from './safe-mode.mjs';
 import {PluginRegistry} from './plugin-registry.mjs';
 import {PluginRunner} from './plugin-runner.mjs';
 import {familyInstruction} from './family-policy.mjs';
@@ -17,7 +17,7 @@ import {ReadingPlans} from "./reading-plans.mjs";
 import {WebStudy,checkedSummary} from './web-study.mjs';
 import {TurnRepairManager} from './turn-repair.mjs';
 import {bindOfflineEnvironment,bindPrivateCandidate,isPrivateCandidate} from './offline-environment.mjs';import {GroupSimulation} from './group-simulation.mjs';
-import {EventEmitter} from 'node:events';import {createHash} from 'node:crypto';import {Store,uid,text} from './database.mjs';import {complete,listModels as listModelIds,modelBase,modelPayload} from './model.mjs';import {OneBot,parseSegments,expandForward} from './onebot.mjs';import {prepareImage,qqImage} from './media.mjs';
+import {EventEmitter} from 'node:events';import {Store,uid,text} from './database.mjs';import {complete,listModels as listModelIds,modelBase,modelPayload} from './model.mjs';import {OneBot} from './onebot.mjs';import {prepareImage} from './media.mjs';
 import {ModelCallError,outcomeForCode,waitModelResult} from './model-outcome.mjs';
 import {roleModelVersion,modelCredentialRef,transaction} from './role-models.mjs';import {TaskRunner,EXECUTION_TASK} from './task-runner.mjs';import {fingerprint} from './runtime-state.mjs';
 export class Studio extends EventEmitter {

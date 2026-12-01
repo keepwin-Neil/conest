@@ -2,17 +2,16 @@
 """Build a standalone, verified Windows x64 Godot stage. Never publishes a ZIP."""
 
 import argparse
-from hashlib import file_digest, md5, sha1, sha256
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import struct
 import subprocess
 import sys
 import tempfile
-
+from hashlib import file_digest, md5, sha1, sha256
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORLD = ROOT / 'world'

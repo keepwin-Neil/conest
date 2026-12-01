@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """Verify and exercise the released Windows ZIP without modifying the package."""
 
-from contextlib import closing
-from datetime import datetime, timezone
-from hashlib import sha256
 import json
 import mmap
 import os
-from pathlib import Path
 import runpy
 import shutil
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import zipfile
-
+from contextlib import closing
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "preview" / "friend-trial"

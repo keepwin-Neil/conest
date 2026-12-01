@@ -197,7 +197,6 @@ class Life:
         self._glance_angle = 0.0
 
     def advance(self, dt: float) -> None:
-        import random as _random
 
         self.t += dt
         if self.t >= self._next_blink:

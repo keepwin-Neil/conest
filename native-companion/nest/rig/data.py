@@ -8,7 +8,6 @@ of a joint defines its primary segment for weighting.
 
 from .core import Point, SkinRegion
 
-
 type JointSpec = tuple[str, str | None, float, float, float]
 type Rect = tuple[float, float, float, float]
 

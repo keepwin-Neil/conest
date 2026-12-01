@@ -1,10 +1,11 @@
 """Playback for the resident's own transparent skeletal poses. No project state."""
 from __future__ import annotations
 
-from functools import lru_cache
 import json
 import math
+from functools import lru_cache
 from pathlib import Path
+
 from PIL import Image
 
 ASSETS = Path(__file__).resolve().parents[1] / 'assets' / 'whale-desktop'

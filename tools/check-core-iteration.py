@@ -1,13 +1,13 @@
 """Run isolated regression tests for continuity, recall and withdrawal."""
 from __future__ import annotations
 
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
+from hashlib import sha256
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]

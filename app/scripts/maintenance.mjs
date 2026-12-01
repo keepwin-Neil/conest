@@ -1,4 +1,4 @@
-import fs from 'node:fs';import path from 'node:path';
+import path from 'node:path';
 import {inspectDatabase,APP_VERSION} from '../core/schema.mjs';
 import {createBackup,restoreBackup,verifyBackup,migrateWithBackup} from '../core/backup.mjs';
 const [command,...args]=process.argv.slice(2);

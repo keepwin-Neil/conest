@@ -13,13 +13,12 @@ import argparse
 import importlib.util
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
-
+from pathlib import Path
 
 REPO = Path(os.path.abspath(__file__)).parents[1]
 RELEASE = REPO / "release"

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """核验最终 ZIP 的解包启动与独立资料，不使用源码验收模式。"""
 import argparse
-from contextlib import closing
 import ctypes as win
-from ctypes import wintypes as types
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import secrets
 import sqlite3
 import stat
 import subprocess
 import time
+from contextlib import closing
+from ctypes import wintypes as types
+from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]

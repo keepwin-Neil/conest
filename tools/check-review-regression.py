@@ -1,12 +1,12 @@
 """Run existing core plus review regressions on system Node and embedded Node."""
 from __future__ import annotations
 
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import runpy
 import shutil
+from hashlib import sha256
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'preview' / 'review-away'

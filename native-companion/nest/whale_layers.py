@@ -1,13 +1,14 @@
 """Runtime compositing for the original whale: independent textures and follow-through."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
+
 from PIL import Image
 
-from .pet_whale_visual import HEIGHT, WIDTH, SOLE
+from .pet_whale_visual import HEIGHT, SOLE, WIDTH
 
 PACK = Path(__file__).resolve().parents[1] / 'assets' / 'whale-layered'
 SCENE = (WIDTH, HEIGHT)

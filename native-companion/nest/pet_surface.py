@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 from ctypes import wintypes
 from functools import lru_cache
 from operator import index
-import sys
 
 from PIL import Image
 

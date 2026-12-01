@@ -7,22 +7,20 @@ may use the network. This command does not install packages or make a release ZI
 from __future__ import annotations
 
 import argparse
-from email.parser import BytesParser
-from hashlib import file_digest, sha256
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import stat
-import struct
 import subprocess
 import sys
+from email.parser import BytesParser
+from hashlib import file_digest, sha256
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
-
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / 'preview' / 'friends-native-stage'

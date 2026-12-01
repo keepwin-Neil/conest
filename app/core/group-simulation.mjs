@@ -1,6 +1,6 @@
 import {transaction} from './role-models.mjs';
 import {principalList} from './memory-policy.mjs';
-import {fingerprint,runtimeError,reliableEventId} from './runtime-state.mjs';
+import {fingerprint,runtimeError} from './runtime-state.mjs';
 import {trustedDelivery,trustedSimulationConnection,offlineAuthorityValid} from './offline-environment.mjs';
 const parse=JSON.parse,origins=new WeakMap();
 const fail=(code,message)=>{throw runtimeError(code,message);};

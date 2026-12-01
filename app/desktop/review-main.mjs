@@ -168,7 +168,7 @@ function verificationRoot() {
   const normalized = fs.realpathSync.native(data);
   if (normalized.toLowerCase() !== data.toLowerCase() ||
       path.dirname(data).toLowerCase() !== base.toLowerCase() || !/^test-[a-zA-Z0-9_-]{6,40}$/u.test(path.basename(data))) {
-    throw Error('自动验收需要 E 盘专用新建资料目录。');
+    throw Error('自动验收需要专用新建资料目录。');
   }
   return data;
 }

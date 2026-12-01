@@ -8,7 +8,6 @@ import {createCoreTurnApi} from '../core/core-turn-api.mjs';
 import {acquireExecutionLock} from '../core/executor-lock.mjs';
 import {transaction} from '../core/role-models.mjs';
 import {enrollmentSetting} from '../core/withdrawal-ledger.mjs';
-import {fingerprint} from '../core/runtime-state.mjs';
 
 export const PROFILE_ROOT = 'CoNestFriendTrial';
 export const TRIAL_VERSION = '0.1.0';

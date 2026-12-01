@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import argparse
 import ctypes as C
-from ctypes import wintypes as W
 import json
-from pathlib import Path
 import time
+from ctypes import wintypes as W
+from pathlib import Path
 
 U = C.WinDLL('user32', use_last_error=True)
 for name, result, args in (
@@ -47,7 +47,7 @@ def ownership(hwnd, pid):
 
 
 def screenshot(hwnd, backdrop, path):
-    from PIL import Image, ImageGrab
+    from PIL import ImageGrab
 
     x, y, right, bottom = coordinates(hwnd)
     a, b, c, d = coordinates(backdrop)

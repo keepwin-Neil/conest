@@ -1,12 +1,12 @@
 """Supervise the isolated Electron core-share live/reopen smoke phases."""
 from __future__ import annotations
 
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +44,7 @@ def run_phase(profile: str, phase: str, env: dict[str, str], expected_exit: int)
     try:
         result = subprocess.run(args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150)
-    except subprocess.TimeoutExpired as error:
+    except subprocess.TimeoutExpired:
         raise RuntimeError(f'{phase} 超过 150 秒；检查专用资料 {profile}。') from None
     if result.returncode != expected_exit:
         raise RuntimeError(f'{phase} 退出码为 {result.returncode}，预期 {expected_exit}；检查专用资料 {profile}。')

@@ -1,12 +1,12 @@
 """Start the ordinary friend and complete-candidate Electron entries in independent test profiles."""
 from __future__ import annotations
 
-from hashlib import file_digest
 import importlib.util
 import json
-from pathlib import Path, PurePosixPath
 import shutil
 import tempfile
+from hashlib import file_digest
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]

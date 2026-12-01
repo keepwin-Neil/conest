@@ -2,14 +2,13 @@
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import sqlite3
 import stat
 import sys
 import tempfile
 from contextlib import closing
-
+from pathlib import Path
 
 STATEMENT = '试玩示例 · 虚构资料：周日一起散步时带上蓝色保温杯。'
 FIRST_LETTER = '从窗边的纸鲸鱼写一段故事。'

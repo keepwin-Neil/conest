@@ -18,18 +18,19 @@ Tk 做透明只有 `-transparentcolor` 一条路——指定一个色键，把�
 from __future__ import annotations
 
 import ctypes
-from functools import lru_cache
 import math
 import os
 import random
 import time
 from ctypes import wintypes
+from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from . import bubble as bubble_mod
-from . import clock, motion, sprite as sprite_mod
+from . import clock, motion
+from . import sprite as sprite_mod
 
 user32 = ctypes.windll.user32
 gdi32 = ctypes.windll.gdi32
@@ -903,8 +904,6 @@ class NativePet:
             return
         except Exception as exc:
             text = f"窗口开不起来：{exc}\n\n"
-        else:
-            text = ""
         try:
             text += self.nest.memory_ledger()
         except Exception:
@@ -1100,7 +1099,8 @@ class NativePet:
 
     def _sleeping(self) -> bool:
         """她这个点该不该在睡。"""
-        from . import being as being_mod, clock
+        from . import being as being_mod
+        from . import clock
 
         return clock.part_of_day(clock.now()) in being_mod.SLEEP_BEATS
 
@@ -1249,7 +1249,7 @@ class NativePet:
 
     def _handle(self, hwnd, message, wparam, lparam):
         if self._whale:
-            from .pet_whale_native import FRAME,CAPTURE_CHANGED,CANCEL_MODE
+            from .pet_whale_native import CANCEL_MODE, CAPTURE_CHANGED, FRAME
             live=self._whale
             if message==FRAME:
                 if live.pump and live.pump.consume(wparam) and not self._hidden:self._tick()

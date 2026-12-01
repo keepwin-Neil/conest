@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes as W
-from functools import lru_cache
-from itertools import count
 import operator
 import os
 import sys
 import threading
+from ctypes import wintypes as W
+from functools import lru_cache
+from itertools import count
 from time import perf_counter_ns
 
 __all__ = ["FramePump", "monitor_hz"]

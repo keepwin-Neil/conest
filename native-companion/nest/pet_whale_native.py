@@ -1,16 +1,16 @@
 """Display, pacing and mouse gestures for the original blue-whale desktop figure."""
 from __future__ import annotations
-from dataclasses import dataclass
-import ctypes
-from ctypes import wintypes
+
 import math
 import time
+from dataclasses import dataclass
+
 from PIL import Image
 
 from . import motion
 from .pet_refresh_clock import FramePump, monitor_hz
 from .pet_surface import LayeredSurface
-from .pet_whale_visual import WhaleVisual, SOLE, smooth, tweak
+from .pet_whale_visual import WhaleVisual, smooth, tweak
 from .whale_actions import DURATIONS
 
 FRAME = 0x801B
@@ -73,7 +73,7 @@ class WhaleDesktop:
         self.layers=None;self.follow=None;self.layer_frame_kind='atlas'
         self.last_phrase='';self.phrase_at=0.;self.layer_probe=None
         try:
-            from .whale_layers import WhaleLayers, FollowThrough
+            from .whale_layers import FollowThrough, WhaleLayers
             self.layers=WhaleLayers(original=owner._artwork())
             self.follow=FollowThrough(self.layers.pieces)
         except (ImportError,OSError,ValueError,KeyError):

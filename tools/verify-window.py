@@ -1,14 +1,13 @@
 """Run real Electron boots against separate synthetic and archive test profiles."""
 from __future__ import annotations
 
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = ROOT / 'profiles'

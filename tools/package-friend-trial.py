@@ -6,12 +6,10 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
 import mmap
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
@@ -19,7 +17,8 @@ import struct
 import tempfile
 import zipfile
 import zlib
-
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
 
 REPO = Path(os.path.abspath(__file__)).parents[1]
 RELEASE = REPO / "release"
