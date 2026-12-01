@@ -94,7 +94,7 @@ CORE = (
     "life-service.mjs", "life-memory.mjs", "life-state.mjs", "life-days.mjs",
 )
 DESKTOP = """
-    review-main.mjs review-profile.mjs review-policy.mjs review-recovery.mjs home-away-host.mjs
+    review-main.mjs review-profile.mjs review-policy.mjs review-recovery.mjs window-shell.mjs home-away-host.mjs
     preload.cjs commands.mjs commands/conversation.mjs commands/social.mjs
     commands/runtime-model.mjs commands/home-plugins.mjs commands/study-bili.mjs
     credential-vault.mjs pets.mjs pet-policy.mjs pet-preload.cjs

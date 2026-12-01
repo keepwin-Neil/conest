@@ -1,7 +1,7 @@
 import {app, BrowserWindow, ipcMain, dialog, protocol, net, powerMonitor, session} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {Studio} from '../core/service.mjs';
 import {createCoreTurnApi} from '../core/core-turn-api.mjs';
 import {inspectDatabase} from '../core/schema.mjs';
@@ -27,40 +27,11 @@ import {createRecallEmbedder} from '../core/recall-embedding.mjs';
 import {prepareRecallLab, recallRehearsalModel} from './integration-recall.mjs';
 import {prepareCoreTurnLab, bindCoreTurnLab, describeCoreTurnLab} from './integration-core-turn.mjs';
 import {preflightCoreShareLibrary, prepareCoreShareLab, createCoreShareControl} from './integration-core-share.mjs';
+import {buildUiFileMap, createWebPreferences, installStaticProtocol, lockWindow} from './window-shell.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ui = path.join(root, 'ui');
-const localFiles = new Map(
-  [
-    'index.html',
-    'app.js',
-    'style.css',
-    'companion-figure.js',
-    'home-theme.css',
-    'home-away.js',
-    'home-away.css',
-    'daily-convergence.js',
-    'daily-convergence.css',
-    'core-edition.js',
-    'core-edition.css',
-    'art/home-doorway.webp',
-    'art/home-mom.webp',
-    'art/home-dragon.webp',
-    'art/home-fish.webp',
-    'integration-room.js',
-    'integration-room.css',
-    'integration-art/living.webp',
-    'integration-art/kitchen.webp',
-    'integration-art/hall.webp',
-    'integration-art/daughter.webp',
-    'integration-art/bedroom.webp',
-    'integration-art/porch.webp',
-    'integration-art/bathroom.webp',
-    'integration-art/whale.png',
-    'integration-pet-art/blue-whale-pet.png',
-  ].map(file => ['/' + file, file])
-);
-localFiles.set('/', 'index.html');
+const localFiles = buildUiFileMap();
 
 const profile = integrationProfile(root, process.argv);
 const checkPhase = process.argv.find(arg => arg.startsWith('--integration-check='))?.split('=')[1];
@@ -284,15 +255,7 @@ async function boot() {
     homeAway = mountHomeAway(studio, integration, {power: powerMonitor});
   if (!profile.archive && !studio.db.setting('safe.mode', null)?.active && integration.view().revision === 0)
     integration.appearance({whale: true, revision: 0});
-  protocol.handle('cohabit', request => {
-    const url = new URL(request.url);
-    const resource = request.method === 'GET' && url.host === 'app' && !url.search && localFiles.get(url.pathname);
-    return resource ? net.fetch(pathToFileURL(path.join(ui, resource)).href) : new Response('Not found', {status: 404});
-  });
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
-  session.defaultSession.webRequest.onBeforeRequest((detail, done) =>
-    done({cancel: /^(?:https?|wss?|ftp):/i.test(detail.url)})
-  );
+  installStaticProtocol({protocol, session, uiRoot: ui, filesMap: localFiles, net});
   window = new BrowserWindow({
     width: 1240,
     height: 840,
@@ -312,15 +275,9 @@ async function boot() {
               ? ' · 记忆召回演练'
               : ' · 本地演练'),
     autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(root, 'desktop', 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+    webPreferences: createWebPreferences(path.join(root, 'desktop', 'preload.cjs')),
   });
-  window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
-  window.webContents.on('will-navigate', event => event.preventDefault());
+  lockWindow(window);
   if (coreShare)
     window.webContents.on('render-process-gone', () => {
       void coreShare.stop().catch(() => {});

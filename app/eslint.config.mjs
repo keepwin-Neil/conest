@@ -43,19 +43,6 @@ export default [
     rules: baseRules,
   },
   {
-    // Functions serialized via webContents.executeJavaScript run in the page context.
-    files: ['desktop/bili-probe.mjs', 'desktop/bili-publish.mjs'],
-    languageOptions: {
-      ecmaVersion: 2024,
-      sourceType: 'module',
-      globals: {
-        ...globals.node,
-        ...globals.browser,
-      },
-    },
-    rules: baseRules,
-  },
-  {
     files: ['desktop/**/*.cjs', 'trial/**/*.cjs'],
     languageOptions: {
       ecmaVersion: 2024,

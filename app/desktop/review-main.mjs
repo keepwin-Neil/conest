@@ -18,6 +18,13 @@ import {NativeCompanion, resolvePackagedNativePython} from './native-companion.m
 import {createFriendPetModes} from './friend-pets.mjs';
 import {createReviewDispatcher} from './review-policy.mjs';
 import {openRegisteredReviewRestore, registerReviewRestore} from './review-recovery.mjs';
+import {
+  REVIEW_EXTRA_UI_FILES,
+  buildUiFileMap,
+  createWebPreferences,
+  installStaticProtocol,
+  lockWindow,
+} from './window-shell.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const homeUrl = 'cohabit://app/#family';
@@ -64,51 +71,7 @@ const windowTitle = standalone
     : friend
       ? '共栖 · 朋友测试版'
       : '共栖 · 评审版';
-const files = new Map(
-  [
-    'index.html',
-    'app.js',
-    'style.css',
-    'home-theme.css',
-    'review.css',
-    'home-away.js',
-    'home-away.css',
-    'companion-figure.js',
-    'integration-room.js',
-    'integration-room.css',
-    'review-recovery.html',
-    'review-recovery.js',
-    'review-recovery.css',
-    'daily-convergence.css',
-    'daily-convergence.js',
-    'core-edition.css',
-    'core-edition.js',
-    'art/home-doorway.webp',
-    'art/home-mom.webp',
-    'art/home-dragon.webp',
-    'art/home-fish.webp',
-    'integration-art/living.webp',
-    'integration-art/kitchen.webp',
-    'integration-art/hall.webp',
-    'integration-art/daughter.webp',
-    'integration-art/bedroom.webp',
-    'integration-art/porch.webp',
-    'integration-art/bathroom.webp',
-    'integration-art/whale.png',
-    'integration-pet-art/blue-whale-pet.png',
-  ].map(file => ['/' + file, file])
-);
-files.set('/', 'index.html');
-const media = new Map([
-  ['.html', 'text/html; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'],
-  ['.css', 'text/css; charset=utf-8'],
-  ['.webp', 'image/webp'],
-  ['.png', 'image/png'],
-]);
-const csp =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-  "connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const files = buildUiFileMap(REVIEW_EXTRA_UI_FILES);
 
 app.setName(appName);
 app.setAppUserModelId(
@@ -141,67 +104,21 @@ let closing = false,
 const restored = new Map();
 
 function webPreferences() {
-  return {
-    preload: path.join(root, 'desktop', 'preload.cjs'),
-    contextIsolation: true,
-    nodeIntegration: false,
-    sandbox: true,
-    webSecurity: true,
-    webviewTag: false,
-    spellcheck: false,
-    devTools: false,
-  };
+  return createWebPreferences(path.join(root, 'desktop', 'preload.cjs'), {hardened: true});
 }
 
-function lockWindow(win) {
-  win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
-  for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect', 'will-attach-webview']) {
-    win.webContents.on(event, event => event.preventDefault());
-  }
-}
-
-function resource(url, method) {
-  if (method !== 'GET') return null;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'cohabit:' || parsed.host !== 'app' || parsed.username || parsed.password || parsed.search)
-      return null;
-    return files.get(parsed.pathname) ?? null;
-  } catch {
-    return null;
-  }
+function lockReviewWindow(win) {
+  lockWindow(win, {hardened: true});
 }
 
 function installProtocol() {
-  protocol.handle('cohabit', async request => {
-    const relative = resource(request.url, request.method);
-    if (!relative) return new Response(null, {status: 404});
-    try {
-      const file = path.join(root, 'ui', relative);
-      const stat = fs.lstatSync(file);
-      if (!stat.isFile() || stat.isSymbolicLink()) return new Response(null, {status: 404});
-      const bytes = await fs.promises.readFile(file);
-      return new Response(bytes, {
-        headers: {
-          'Content-Type': media.get(path.extname(file)),
-          'Content-Security-Policy': csp,
-          'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'no-store',
-        },
-      });
-    } catch {
-      return new Response(null, {status: 404});
-    }
+  installStaticProtocol({
+    protocol,
+    session,
+    uiRoot: path.join(root, 'ui'),
+    filesMap: files,
+    hardened: true,
   });
-  const renderer = session.defaultSession;
-  renderer.setSpellCheckerEnabled(false);
-  renderer.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  renderer.setPermissionCheckHandler(() => false);
-  renderer.on('will-download', event => event.preventDefault());
-  // Only the main-process Studio can run the explicitly configured model adapter.
-  renderer.webRequest.onBeforeRequest((details, callback) =>
-    callback({cancel: !resource(details.url, details.method)})
-  );
 }
 
 async function openRecovery(studio, file) {
@@ -220,7 +137,7 @@ async function openRecovery(studio, file) {
       autoHideMenuBar: true,
       webPreferences: webPreferences(),
     });
-    lockWindow(win);
+    lockReviewWindow(win);
     const id = win.webContents.id;
     const release = () => {
       restored.delete(id);
@@ -367,7 +284,7 @@ async function boot(paths, verifyRoot, createExtensions) {
     backgroundColor: '#f5f3ed',
     webPreferences: webPreferences(),
   });
-  lockWindow(window);
+  lockReviewWindow(window);
   pets = new DesktopPets(studio, window, root, {integrationState: integration});
   homeAway = mountHomeAway(studio, integration, {power: powerMonitor, clock: awayClock, readingChoices: daily});
   if (coreEdition) studio.coreLife = createCoreLife(studio, homeAway);
