@@ -122,6 +122,157 @@ export function createChatView(appCtx) {
     );
   }
 
+  function appendStoryDraftPicker(actions, r, w, data, context) {
+    if (!data.drafts.length) return;
+    const versions = el('select');
+    versions.setAttribute('aria-label', '已保存的稿件版本');
+    for (const draft of data.drafts) {
+      const option = el('option', '', '第' + draft.number + '稿 · ' + draft.title);
+      option.value = draft.taskId;
+      versions.append(option);
+    }
+    markReview(versions, 'work-version');
+    actions.append(
+      versions,
+      markReview(
+        button('查看稿件', () => safe(() => showStoryDraft(r.id, w, versions.value, context), context.current)),
+        'work-read'
+      )
+    );
+    let cursor = data.draftCursor;
+    if (!cursor) return;
+    const earlier = button(
+      '更早稿件',
+      () =>
+        safe(async () => {
+          earlier.disabled = true;
+          try {
+            const page = await call('story.view', {roleId: r.id, beforeDraft: cursor});
+            if (!context.current()) return;
+            if (page.work?.id !== w.id) throw Error('当前故事已变化，请重新打开稿件。');
+            for (const draft of page.drafts) {
+              const option = el('option', '', '第' + draft.number + '稿 · ' + draft.title);
+              option.value = draft.taskId;
+              versions.append(option);
+            }
+            cursor = page.draftCursor;
+            if (!cursor) earlier.remove();
+          } finally {
+            earlier.disabled = false;
+          }
+        }, context.current),
+      'quiet'
+    );
+    actions.append(earlier);
+  }
+
+  function appendStoryWorkDetails(body, actions, {r, w, data, browseOnly, works, context, openChat, start}) {
+    if (!browseOnly) {
+      body.append(
+        el('p', 'story-choice', '她的选择：' + (w.lastTurnId ? storyChoice[w.lastChoice] : '还在等你们商量'))
+      );
+      if (w.lastReason) body.append(el('p', 'story-reason', '她表达的理由：' + w.lastReason));
+      body.append(
+        el(
+          'p',
+          'story-owner-state',
+          appState.snapshot.integration?.archive
+            ? '原稿保留供查阅。'
+            : w.systemHold
+              ? '程序已保留旧记录，暂不继续这段创作。'
+              : w.userPaused
+                ? '你的控制：已暂停创作，仍可正常聊天。'
+                : '你的控制：收到你的来信时，可以继续共创。'
+        )
+      );
+      const execution = {
+        queued: '正在等待回复',
+        running: '正在生成，尚未保存新稿',
+        completed: '本轮处理完成',
+        cancelled: '本轮已停止，已有稿件保留',
+        failed: '本轮未完成，未增加稿件',
+        expired: '本轮已超时，未增加稿件',
+        unknown: '本轮结果待核对，未增加稿件',
+      };
+      body.append(
+        el(
+          'p',
+          'story-save-state',
+          '实际保存：' +
+            w.draftCount +
+            ' 稿' +
+            (data.execution ? ' · ' + (execution[data.execution.state] || '请核对本轮状态') : '')
+        )
+      );
+      if (data.execution?.failure) {
+        const failure = el('div', 'story-failure');
+        failure.setAttribute('role', 'status');
+        failure.append(
+          el('p', 'error', '本次未保存的原因：' + data.execution.failure.message),
+          el('p', 'muted', '原稿与角色已有选择保持不变。程序不会自动重试；再次手动发送会发起新的模型请求。')
+        );
+        body.append(failure);
+      }
+      if (w.plan) {
+        const list = el('ol', 'story-plan');
+        for (const step of w.plan.steps) list.append(el('li', '', step));
+        body.append(list);
+      }
+      if (data.reason && !w.userPaused && !appState.snapshot.integration?.archive)
+        body.append(el('p', 'error', data.reason));
+      if (!w.systemHold && !reviewArchive() && (!originalTrial() || originalTrial().storyId === w.id))
+        actions.append(
+          button(
+            w.userPaused ? '恢复共创回应' : '先暂停创作',
+            () =>
+              safe(async () => {
+                await call('story.control', {
+                  roleId: r.id,
+                  storyId: w.id,
+                  expectedVersion: w.version,
+                  userPaused: !w.userPaused,
+                });
+                await refresh(context.current());
+              }, context.current),
+            'quiet'
+          )
+        );
+      if (!appState.snapshot.integration?.archive && !originalTrial())
+        actions.append(button('共创设置', () => storyPreferences(r, w), 'quiet'));
+    }
+    if (works)
+      actions.append(markReview(button(reviewArchive() ? '查看这段对话' : '回原私聊', openChat, 'quiet'), 'work-chat'));
+    appendStoryDraftPicker(actions, r, w, data, context);
+    if (!browseOnly && !appState.snapshot.integration?.archive && !originalTrial())
+      actions.append(
+        button(
+          '另起一段故事',
+          () =>
+            openEditor(
+              '另起一段故事',
+              node => {
+                node.append(
+                  el('p', '', '当前计划与旧稿继续保留。新故事从这位伙伴原来的私人对话开始；真实进展记忆默认关闭。')
+                );
+                return {};
+              },
+              start,
+              '开始新故事'
+            ),
+          'quiet'
+        )
+      );
+    body.append(actions);
+    if (!browseOnly && !originalTrial())
+      body.append(
+        el(
+          'p',
+          'muted',
+          '进展记忆：' + (w.allowMemory ? '允许她自行选择保留真实进展' : '本段未开启；可在共创设置中允许')
+        )
+      );
+  }
+
   async function drawStoryCard(box, r, context, draftKey, {works = false, draftState = null} = {}) {
     if (!works && context.room !== 'desktop') return;
     const intent =
@@ -213,154 +364,7 @@ export function createChatView(appCtx) {
         )
       );
     } else {
-      if (!browseOnly) {
-        body.append(
-          el('p', 'story-choice', '她的选择：' + (w.lastTurnId ? storyChoice[w.lastChoice] : '还在等你们商量'))
-        );
-        if (w.lastReason) body.append(el('p', 'story-reason', '她表达的理由：' + w.lastReason));
-        body.append(
-          el(
-            'p',
-            'story-owner-state',
-            appState.snapshot.integration?.archive
-              ? '原稿保留供查阅。'
-              : w.systemHold
-                ? '程序已保留旧记录，暂不继续这段创作。'
-                : w.userPaused
-                  ? '你的控制：已暂停创作，仍可正常聊天。'
-                  : '你的控制：收到你的来信时，可以继续共创。'
-          )
-        );
-        const execution = {
-          queued: '正在等待回复',
-          running: '正在生成，尚未保存新稿',
-          completed: '本轮处理完成',
-          cancelled: '本轮已停止，已有稿件保留',
-          failed: '本轮未完成，未增加稿件',
-          expired: '本轮已超时，未增加稿件',
-          unknown: '本轮结果待核对，未增加稿件',
-        };
-        body.append(
-          el(
-            'p',
-            'story-save-state',
-            '实际保存：' +
-              w.draftCount +
-              ' 稿' +
-              (data.execution ? ' · ' + (execution[data.execution.state] || '请核对本轮状态') : '')
-          )
-        );
-        if (data.execution?.failure) {
-          const failure = el('div', 'story-failure');
-          failure.setAttribute('role', 'status');
-          failure.append(
-            el('p', 'error', '本次未保存的原因：' + data.execution.failure.message),
-            el('p', 'muted', '原稿与角色已有选择保持不变。程序不会自动重试；再次手动发送会发起新的模型请求。')
-          );
-          body.append(failure);
-        }
-        if (w.plan) {
-          const list = el('ol', 'story-plan');
-          for (const step of w.plan.steps) list.append(el('li', '', step));
-          body.append(list);
-        }
-        if (data.reason && !w.userPaused && !appState.snapshot.integration?.archive)
-          body.append(el('p', 'error', data.reason));
-        if (!w.systemHold && !reviewArchive() && (!originalTrial() || originalTrial().storyId === w.id))
-          actions.append(
-            button(
-              w.userPaused ? '恢复共创回应' : '先暂停创作',
-              () =>
-                safe(async () => {
-                  await call('story.control', {
-                    roleId: r.id,
-                    storyId: w.id,
-                    expectedVersion: w.version,
-                    userPaused: !w.userPaused,
-                  });
-                  await refresh(context.current());
-                }, context.current),
-              'quiet'
-            )
-          );
-        if (!appState.snapshot.integration?.archive && !originalTrial())
-          actions.append(button('共创设置', () => storyPreferences(r, w), 'quiet'));
-      }
-      if (works)
-        actions.append(
-          markReview(button(reviewArchive() ? '查看这段对话' : '回原私聊', openChat, 'quiet'), 'work-chat')
-        );
-      if (data.drafts.length) {
-        const versions = el('select');
-        versions.setAttribute('aria-label', '已保存的稿件版本');
-        for (const draft of data.drafts) {
-          const option = el('option', '', '第' + draft.number + '稿 · ' + draft.title);
-          option.value = draft.taskId;
-          versions.append(option);
-        }
-        markReview(versions, 'work-version');
-        actions.append(
-          versions,
-          markReview(
-            button('查看稿件', () => safe(() => showStoryDraft(r.id, w, versions.value, context), context.current)),
-            'work-read'
-          )
-        );
-        let cursor = data.draftCursor;
-        if (cursor) {
-          const earlier = button(
-            '更早稿件',
-            () =>
-              safe(async () => {
-                earlier.disabled = true;
-                try {
-                  const page = await call('story.view', {roleId: r.id, beforeDraft: cursor});
-                  if (!context.current()) return;
-                  if (page.work?.id !== w.id) throw Error('当前故事已变化，请重新打开稿件。');
-                  for (const draft of page.drafts) {
-                    const option = el('option', '', '第' + draft.number + '稿 · ' + draft.title);
-                    option.value = draft.taskId;
-                    versions.append(option);
-                  }
-                  cursor = page.draftCursor;
-                  if (!cursor) earlier.remove();
-                } finally {
-                  earlier.disabled = false;
-                }
-              }, context.current),
-            'quiet'
-          );
-          actions.append(earlier);
-        }
-      }
-      if (!browseOnly && !appState.snapshot.integration?.archive && !originalTrial())
-        actions.append(
-          button(
-            '另起一段故事',
-            () =>
-              openEditor(
-                '另起一段故事',
-                node => {
-                  node.append(
-                    el('p', '', '当前计划与旧稿继续保留。新故事从这位伙伴原来的私人对话开始；真实进展记忆默认关闭。')
-                  );
-                  return {};
-                },
-                start,
-                '开始新故事'
-              ),
-            'quiet'
-          )
-        );
-      body.append(actions);
-      if (!browseOnly && !originalTrial())
-        body.append(
-          el(
-            'p',
-            'muted',
-            '进展记忆：' + (w.allowMemory ? '允许她自行选择保留真实进展' : '本段未开启；可在共创设置中允许')
-          )
-        );
+      appendStoryWorkDetails(body, actions, {r, w, data, browseOnly, works, context, openChat, start});
     }
     if (!browseOnly && !data.modelReady && !appState.snapshot.integration?.archive)
       body.append(el('p', 'muted', '她的模型尚未配置。可以先准备空间；配置后才能真实讨论和写稿。'));
@@ -1265,99 +1269,21 @@ export function createChatView(appCtx) {
     return detail;
   }
 
-  async function drawChat(content, context) {
-    const r = role(),
-      activeRoom = context.room,
-      draftKey = JSON.stringify([r.id, activeRoom]),
-      bar = selectRole(content);
-    const data = await call('history', {roleId: r.id, room: activeRoom, decisionSummaries: activeRoom === 'desktop'});
-    if (!context.current()) return;
-    const daily = isDailyConvergence(),
-      privateScope = daily ? dailyPrivateScope(data.conversation, r.id, activeRoom) : null;
-    let draftState = null,
-      historyState = null;
-    if (privateScope) {
-      historyState = dailyHistory.select(privateScope, context);
-      [draftState] = await Promise.all([
-        dailyDrafts.load(privateScope, dailyDraftAccess(data)),
-        dailyHistory.load(privateScope, historyState, context, data.messages),
-      ]);
-      if (!context.current()) return;
-      content.dailyDraft = draftState;
-      content.dailyHistoryState = historyState;
-      content.dailyChatGuard = dailyChatGuard(r);
-      content.dataset.dailyConversation = privateScope.conversationId;
-    }
-    const friend = isFriend();
-    const voice = friend ? appState.snapshot.integration?.extensions?.voice : null;
-    const voiceScope =
-      voice?.enabled &&
-      activeRoom === 'desktop' &&
-      data.conversation?.channel === 'desktop' &&
-      data.conversation?.state === 'active' &&
-      !appState.snapshot.safe?.active &&
-      !appState.snapshot.runtime?.paused
-        ? {roleId: r.id, conversationId: data.conversation.id}
-        : null;
-    if ((!friend && !isStandalone()) || activeRoom !== 'desktop' || data.rooms?.some(item => item.room !== 'desktop'))
-      addConversationSelector(bar, data, activeRoom);
-    let optionBody, turnHint;
-    const compactChat = friend || isStandalone();
-    if (compactChat) {
-      const options = friendDisclosure('对话选项', draftKey + ':conversation', 'friend-chat-options');
-      optionBody = el('div', 'friend-disclosure__body');
-      const optionActions = el('div', 'actions');
-      optionBody.append(optionActions);
-      options.append(optionBody);
-      content.append(options);
-      turnHint = el('p', 'friend-turn-hint');
-      turnHint.setAttribute('role', 'status');
-      turnHint.hidden = true;
-      content.append(turnHint);
-      sceneControls(optionBody, optionActions, r, data, context);
-    } else sceneControls(content, bar, r, data, context);
-    if (originalTrial())
-      content.append(
-        el(
-          'p',
-          'wide-note',
-          privateScope?.conversationId === originalTrial().conversationId
-            ? '原档试接使用本机示例。新回复和稿件只存入这份副本。'
-            : '试接续写使用原来的桌面私聊。这里可查看保存的历史。'
-        )
-      );
-    if (
-      isCoreEdition() &&
-      activeRoom === 'desktop' &&
-      data.conversation?.channel === 'desktop' &&
-      data.conversation.audience_verified === 1 &&
-      !data.conversation.worldId &&
-      !appState.snapshot.integration?.archive
-    ) {
-      content.coreEditionRefresh = coreEdition.mountMemory(content, {roleId: r.id, surface: 'chat', context});
-    }
-    const layout = el('div', 'chat-layout' + (privateScope ? ' daily-chat-layout' : '')),
-      box = el('div', 'chat-box' + (privateScope ? ' daily-chat-box' : '')),
-      messages = el('div', 'messages');
-    if (privateScope) {
-      messages.dataset.dailyChatHistory = '';
-      messages.tabIndex = 0;
-      messages.setAttribute('role', 'region');
-      messages.setAttribute('aria-label', '聊天记录');
-    }
-    if (isStandalone()) {
-      messages.tabIndex = 0;
-      messages.setAttribute('role', 'region');
-      messages.setAttribute('aria-label', '聊天记录');
-      if (!data.messages.some(message => message.source !== 'memory-proposal'))
-        messages.append(el('div', 'empty', '还没有聊天记录。'));
-    } else if (!data.messages.length)
-      messages.append(
-        el('div', 'empty', '这里是你和' + r.name + '的聊天空间。\n发一句问候，也可以给它看看图片或动图。')
-      );
-    const recallEnabled = recallChatEnabled(context),
-      recallIds = new Set(recallEnabled && Array.isArray(data.recallMessageIds) ? data.recallMessageIds : []);
-    if (recallEnabled) (optionBody || box).append(recallModeControl(context));
+  function canComposeChat(data, activeRoom, {daily, privateScope}) {
+    return (
+      (!daily || (privateScope && !appState.snapshot.safe?.active)) &&
+      (!originalTrial() || privateScope?.conversationId === originalTrial().conversationId) &&
+      !reviewArchive() &&
+      (data.conversation?.channel === 'desktop' || activeRoom === 'desktop') &&
+      data.conversation?.state !== 'closed' &&
+      !appState.snapshot.integrity?.externalBlocked &&
+      !appState.snapshot.recovery?.isolated &&
+      !appState.snapshot.withdrawals?.blocked &&
+      !(appState.snapshot.offline?.profile && !appState.snapshot.offline.active)
+    );
+  }
+
+  function setupChatCoreTurn({r, activeRoom, data, context, compactChat, turnHint, optionBody, box}) {
     const bound = appState.snapshot.integration?.coreTurn;
     const reviewTurnScope =
       reviewWritable() && data.conversation?.channel === 'desktop' && data.conversation.id && !data.conversation.worldId
@@ -1383,17 +1309,25 @@ export function createChatView(appCtx) {
       if (!isReview() && appState.snapshot.integration?.coreShare) coreTurn.card.append(coreSharePanel(context));
       (optionBody || box).append(coreTurn.card);
     }
-    await drawStoryCard(box, r, context, draftKey, {draftState});
-    if (!context.current()) return;
-    const proposals =
-      activeRoom === 'desktop' && !appState.snapshot.offline?.profile
-        ? await call('memory.candidates', {roleId: r.id}).catch(() => null)
-        : [];
-    if (!context.current()) return;
-    const proposalByAnswer = new Map((proposals || []).map(p => [p.answerMessageId, p]));
-    const memories = new Map(data.memories.map(m => [m.id, m]));
-    const summaries = new Map((data.decisionSummaries || []).map(item => [item.messageId, item]));
-    const renderMessage = m => {
+    return {reviewTurnScope, turnCall, coreTurn};
+  }
+
+  function createChatMessageRenderer({
+    r,
+    activeRoom,
+    data,
+    context,
+    daily,
+    privateScope,
+    compactChat,
+    voice,
+    voiceScope,
+    recallIds,
+    proposalByAnswer,
+    summaries,
+    memories,
+  }) {
+    return m => {
       const node = markReview(
         el('article', 'message ' + (m.speaker === 'assistant' ? 'assistant' : 'user')),
         'message',
@@ -1473,406 +1407,433 @@ export function createChatView(appCtx) {
       if (basis) actions.append(recallBasisCard(r, context, m.id));
       return node;
     };
-    if (privateScope) {
-      content.dailyHistoryControls = dailyHistory.controls({
-        scope: privateScope,
-        state: historyState,
-        context,
-        content,
-        box,
-        messages,
-        renderMessage,
-        roleName: r.name,
-      });
-    } else for (const m of data.messages) if (m.source !== 'memory-proposal') messages.append(renderMessage(m));
-    box.append(messages);
-    if (
-      (!daily || (privateScope && !appState.snapshot.safe?.active)) &&
-      (!originalTrial() || privateScope?.conversationId === originalTrial().conversationId) &&
-      !reviewArchive() &&
-      (data.conversation?.channel === 'desktop' || activeRoom === 'desktop') &&
-      data.conversation?.state !== 'closed' &&
-      !appState.snapshot.integrity?.externalBlocked &&
-      !appState.snapshot.recovery?.isolated &&
-      !appState.snapshot.withdrawals?.blocked &&
-      !(appState.snapshot.offline?.profile && !appState.snapshot.offline.active)
-    ) {
-      const composer = el('div', 'composer'),
-        input = el('textarea');
-      input.placeholder =
-        box.querySelector('.story-card')?.dataset.storyActive === 'true' ? '说点什么，让故事继续……' : '说点什么……';
-      input.setAttribute('aria-label', '聊天内容');
-      input.value = draftState?.text ?? (chatDrafts.get(draftKey) || '');
-      const imageLabel = el('div', 'attachments'),
-        bottom = el('div', 'composer-footer'),
-        left = el('div'),
-        memoryOption = el('div', 'memory-choice'),
-        memoryCheck = el('input'),
-        roleChoiceCheck = el('input'),
-        memoryHint = el('small', 'muted');
-      memoryCheck.type = roleChoiceCheck.type = 'checkbox';
-      const memoryLabel = el('label', 'check'),
-        roleChoiceLabel = el('label', 'check');
-      memoryLabel.append(memoryCheck, document.createTextNode('让她考虑记住这句话'));
-      roleChoiceLabel.append(roleChoiceCheck, document.createTextNode('让她考虑记住自己这次公开说出的选择'));
-      memoryOption.append(memoryLabel, roleChoiceLabel, memoryHint);
-      const choiceBlock = () =>
-        activeRoom !== 'desktop' || appState.snapshot.offline?.profile
-          ? '这一版只在个人桌面对话中使用。'
-          : proposals === null
-            ? '记忆提议暂不可用，请刷新后再试。'
-            : box.querySelector('.story-card')?.dataset.storyActive === 'true'
-              ? '请先暂停故事共创；也可以取消勾选，继续当前故事。'
-              : roleImages(draftKey).length
-                ? '这一版只支持纯文字，请先移除附图或取消勾选。'
-                : null;
-      const paintMemoryChoice = () => {
-        const mode = memoryChoices.get(draftKey),
-          blocked = choiceBlock();
-        memoryCheck.checked = mode === true;
-        roleChoiceCheck.checked = mode === 'role-choice';
-        memoryCheck.disabled = !!draftState?.attempt || (!!blocked && !memoryCheck.checked);
-        roleChoiceCheck.disabled = !!draftState?.attempt || (!!blocked && !roleChoiceCheck.checked);
-        memoryHint.textContent =
-          blocked ||
-          (roleChoiceCheck.checked
-            ? '只对本次发送生效。她可以提议保留不超过600字的完整公开回复，你采纳后才保存。'
-            : [...input.value.trim()].length > 600
-              ? '这句话超过600个字符：仍可正常聊天，本版不会截断后提议记忆。'
-              : '只对本次发送生效。她可以不提议；你确认后才保存。完整原话最多600个字符。');
-      };
-      memoryCheck.onchange = () => {
-        memoryChoices.set(draftKey, memoryCheck.checked);
-        paintMemoryChoice();
-      };
-      roleChoiceCheck.onchange = () => {
-        memoryChoices.set(draftKey, roleChoiceCheck.checked ? 'role-choice' : false);
-        paintMemoryChoice();
-      };
-      input.oninput = () => {
-        if (draftState) dailyDrafts.queue(draftState, input.value);
-        else chatDrafts.set(draftKey, input.value);
-        paintMemoryChoice();
-      };
-      content.refreshMemoryChoice = paintMemoryChoice;
-      paintMemoryChoice();
-      if (draftState) {
-        input.dataset.dailyChatInput = '';
-        input.maxLength = 10000;
-        input.addEventListener('compositionstart', () => {
-          input.dailyComposing = true;
+  }
+
+  async function sendStandardChatMessage({
+    r,
+    activeRoom,
+    draftKey,
+    value,
+    images,
+    memoryCandidate,
+    input,
+    box,
+    coreTurn,
+    turnCall,
+    reviewTurnScope,
+    friend,
+    send,
+    stop,
+    sendBlocked,
+    paintImages,
+    paintMemoryChoice,
+  }) {
+    memoryChoices.delete(draftKey);
+    paintMemoryChoice();
+    sendingRoles.add(draftKey);
+    send.disabled = true;
+    if (friend) stop.hidden = false;
+    const savedState = box.querySelector('.story-save-state');
+    if (savedState && box.querySelector('.story-card')?.dataset.storyActive === 'true')
+      savedState.textContent = savedState.textContent.split(' · ')[0] + ' · 正在处理本轮，尚未保存新稿';
+    const submitted = new Set(images.map(x => x.id));
+    imageDrafts.set(
+      draftKey,
+      roleImages(draftKey).filter(x => !submitted.has(x.id))
+    );
+    paintImages();
+    chatDrafts.delete(draftKey);
+    input.value = '';
+    const stillInChat = () => appState.selected === r.id && appState.view === 'chat' && appState.room === activeRoom;
+    try {
+      if (coreTurn && !memoryCandidate && !images.length) {
+        const key = reviewTurnScope
+          ? JSON.stringify(['review', r.id, activeRoom, reviewTurnScope.conversationId])
+          : draftKey;
+        await submitCoreTurn(key, value, coreTurn.paint, turnCall);
+      } else {
+        await call('chat.send', {
+          roleId: r.id,
+          room: activeRoom,
+          content: value,
+          attachments: images.map(x => x.id),
+          memoryCandidate,
         });
-        input.addEventListener('compositionend', () => {
-          input.dailyComposing = false;
-          dailyDrafts.queue(draftState, input.value);
-        });
+        coreTurn?.external();
       }
-      const paintImages = () => {
-        imageLabel.replaceChildren();
-        const list = roleImages(draftKey);
-        for (const item of list) {
-          const chip = el('span'),
-            remove = button(
-              '移除',
-              () => {
-                if (draftState?.attempt) return;
-                imageDrafts.set(
-                  draftKey,
-                  roleImages(draftKey).filter(x => x.id !== item.id)
-                );
-                paintImages();
-              },
-              'quiet'
-            );
-          remove.setAttribute('aria-label', '移除 ' + item.name);
-          chip.append(el('span', '', item.name), remove);
-          imageLabel.append(chip);
+      imageDrafts.set(
+        draftKey,
+        roleImages(draftKey).filter(x => !submitted.has(x.id))
+      );
+      if (!(await refresh(stillInChat())) && stillInChat()) await draw();
+    } catch (e) {
+      const combined = new Map([...images, ...roleImages(draftKey)].map(x => [x.id, x]));
+      imageDrafts.set(draftKey, [...combined.values()]);
+      if (appState.activeImagePainter?.scopeKey === draftKey) appState.activeImagePainter.paint();
+      if (!chatDrafts.has(draftKey)) {
+        chatDrafts.set(draftKey, value);
+        if (stillInChat()) {
+          const currentInput = $('#content .composer textarea');
+          if (currentInput) currentInput.value = value;
         }
-        if (list.length > 3) imageLabel.append(el('span', '', '本条发送前3张，其余保留到下一条。'));
-        paintMemoryChoice();
-      };
-      appState.activeImagePainter = {
-        scopeKey: draftKey,
-        paint: () => {
-          if (context.current()) paintImages();
-        },
-      };
-      paintImages();
-      if (!originalTrial() && (!appState.snapshot.integration || reviewWritable()))
-        left.append(
-          markReview(
-            button(
-              '＋ 图片 / 动图',
-              () =>
-                safe(async () => {
-                  if (draftState?.attempt || (draftState && !draftState.editable)) return;
-                  if (roleImages(draftKey).length >= 3) {
-                    notify('待发送附图已有3张，请先发送或移除。');
-                    return;
-                  }
-                  const list = await call('image.choose', {roleId: r.id, room: activeRoom});
-                  if (!context.current() || draftState?.attempt) return;
-                  const available = 3 - roleImages(draftKey).length;
-                  imageDrafts.set(draftKey, [...roleImages(draftKey), ...list.slice(0, available)]);
-                  paintImages();
-                  if (list.length > available) notify('本次保留前' + available + '张，其余图片请下一条再选择。');
-                }, context.current),
-              'quiet'
-            ),
-            'chat-attachment'
-          )
-        );
-      markReview(input, 'chat-input');
-      markReview(memoryCheck, 'chat-memory-candidate');
-      markReview(roleChoiceCheck, 'chat-role-candidate');
-      const modelNotReady = () =>
-        reviewWritable() &&
-        appState.snapshot.roles.find(item => item.id === r.id)?.modelConfig?.status !== 'configured';
-      const sendBlocked = () =>
-        modelNotReady() ||
-        !!(
-          draftState &&
-          (!draftState.loaded ||
-            !draftState.editable ||
-            draftState.attempt ||
-            appState.snapshot.safe?.active ||
-            appState.snapshot.runtime?.paused ||
-            appState.snapshot.withdrawals?.blocked ||
-            appState.snapshot.integrity?.externalBlocked)
-        );
-      const send = markReview(
-        button(
-          '发送',
-          () =>
-            safe(async () => {
-              if (sendingRoles.has(draftKey) || sendBlocked()) return;
-              const value = input.value,
-                images = roleImages(draftKey).slice(0, 3);
-              if (reviewWritable() && !value.trim() && !images.length) return;
-              const memoryCandidate = memoryChoices.get(draftKey) || false;
-              if (memoryCandidate && choiceBlock()) throw Error(choiceBlock());
-              if (draftState) {
-                await sendDailyPrivate({
-                  state: draftState,
-                  draftKey,
-                  input,
-                  content,
-                  context,
-                  images,
-                  memoryCandidate,
-                  coreTurn,
-                  turnCall,
-                });
-                return;
-              }
-              memoryChoices.delete(draftKey);
-              paintMemoryChoice();
-              sendingRoles.add(draftKey);
-              send.disabled = true;
-              if (friend) stop.hidden = false;
-              const savedState = box.querySelector('.story-save-state');
-              if (savedState && box.querySelector('.story-card')?.dataset.storyActive === 'true')
-                savedState.textContent = savedState.textContent.split(' · ')[0] + ' · 正在处理本轮，尚未保存新稿';
-              const submitted = new Set(images.map(x => x.id));
+      }
+      if (stillInChat()) {
+        notify(e.message, true);
+        await refresh();
+      }
+      throw e;
+    } finally {
+      sendingRoles.delete(draftKey);
+      send.disabled = sendBlocked();
+      if (friend && !appState.snapshot.busy?.includes(r.id + '|' + activeRoom)) {
+        stop.hidden = true;
+        const currentStop = stillInChat() ? $('#content [data-review-chat-stop]') : null;
+        if (currentStop) currentStop.hidden = true;
+      }
+      if (stillInChat()) {
+        const currentSend = $('#content .composer button.primary');
+        if (currentSend) currentSend.disabled = sendBlocked();
+      }
+    }
+  }
+
+  function createMemoryChoiceControls({activeRoom, draftKey, input, box, proposals, draftState}) {
+    const memoryOption = el('div', 'memory-choice'),
+      memoryCheck = el('input'),
+      roleChoiceCheck = el('input'),
+      memoryHint = el('small', 'muted');
+    memoryCheck.type = roleChoiceCheck.type = 'checkbox';
+    const memoryLabel = el('label', 'check'),
+      roleChoiceLabel = el('label', 'check');
+    memoryLabel.append(memoryCheck, document.createTextNode('让她考虑记住这句话'));
+    roleChoiceLabel.append(roleChoiceCheck, document.createTextNode('让她考虑记住自己这次公开说出的选择'));
+    memoryOption.append(memoryLabel, roleChoiceLabel, memoryHint);
+    const choiceBlock = () =>
+      activeRoom !== 'desktop' || appState.snapshot.offline?.profile
+        ? '这一版只在个人桌面对话中使用。'
+        : proposals === null
+          ? '记忆提议暂不可用，请刷新后再试。'
+          : box.querySelector('.story-card')?.dataset.storyActive === 'true'
+            ? '请先暂停故事共创；也可以取消勾选，继续当前故事。'
+            : roleImages(draftKey).length
+              ? '这一版只支持纯文字，请先移除附图或取消勾选。'
+              : null;
+    const paintMemoryChoice = () => {
+      const mode = memoryChoices.get(draftKey),
+        blocked = choiceBlock();
+      memoryCheck.checked = mode === true;
+      roleChoiceCheck.checked = mode === 'role-choice';
+      memoryCheck.disabled = !!draftState?.attempt || (!!blocked && !memoryCheck.checked);
+      roleChoiceCheck.disabled = !!draftState?.attempt || (!!blocked && !roleChoiceCheck.checked);
+      memoryHint.textContent =
+        blocked ||
+        (roleChoiceCheck.checked
+          ? '只对本次发送生效。她可以提议保留不超过600字的完整公开回复，你采纳后才保存。'
+          : [...input.value.trim()].length > 600
+            ? '这句话超过600个字符：仍可正常聊天，本版不会截断后提议记忆。'
+            : '只对本次发送生效。她可以不提议；你确认后才保存。完整原话最多600个字符。');
+    };
+    memoryCheck.onchange = () => {
+      memoryChoices.set(draftKey, memoryCheck.checked);
+      paintMemoryChoice();
+    };
+    roleChoiceCheck.onchange = () => {
+      memoryChoices.set(draftKey, roleChoiceCheck.checked ? 'role-choice' : false);
+      paintMemoryChoice();
+    };
+    markReview(memoryCheck, 'chat-memory-candidate');
+    markReview(roleChoiceCheck, 'chat-role-candidate');
+    return {memoryOption, choiceBlock, paintMemoryChoice};
+  }
+
+  function buildChatComposer({
+    r,
+    activeRoom,
+    draftKey,
+    content,
+    box,
+    context,
+    friend,
+    compactChat,
+    voice,
+    voiceScope,
+    draftState,
+    proposals,
+    coreTurn,
+    turnCall,
+    reviewTurnScope,
+  }) {
+    const composer = el('div', 'composer'),
+      input = el('textarea');
+    input.placeholder =
+      box.querySelector('.story-card')?.dataset.storyActive === 'true' ? '说点什么，让故事继续……' : '说点什么……';
+    input.setAttribute('aria-label', '聊天内容');
+    input.value = draftState?.text ?? (chatDrafts.get(draftKey) || '');
+    const imageLabel = el('div', 'attachments'),
+      bottom = el('div', 'composer-footer'),
+      left = el('div');
+    const {memoryOption, choiceBlock, paintMemoryChoice} = createMemoryChoiceControls({
+      activeRoom,
+      draftKey,
+      input,
+      box,
+      proposals,
+      draftState,
+    });
+    input.oninput = () => {
+      if (draftState) dailyDrafts.queue(draftState, input.value);
+      else chatDrafts.set(draftKey, input.value);
+      paintMemoryChoice();
+    };
+    content.refreshMemoryChoice = paintMemoryChoice;
+    paintMemoryChoice();
+    if (draftState) {
+      input.dataset.dailyChatInput = '';
+      input.maxLength = 10000;
+      input.addEventListener('compositionstart', () => {
+        input.dailyComposing = true;
+      });
+      input.addEventListener('compositionend', () => {
+        input.dailyComposing = false;
+        dailyDrafts.queue(draftState, input.value);
+      });
+    }
+    const paintImages = () => {
+      imageLabel.replaceChildren();
+      const list = roleImages(draftKey);
+      for (const item of list) {
+        const chip = el('span'),
+          remove = button(
+            '移除',
+            () => {
+              if (draftState?.attempt) return;
               imageDrafts.set(
                 draftKey,
-                roleImages(draftKey).filter(x => !submitted.has(x.id))
+                roleImages(draftKey).filter(x => x.id !== item.id)
               );
               paintImages();
-              chatDrafts.delete(draftKey);
-              input.value = '';
-              const stillInChat = () =>
-                appState.selected === r.id && appState.view === 'chat' && appState.room === activeRoom;
-              try {
-                if (coreTurn && !memoryCandidate && !images.length) {
-                  const key = reviewTurnScope
-                    ? JSON.stringify(['review', r.id, activeRoom, reviewTurnScope.conversationId])
-                    : draftKey;
-                  await submitCoreTurn(key, value, coreTurn.paint, turnCall);
-                } else {
-                  await call('chat.send', {
-                    roleId: r.id,
-                    room: activeRoom,
-                    content: value,
-                    attachments: images.map(x => x.id),
-                    memoryCandidate,
-                  });
-                  coreTurn?.external();
-                }
-                imageDrafts.set(
-                  draftKey,
-                  roleImages(draftKey).filter(x => !submitted.has(x.id))
-                );
-                if (!(await refresh(stillInChat())) && stillInChat()) await draw();
-              } catch (e) {
-                const combined = new Map([...images, ...roleImages(draftKey)].map(x => [x.id, x]));
-                imageDrafts.set(draftKey, [...combined.values()]);
-                if (appState.activeImagePainter?.scopeKey === draftKey) appState.activeImagePainter.paint();
-                if (!chatDrafts.has(draftKey)) {
-                  chatDrafts.set(draftKey, value);
-                  if (stillInChat()) {
-                    const currentInput = $('#content .composer textarea');
-                    if (currentInput) currentInput.value = value;
-                  }
-                }
-                if (stillInChat()) {
-                  notify(e.message, true);
-                  await refresh();
-                }
-                throw e;
-              } finally {
-                sendingRoles.delete(draftKey);
-                send.disabled = sendBlocked();
-                if (friend && !appState.snapshot.busy?.includes(r.id + '|' + activeRoom)) {
-                  stop.hidden = true;
-                  const currentStop = stillInChat() ? $('#content [data-review-chat-stop]') : null;
-                  if (currentStop) currentStop.hidden = true;
-                }
-                if (stillInChat()) {
-                  const currentSend = $('#content .composer button.primary');
-                  if (currentSend) currentSend.disabled = sendBlocked();
-                }
-              }
-            }, context.current),
-          'primary'
-        ),
-        'chat-send'
-      );
-      send.disabled = sendingRoles.has(draftKey) || sendBlocked();
-      if (reviewWritable() && modelNotReady()) {
-        const setup = markReview(el('div', 'wide-note review-chat-setup'), 'chat-model-setup');
-        setup.append(
-          el('p', '', '为' + r.name + '保存自己的模型配置后，就能在这段私聊中发送。'),
-          reviewModelButton(r.id, '模型设置', activeRoom, 'primary')
-        );
-        composer.append(setup);
-      }
-      if (reviewWritable() || isStandalone())
-        input.onkeydown = e => {
-          if (
-            e.key === 'Enter' &&
-            !e.shiftKey &&
-            !e.isComposing &&
-            (!draftState || (!e.repeat && e.keyCode !== 229 && !input.dailyComposing))
-          ) {
-            e.preventDefault();
-            send.click();
-          }
-        };
-      if (isFriend() && !modelNotReady()) {
-        const local = isFriendDemo(r.modelConfig);
-        composer.append(
-          markReview(
-            el('p', 'muted friend-chat-mode', local ? friendLocalNotice : friendExternalNotice),
-            'chat-model-mode',
-            local ? 'local-demo' : 'external'
-          )
-        );
-      }
-      const right = el('div', 'composer-right');
-      const stop = markReview(
-        button(
-          '停止',
-          () =>
-            safe(async () => {
-              await call('chat.stop', {roleId: r.id, room: activeRoom});
-              await refresh(context.current());
-            }, context.current),
-          'quiet'
-        ),
-        'chat-stop'
-      );
-      if (friend)
-        stop.hidden = !sendingRoles.has(draftKey) && !appState.snapshot.busy?.includes(r.id + '|' + activeRoom);
-      right.append(stop, send);
-      bottom.append(left, right);
-      if (compactChat) {
-        const more = friendDisclosure('本条选项', draftKey + ':message', 'friend-composer-options');
-        if (memoryChoices.get(draftKey)) more.open = true;
-        more.append(...left.childNodes);
-        if (!originalTrial()) more.append(memoryOption);
-        if (voiceScope && voice.recognition === 'available') {
-          const listen = button('语音转文字', () => void friendVoiceAction('listen', voiceScope), 'quiet');
-          listen.dataset.friendVoiceListen = '';
-          listen.disabled = voice.state !== 'idle';
-          more.append(listen);
-        }
-        if (voiceScope && ['listening', 'speaking'].includes(voice.state)) {
-          const halt = button(
-            '停止语音',
-            () =>
-              safe(async () => {
-                friendVoiceTask = null;
-                await call('friend.voice.stop');
-              }),
+            },
             'quiet'
           );
-          halt.dataset.friendVoiceStop = '';
-          right.prepend(halt);
-        }
-        left.append(more);
-        composer.append(input, imageLabel, bottom);
-      } else composer.append(input, imageLabel, memoryOption, bottom);
-      if (draftState)
-        content.dailyDraftMounted = dailyDrafts.installStatus(composer, draftState, {
-          input,
-          reread: () => safe(() => draw(), context.current),
-          check: () =>
-            safe(
-              () => recheckDailySubmission(draftState),
-              () => !!currentDailyComposer(draftState)
-            ),
-          update: () => {
-            if (!input.dailyComposing && input.value !== draftState.text) input.value = draftState.text;
-            send.disabled = sendingRoles.has(draftKey) || sendBlocked();
-            if (friend)
-              stop.hidden = !sendingRoles.has(draftKey) && !appState.snapshot.busy?.includes(r.id + '|' + activeRoom);
-            paintMemoryChoice();
-          },
-        });
-      box.append(composer);
-      box.querySelector('.story-card[data-has-saved-draft] .story-card-body')?.prepend(
-        button(
-          '去聊天输入框',
-          () => {
-            if (!context.current() || !input.isConnected || input.disabled || input.readOnly) return;
-            composer.scrollIntoView({block: 'nearest'});
-            input.focus({preventScroll: true});
-          },
-          'quiet story-input-jump'
+        remove.setAttribute('aria-label', '移除 ' + item.name);
+        chip.append(el('span', '', item.name), remove);
+        imageLabel.append(chip);
+      }
+      if (list.length > 3) imageLabel.append(el('span', '', '本条发送前3张，其余保留到下一条。'));
+      paintMemoryChoice();
+    };
+    appState.activeImagePainter = {
+      scopeKey: draftKey,
+      paint: () => {
+        if (context.current()) paintImages();
+      },
+    };
+    paintImages();
+    if (!originalTrial() && (!appState.snapshot.integration || reviewWritable()))
+      left.append(
+        markReview(
+          button(
+            '＋ 图片 / 动图',
+            () =>
+              safe(async () => {
+                if (draftState?.attempt || (draftState && !draftState.editable)) return;
+                if (roleImages(draftKey).length >= 3) {
+                  notify('待发送附图已有3张，请先发送或移除。');
+                  return;
+                }
+                const list = await call('image.choose', {roleId: r.id, room: activeRoom});
+                if (!context.current() || draftState?.attempt) return;
+                const available = 3 - roleImages(draftKey).length;
+                imageDrafts.set(draftKey, [...roleImages(draftKey), ...list.slice(0, available)]);
+                paintImages();
+                if (list.length > available) notify('本次保留前' + available + '张，其余图片请下一条再选择。');
+              }, context.current),
+            'quiet'
+          ),
+          'chat-attachment'
         )
       );
-    } else
-      box.append(
-        el(
-          'p',
-          'wide-note',
-          data.conversation?.channel === 'desktop' || activeRoom === 'desktop'
-            ? '当前会话不能生成回复，仍可查看已有聊天。'
-            : isReview()
-              ? '这里只显示保存的外部会话记录。'
-              : '这里展示QQ会话记录。自动回复的开启与停止请到“Snow 接入”管理。'
-        )
+    markReview(input, 'chat-input');
+    const modelNotReady = () =>
+      reviewWritable() && appState.snapshot.roles.find(item => item.id === r.id)?.modelConfig?.status !== 'configured';
+    const sendBlocked = () =>
+      modelNotReady() ||
+      !!(
+        draftState &&
+        (!draftState.loaded ||
+          !draftState.editable ||
+          draftState.attempt ||
+          appState.snapshot.safe?.active ||
+          appState.snapshot.runtime?.paused ||
+          appState.snapshot.withdrawals?.blocked ||
+          appState.snapshot.integrity?.externalBlocked)
       );
-    if (draftState && !box.querySelector('.composer') && draftState.text) {
-      const preview = el('div', 'wide-note');
-      const draft = el('p', '', draftState.text);
-      draft.dataset.continuityDraftPreview = '';
-      const status = el('small', 'muted', '本机草稿 · 只读');
-      status.dataset.continuityDraftState = 'readonly';
-      preview.append(status, draft);
-      box.append(preview);
+    const right = el('div', 'composer-right');
+    const stop = markReview(
+      button(
+        '停止',
+        () =>
+          safe(async () => {
+            await call('chat.stop', {roleId: r.id, room: activeRoom});
+            await refresh(context.current());
+          }, context.current),
+        'quiet'
+      ),
+      'chat-stop'
+    );
+    const send = markReview(
+      button(
+        '发送',
+        () =>
+          safe(async () => {
+            if (sendingRoles.has(draftKey) || sendBlocked()) return;
+            const value = input.value,
+              images = roleImages(draftKey).slice(0, 3);
+            if (reviewWritable() && !value.trim() && !images.length) return;
+            const memoryCandidate = memoryChoices.get(draftKey) || false;
+            if (memoryCandidate && choiceBlock()) throw Error(choiceBlock());
+            if (draftState) {
+              await sendDailyPrivate({
+                state: draftState,
+                draftKey,
+                input,
+                content,
+                context,
+                images,
+                memoryCandidate,
+                coreTurn,
+                turnCall,
+              });
+              return;
+            }
+            await sendStandardChatMessage({
+              r,
+              activeRoom,
+              draftKey,
+              value,
+              images,
+              memoryCandidate,
+              input,
+              box,
+              coreTurn,
+              turnCall,
+              reviewTurnScope,
+              friend,
+              send,
+              stop,
+              sendBlocked,
+              paintImages,
+              paintMemoryChoice,
+            });
+          }, context.current),
+        'primary'
+      ),
+      'chat-send'
+    );
+    send.disabled = sendingRoles.has(draftKey) || sendBlocked();
+    if (reviewWritable() && modelNotReady()) {
+      const setup = markReview(el('div', 'wide-note review-chat-setup'), 'chat-model-setup');
+      setup.append(
+        el('p', '', '为' + r.name + '保存自己的模型配置后，就能在这段私聊中发送。'),
+        reviewModelButton(r.id, '模型设置', activeRoom, 'primary')
+      );
+      composer.append(setup);
     }
-    const recap =
-      privateScope && !data.conversation?.worldId
-        ? dailyHistory.recap({
-            scope: privateScope,
-            context,
-            roleName: r.name,
-            locate: content.dailyHistoryControls.locate,
-          })
-        : null;
-    if (recap) content.dailyRecapRefresh = recap.refresh;
+    if (reviewWritable() || isStandalone())
+      input.onkeydown = e => {
+        if (
+          e.key === 'Enter' &&
+          !e.shiftKey &&
+          !e.isComposing &&
+          (!draftState || (!e.repeat && e.keyCode !== 229 && !input.dailyComposing))
+        ) {
+          e.preventDefault();
+          send.click();
+        }
+      };
+    if (isFriend() && !modelNotReady()) {
+      const local = isFriendDemo(r.modelConfig);
+      composer.append(
+        markReview(
+          el('p', 'muted friend-chat-mode', local ? friendLocalNotice : friendExternalNotice),
+          'chat-model-mode',
+          local ? 'local-demo' : 'external'
+        )
+      );
+    }
+    if (friend) stop.hidden = !sendingRoles.has(draftKey) && !appState.snapshot.busy?.includes(r.id + '|' + activeRoom);
+    right.append(stop, send);
+    bottom.append(left, right);
+    if (compactChat) {
+      const more = friendDisclosure('本条选项', draftKey + ':message', 'friend-composer-options');
+      if (memoryChoices.get(draftKey)) more.open = true;
+      more.append(...left.childNodes);
+      if (!originalTrial()) more.append(memoryOption);
+      if (voiceScope && voice.recognition === 'available') {
+        const listen = button('语音转文字', () => void friendVoiceAction('listen', voiceScope), 'quiet');
+        listen.dataset.friendVoiceListen = '';
+        listen.disabled = voice.state !== 'idle';
+        more.append(listen);
+      }
+      if (voiceScope && ['listening', 'speaking'].includes(voice.state)) {
+        const halt = button(
+          '停止语音',
+          () =>
+            safe(async () => {
+              friendVoiceTask = null;
+              await call('friend.voice.stop');
+            }),
+          'quiet'
+        );
+        halt.dataset.friendVoiceStop = '';
+        right.prepend(halt);
+      }
+      left.append(more);
+      composer.append(input, imageLabel, bottom);
+    } else composer.append(input, imageLabel, memoryOption, bottom);
+    if (draftState)
+      content.dailyDraftMounted = dailyDrafts.installStatus(composer, draftState, {
+        input,
+        reread: () => safe(() => draw(), context.current),
+        check: () =>
+          safe(
+            () => recheckDailySubmission(draftState),
+            () => !!currentDailyComposer(draftState)
+          ),
+        update: () => {
+          if (!input.dailyComposing && input.value !== draftState.text) input.value = draftState.text;
+          send.disabled = sendingRoles.has(draftKey) || sendBlocked();
+          if (friend)
+            stop.hidden = !sendingRoles.has(draftKey) && !appState.snapshot.busy?.includes(r.id + '|' + activeRoom);
+          paintMemoryChoice();
+        },
+      });
+    box.append(composer);
+    box.querySelector('.story-card[data-has-saved-draft] .story-card-body')?.prepend(
+      button(
+        '去聊天输入框',
+        () => {
+          if (!context.current() || !input.isConnected || input.disabled || input.readOnly) return;
+          composer.scrollIntoView({block: 'nearest'});
+          input.focus({preventScroll: true});
+        },
+        'quiet story-input-jump'
+      )
+    );
+  }
+
+  function appendChatSidebar({
+    layout,
+    box,
+    content,
+    r,
+    privateScope,
+    compactChat,
+    friend,
+    optionBody,
+    recap,
+    messages,
+  }) {
     if (isStandalone() && !friend) {
       const usage = r.usage;
       optionBody.append(
@@ -1952,6 +1913,193 @@ export function createChatView(appCtx) {
       content.append(recap.panel);
     }
     messages.scrollTop = messages.scrollHeight;
+  }
+
+  async function drawChat(content, context) {
+    const r = role(),
+      activeRoom = context.room,
+      draftKey = JSON.stringify([r.id, activeRoom]),
+      bar = selectRole(content);
+    const data = await call('history', {roleId: r.id, room: activeRoom, decisionSummaries: activeRoom === 'desktop'});
+    if (!context.current()) return;
+    const daily = isDailyConvergence(),
+      privateScope = daily ? dailyPrivateScope(data.conversation, r.id, activeRoom) : null;
+    let draftState = null,
+      historyState = null;
+    if (privateScope) {
+      historyState = dailyHistory.select(privateScope, context);
+      [draftState] = await Promise.all([
+        dailyDrafts.load(privateScope, dailyDraftAccess(data)),
+        dailyHistory.load(privateScope, historyState, context, data.messages),
+      ]);
+      if (!context.current()) return;
+      content.dailyDraft = draftState;
+      content.dailyHistoryState = historyState;
+      content.dailyChatGuard = dailyChatGuard(r);
+      content.dataset.dailyConversation = privateScope.conversationId;
+    }
+    const friend = isFriend();
+    const voice = friend ? appState.snapshot.integration?.extensions?.voice : null;
+    const voiceScope =
+      voice?.enabled &&
+      activeRoom === 'desktop' &&
+      data.conversation?.channel === 'desktop' &&
+      data.conversation?.state === 'active' &&
+      !appState.snapshot.safe?.active &&
+      !appState.snapshot.runtime?.paused
+        ? {roleId: r.id, conversationId: data.conversation.id}
+        : null;
+    if ((!friend && !isStandalone()) || activeRoom !== 'desktop' || data.rooms?.some(item => item.room !== 'desktop'))
+      addConversationSelector(bar, data, activeRoom);
+    let optionBody, turnHint;
+    const compactChat = friend || isStandalone();
+    if (compactChat) {
+      const options = friendDisclosure('对话选项', draftKey + ':conversation', 'friend-chat-options');
+      optionBody = el('div', 'friend-disclosure__body');
+      const optionActions = el('div', 'actions');
+      optionBody.append(optionActions);
+      options.append(optionBody);
+      content.append(options);
+      turnHint = el('p', 'friend-turn-hint');
+      turnHint.setAttribute('role', 'status');
+      turnHint.hidden = true;
+      content.append(turnHint);
+      sceneControls(optionBody, optionActions, r, data, context);
+    } else sceneControls(content, bar, r, data, context);
+    if (originalTrial())
+      content.append(
+        el(
+          'p',
+          'wide-note',
+          privateScope?.conversationId === originalTrial().conversationId
+            ? '原档试接使用本机示例。新回复和稿件只存入这份副本。'
+            : '试接续写使用原来的桌面私聊。这里可查看保存的历史。'
+        )
+      );
+    if (
+      isCoreEdition() &&
+      activeRoom === 'desktop' &&
+      data.conversation?.channel === 'desktop' &&
+      data.conversation.audience_verified === 1 &&
+      !data.conversation.worldId &&
+      !appState.snapshot.integration?.archive
+    ) {
+      content.coreEditionRefresh = coreEdition.mountMemory(content, {roleId: r.id, surface: 'chat', context});
+    }
+    const layout = el('div', 'chat-layout' + (privateScope ? ' daily-chat-layout' : '')),
+      box = el('div', 'chat-box' + (privateScope ? ' daily-chat-box' : '')),
+      messages = el('div', 'messages');
+    if (privateScope || isStandalone()) {
+      if (privateScope) messages.dataset.dailyChatHistory = '';
+      messages.tabIndex = 0;
+      messages.setAttribute('role', 'region');
+      messages.setAttribute('aria-label', '聊天记录');
+    }
+    if (isStandalone()) {
+      if (!data.messages.some(message => message.source !== 'memory-proposal'))
+        messages.append(el('div', 'empty', '还没有聊天记录。'));
+    } else if (!data.messages.length)
+      messages.append(
+        el('div', 'empty', '这里是你和' + r.name + '的聊天空间。\n发一句问候，也可以给它看看图片或动图。')
+      );
+    const recallEnabled = recallChatEnabled(context),
+      recallIds = new Set(recallEnabled && Array.isArray(data.recallMessageIds) ? data.recallMessageIds : []);
+    if (recallEnabled) (optionBody || box).append(recallModeControl(context));
+    const {reviewTurnScope, turnCall, coreTurn} = setupChatCoreTurn({
+      r,
+      activeRoom,
+      data,
+      context,
+      compactChat,
+      turnHint,
+      optionBody,
+      box,
+    });
+    await drawStoryCard(box, r, context, draftKey, {draftState});
+    if (!context.current()) return;
+    const proposals =
+      activeRoom === 'desktop' && !appState.snapshot.offline?.profile
+        ? await call('memory.candidates', {roleId: r.id}).catch(() => null)
+        : [];
+    if (!context.current()) return;
+    const renderMessage = createChatMessageRenderer({
+      r,
+      activeRoom,
+      data,
+      context,
+      daily,
+      privateScope,
+      compactChat,
+      voice,
+      voiceScope,
+      recallIds,
+      proposalByAnswer: new Map((proposals || []).map(p => [p.answerMessageId, p])),
+      summaries: new Map((data.decisionSummaries || []).map(item => [item.messageId, item])),
+      memories: new Map(data.memories.map(m => [m.id, m])),
+    });
+    if (privateScope) {
+      content.dailyHistoryControls = dailyHistory.controls({
+        scope: privateScope,
+        state: historyState,
+        context,
+        content,
+        box,
+        messages,
+        renderMessage,
+        roleName: r.name,
+      });
+    } else for (const m of data.messages) if (m.source !== 'memory-proposal') messages.append(renderMessage(m));
+    box.append(messages);
+    if (canComposeChat(data, activeRoom, {daily, privateScope})) {
+      buildChatComposer({
+        r,
+        activeRoom,
+        draftKey,
+        content,
+        box,
+        context,
+        friend,
+        compactChat,
+        voice,
+        voiceScope,
+        draftState,
+        proposals,
+        coreTurn,
+        turnCall,
+        reviewTurnScope,
+      });
+    } else
+      box.append(
+        el(
+          'p',
+          'wide-note',
+          data.conversation?.channel === 'desktop' || activeRoom === 'desktop'
+            ? '当前会话不能生成回复，仍可查看已有聊天。'
+            : isReview()
+              ? '这里只显示保存的外部会话记录。'
+              : '这里展示QQ会话记录。自动回复的开启与停止请到“Snow 接入”管理。'
+        )
+      );
+    if (draftState && !box.querySelector('.composer') && draftState.text) {
+      const preview = el('div', 'wide-note');
+      const draft = el('p', '', draftState.text);
+      draft.dataset.continuityDraftPreview = '';
+      const status = el('small', 'muted', '本机草稿 · 只读');
+      status.dataset.continuityDraftState = 'readonly';
+      preview.append(status, draft);
+      box.append(preview);
+    }
+    const recap =
+      privateScope && !data.conversation?.worldId
+        ? dailyHistory.recap({
+            scope: privateScope,
+            context,
+            roleName: r.name,
+            locate: content.dailyHistoryControls.locate,
+          })
+        : null;
+    if (recap) content.dailyRecapRefresh = recap.refresh;
+    appendChatSidebar({layout, box, content, r, privateScope, compactChat, friend, optionBody, recap, messages});
   }
 
   return {
