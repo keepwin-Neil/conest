@@ -8,6 +8,7 @@ import {modelBase} from '../core/model.mjs';
 import {createContinuityService, isDraftRevision, PRIVATE_READ_METHODS} from './continuity-service.mjs';
 import {createPortraitService} from './portrait-service.mjs';
 
+const FALLTHROUGH = Symbol('fallthrough');
 const dailyMethods = new Map([...Object.entries(PRIVATE_READ_METHODS), ['private.draft.put', 'putDraft']]);
 const originalTrialReads = new Set(
   `
@@ -50,6 +51,7 @@ const originalTrialEdits = new Set([
   'life.memory.review',
   'life.memory.forget',
 ]);
+
 function allowedOriginalTrial(action, args, binding) {
   if (action === 'recall.mode') return empty(args);
   if (originalTrialReads.has(action) || Object.hasOwn(PRIVATE_READ_METHODS, action)) return true;
@@ -155,6 +157,180 @@ function boundReviewTurn(studio, raw, method, continuity) {
   return {api: createCoreTurnApi(studio, {roleId, conversationId}, {beforeCommit}), args};
 }
 
+function checkReviewAccess(action, args, {originalBinding, previewScene, friend, extensions}) {
+  if (originalBinding && !allowedOriginalTrial(action, args, originalBinding)) {
+    return fail('ORIGINAL_TRIAL_COMMAND', '原档试接仅在绑定的原私聊和原作品中使用本机示例。');
+  }
+  if (args.sceneId && args.sceneId === previewScene()) return unlabeled();
+  if ((action === 'family.mode' || action === 'family.send') && args.mode !== 'model') return unlabeled();
+  if (friend && action.startsWith('plugins.')) return unlabeled();
+  // Household events shown as real have a trusted desktop/world source.
+  // Full-candidate renderer writes go through room controls or bundled activities.
+  if (friend && extensions && action === 'home.apply') return unlabeled();
+  return null;
+}
+
+function buildReviewSnapshot(
+  args,
+  {studio, portraits, previewScene, friend, standalone, daily, coreEdition, originalBinding, extensions, homeAway}
+) {
+  if (!empty(args)) return argumentError();
+  const value = studio.snapshot();
+  const connected = friend ? extensions?.state() : null;
+  return ok({
+    ...value,
+    ...(portraits ? {portraits: portraits.summary()} : {}),
+    groups: value.groups.filter(group => group.scene_id !== previewScene()),
+    integration: {
+      review: true,
+      portablePets: true,
+      archive: false,
+      ...(daily ? {daily: true} : {}),
+      ...(coreEdition ? {coreEdition: true} : {}),
+      ...(originalBinding
+        ? {
+            originalTrial: {
+              roleId: originalBinding.roleId,
+              conversationId: originalBinding.conversationId,
+              storyId: originalBinding.storyId,
+              draftCount: originalBinding.draftCount,
+            },
+          }
+        : {}),
+      coreTurn: connected?.shareScope ?? null,
+      coreShare: !!connected?.share,
+      ...(connected ? {extensions: connected} : {}),
+      ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
+      ...(standalone ? {standalone: true} : {}),
+      homeAway: homeAway?.status() ?? null,
+    },
+  });
+}
+
+function handleHomeAwayAction(action, args, {studio, homeAway, life}) {
+  if (!homeAway) return unlabeled();
+  const returning = life && action === 'home.away.return' ? homeAway.status()?.active?.id : null;
+  const result = homeAway.invoke(action, args);
+  if (returning && !result.active && result.recent?.some(visit => visit.id === returning)) {
+    life.afterReturn(returning);
+    studio.update();
+  }
+  return ok(result);
+}
+
+async function handleModelList(args, {studio, friend, dispatch}) {
+  if (!friend) return FALLTHROUGH;
+  const {settings} = studio.db.modelConfig(args.roleId) ?? {};
+  if (!settings?.baseUrl || isFriendDemoAddress(settings.baseUrl)) {
+    return fail('FRIEND_MODEL_LOCAL', '本机示例不读取服务商的模型列表。请先手填模型名并保存新的服务配置。');
+  }
+  if (
+    args.baseUrl !== undefined &&
+    (typeof args.baseUrl !== 'string' || modelBase(args.baseUrl.trim()) !== modelBase(settings.baseUrl))
+  ) {
+    return fail('FRIEND_MODEL_ADDRESS', '请先保存当前服务地址和模型，再读取可用模型。');
+  }
+  return await dispatch('model.list', {roleId: args.roleId});
+}
+
+async function handleModelSave(args, {friend, dispatch}) {
+  const settings = args.settings ?? args;
+  if (!reviewArguments(settings) || typeof settings.baseUrl !== 'string' || settings.baseUrl.length > 500) {
+    return argumentError();
+  }
+  if (
+    friend &&
+    (isFriendDemoAddress(settings.baseUrl.trim()) ||
+      settings.provider === FRIEND_DEMO_ID ||
+      settings.model === FRIEND_DEMO_ID)
+  ) {
+    return fail('FRIEND_MODEL_LOCAL', '本机示例可通过「切回本机示例」按钮启用。接入服务商时请填写实际地址和模型名。');
+  }
+  return await dispatch('model.save', args);
+}
+
+async function selectPetMode(mode, args, {pets, daily, dailyPets}) {
+  if (!empty(args)) return argumentError();
+  if (daily && dailyPets) {
+    await dailyPets.select(mode);
+    return ok(await dailyPets.open());
+  }
+  return mode === 'desktop' ? ok(await pets.open()) : unlabeled();
+}
+
+async function openReviewBackupDialog(args, state, {window, dialog, openRestore}) {
+  if (!empty(args)) return argumentError();
+  if (state.openingRestore) return fail('RESTORE_BUSY', '恢复副本选择窗口已打开。');
+  state.openingRestore = true;
+  try {
+    const selected = await dialog.showOpenDialog(window, {
+      title: '打开本评审版已生成的隔离恢复副本',
+      properties: ['openFile'],
+      filters: [{name: '共栖资料库 life.sqlite', extensions: ['sqlite']}],
+    });
+    if (selected.canceled) return ok({cancelled: true});
+    const file = selected.filePaths?.[0];
+    if (typeof file !== 'string' || path.basename(file) !== 'life.sqlite') {
+      return fail('RESTORE_FILE', '请选择已恢复目录中的 life.sqlite。');
+    }
+    await openRestore(file);
+    return ok({opened: true});
+  } finally {
+    state.openingRestore = false;
+  }
+}
+
+function createReviewSpecialHandlers(env, state) {
+  const {studio, pets, integration, friend, daily, dailyPets} = env;
+  const useDailyPets = () => Boolean(daily && dailyPets);
+  const emptyPetCall = fn => async args => (empty(args) ? ok(await fn()) : argumentError());
+
+  return Object.assign(Object.create(null), {
+    snapshot: args => buildReviewSnapshot(args, env),
+    'integration.view': args => (empty(args) ? ok(env.projection()) : argumentError()),
+    'integration.move': args => ok(integration.move(args)),
+    'integration.appearance': args => ok(integration.appearance(args)),
+    'friend.demo.enable': async args => {
+      if (!friend || Reflect.ownKeys(args).length !== 1 || typeof args.roleId !== 'string') return unlabeled();
+      return ok(await studio.saveModel(friendDemoSettings(args.roleId)));
+    },
+    'persona.revision': args => (friend ? ok(studio.db.personaRevision(args.roleId, args.version)) : unlabeled()),
+    'recall.mode': args => (friend && studio.recallLab ? ok(studio.recallLab.mode(args.mode)) : unlabeled()),
+    'recall.basis': args => (friend && studio.recallLab ? ok(studio.recallLab.basis(args)) : unlabeled()),
+    'recall.source': args => (friend && studio.recallLab ? ok(studio.recallLab.source(args)) : unlabeled()),
+    'model.list': args => handleModelList(args, env),
+    'model.save': args => handleModelSave(args, env),
+    'runtime.budget': args => (args.policy?.automatic !== false ? argumentError() : FALLTHROUGH),
+    'pets.status': args => (empty(args) ? ok(useDailyPets() ? dailyPets.status() : pets.status()) : argumentError()),
+    'pets.open': emptyPetCall(() => (useDailyPets() ? dailyPets.open() : pets.open())),
+    'pets.legacy': args => selectPetMode('desktop', args, env),
+    'pets.native': args => selectPetMode('native', args, env),
+    'pets.restore': emptyPetCall(() => (useDailyPets() ? dailyPets.open({restore: true}) : pets.restore())),
+    'pets.hideMain': emptyPetCall(() => (useDailyPets() ? dailyPets.open({hideMain: true}) : pets.hideMain())),
+    'pets.close': emptyPetCall(() => (useDailyPets() ? dailyPets.stop() : pets.close())),
+    'review.backup.open': args => openReviewBackupDialog(args, state, env),
+  });
+}
+
+async function dispatchSupportedAction(action, args, {studio, friend, dispatch, registerRestore}) {
+  if (!supported.has(action)) return unlabeled();
+  const payload = action === 'family.view' || action === 'family.setup' ? {...args, mode: 'model'} : args;
+  const result = await dispatch(action, payload);
+  if (friend && studio.recallLab && action === 'history' && result.ok && (!args.room || args.room === 'desktop')) {
+    result.value.recallMessageIds = studio.recallLab.ids(args.roleId, 'desktop', result.value.messages);
+  }
+  if (result.ok && action === 'maintenance.restore' && result.value.verified && !result.value.cancelled) {
+    if (safeModeStatus(studio.db).active) {
+      return fail(
+        'SAFE_MODE',
+        ('隔离副本已生成，但安全模式未登记到当前评审档：' + result.value.directory).slice(0, 260)
+      );
+    }
+    await registerRestore(result.value.directory);
+  }
+  return result;
+}
+
 export function createReviewDispatcher({
   studio,
   window,
@@ -175,23 +351,37 @@ export function createReviewDispatcher({
   const continuity = daily ? createContinuityService(studio) : null;
   const portraits = daily ? createPortraitService({studio, window, dialog}) : null;
   const dispatch = createCommandDispatcher({studio, window, dialog, bili: null, continuity});
-  const previewScene = () => studio.family.record()?.preview;
-  const projection = () => ({...integration.view(), whale: integration.appearance().whale});
-  let openingRestore = false;
+  const env = {
+    studio,
+    window,
+    dialog,
+    pets,
+    integration,
+    homeAway,
+    registerRestore,
+    openRestore,
+    extensions,
+    friend,
+    standalone,
+    daily,
+    coreEdition,
+    dailyPets,
+    originalBinding,
+    continuity,
+    portraits,
+    dispatch,
+    previewScene: () => studio.family.record()?.preview,
+    projection: () => ({...integration.view(), whale: integration.appearance().whale}),
+  };
+  const state = {openingRestore: false};
+  const specialHandlers = createReviewSpecialHandlers(env, state);
 
   return async (action, args) => {
     if (studio.closed || typeof action !== 'string' || !reviewArguments(args)) return argumentError();
     try {
       if (JSON.stringify(args).length > 52000) return argumentError();
-      if (originalBinding && !allowedOriginalTrial(action, args, originalBinding)) {
-        return fail('ORIGINAL_TRIAL_COMMAND', '原档试接仅在绑定的原私聊和原作品中使用本机示例。');
-      }
-      if (args.sceneId && args.sceneId === previewScene()) return unlabeled();
-      if ((action === 'family.mode' || action === 'family.send') && args.mode !== 'model') return unlabeled();
-      if (friend && action.startsWith('plugins.')) return unlabeled();
-      // Household events shown as real have a trusted desktop/world source.
-      // Full-candidate renderer writes go through room controls or bundled activities.
-      if (friend && extensions && action === 'home.apply') return unlabeled();
+      const denied = checkReviewAccess(action, args, env);
+      if (denied) return denied;
       assertSafeModeCommand(studio.db, action, args);
       if (friend && extensions?.handles(action)) return ok(await extensions.invoke(action, args));
 
@@ -202,174 +392,21 @@ export function createReviewDispatcher({
         const [service, method] = lifeMethod;
         return ok(life[service][method](args));
       }
-      if (isHomeAwayCommand(action)) {
-        if (!homeAway) return unlabeled();
-        const returning = life && action === 'home.away.return' ? homeAway.status()?.active?.id : null;
-        const result = homeAway.invoke(action, args);
-        if (returning && !result.active && result.recent?.some(visit => visit.id === returning)) {
-          life.afterReturn(returning);
-          studio.update();
-        }
-        return ok(result);
-      }
-      const method = turnMethods.get(action);
-      if (method) {
-        const {api, args: boundArgs} = boundReviewTurn(studio, args, method, continuity);
-        return ok(api[method](boundArgs));
+      if (isHomeAwayCommand(action)) return handleHomeAwayAction(action, args, {studio, homeAway, life});
+      const turnMethod = turnMethods.get(action);
+      if (turnMethod) {
+        const {api, args: boundArgs} = boundReviewTurn(studio, args, turnMethod, continuity);
+        return ok(api[turnMethod](boundArgs));
       }
       if (dailyMethods.has(action)) return continuity ? ok(continuity[dailyMethods.get(action)](args)) : unlabeled();
       if (portraitMethods.has(action)) {
         return portraits ? ok(await portraits[portraitMethods.get(action)](args)) : unlabeled();
       }
-
-      switch (action) {
-        case 'snapshot': {
-          if (!empty(args)) return argumentError();
-          const value = studio.snapshot(),
-            connected = friend ? extensions?.state() : null;
-          return ok({
-            ...value,
-            ...(portraits ? {portraits: portraits.summary()} : {}),
-            groups: value.groups.filter(group => group.scene_id !== previewScene()),
-            integration: {
-              review: true,
-              portablePets: true,
-              archive: false,
-              ...(daily ? {daily: true} : {}),
-              ...(coreEdition ? {coreEdition: true} : {}),
-              ...(originalBinding
-                ? {
-                    originalTrial: {
-                      roleId: originalBinding.roleId,
-                      conversationId: originalBinding.conversationId,
-                      storyId: originalBinding.storyId,
-                      draftCount: originalBinding.draftCount,
-                    },
-                  }
-                : {}),
-              coreTurn: connected?.shareScope ?? null,
-              coreShare: !!connected?.share,
-              ...(connected ? {extensions: connected} : {}),
-              ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
-              ...(standalone ? {standalone: true} : {}),
-              homeAway: homeAway?.status() ?? null,
-            },
-          });
-        }
-        case 'integration.view':
-          return empty(args) ? ok(projection()) : argumentError();
-        case 'friend.demo.enable':
-          if (!friend || Reflect.ownKeys(args).length !== 1 || typeof args.roleId !== 'string') return unlabeled();
-          return ok(await studio.saveModel(friendDemoSettings(args.roleId)));
-        case 'persona.revision':
-          return friend ? ok(studio.db.personaRevision(args.roleId, args.version)) : unlabeled();
-        case 'recall.mode':
-          return friend && studio.recallLab ? ok(studio.recallLab.mode(args.mode)) : unlabeled();
-        case 'recall.basis':
-          return friend && studio.recallLab ? ok(studio.recallLab.basis(args)) : unlabeled();
-        case 'recall.source':
-          return friend && studio.recallLab ? ok(studio.recallLab.source(args)) : unlabeled();
-        case 'model.list': {
-          if (!friend) break;
-          const {settings} = studio.db.modelConfig(args.roleId) ?? {};
-          if (!settings?.baseUrl || isFriendDemoAddress(settings.baseUrl)) {
-            return fail('FRIEND_MODEL_LOCAL', '本机示例不读取服务商的模型列表。请先手填模型名并保存新的服务配置。');
-          }
-          if (
-            args.baseUrl !== undefined &&
-            (typeof args.baseUrl !== 'string' || modelBase(args.baseUrl.trim()) !== modelBase(settings.baseUrl))
-          ) {
-            return fail('FRIEND_MODEL_ADDRESS', '请先保存当前服务地址和模型，再读取可用模型。');
-          }
-          return await dispatch(action, {roleId: args.roleId});
-        }
-        case 'model.save': {
-          const settings = args.settings ?? args;
-          if (!reviewArguments(settings) || typeof settings.baseUrl !== 'string' || settings.baseUrl.length > 500) {
-            return argumentError();
-          }
-          if (
-            friend &&
-            (isFriendDemoAddress(settings.baseUrl.trim()) ||
-              settings.provider === FRIEND_DEMO_ID ||
-              settings.model === FRIEND_DEMO_ID)
-          ) {
-            return fail(
-              'FRIEND_MODEL_LOCAL',
-              '本机示例可通过「切回本机示例」按钮启用。接入服务商时请填写实际地址和模型名。'
-            );
-          }
-          return await dispatch(action, args);
-        }
-        case 'runtime.budget':
-          if (args.policy?.automatic !== false) return argumentError();
-          break;
-        case 'integration.move':
-          return ok(integration.move(args));
-        case 'integration.appearance':
-          return ok(integration.appearance(args));
-        case 'pets.status':
-          return empty(args) ? ok(daily && dailyPets ? dailyPets.status() : pets.status()) : argumentError();
-        case 'pets.open':
-          return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open() : pets.open())) : argumentError();
-        case 'pets.legacy':
-        case 'pets.native': {
-          if (!empty(args)) return argumentError();
-          if (daily && dailyPets) {
-            await dailyPets.select(action === 'pets.native' ? 'native' : 'desktop');
-            return ok(await dailyPets.open());
-          }
-          return action === 'pets.legacy' ? ok(await pets.open()) : unlabeled();
-        }
-        case 'pets.restore':
-          return empty(args)
-            ? ok(await (daily && dailyPets ? dailyPets.open({restore: true}) : pets.restore()))
-            : argumentError();
-        case 'pets.hideMain':
-          return empty(args)
-            ? ok(await (daily && dailyPets ? dailyPets.open({hideMain: true}) : pets.hideMain()))
-            : argumentError();
-        case 'pets.close':
-          return empty(args) ? ok(await (daily && dailyPets ? dailyPets.stop() : pets.close())) : argumentError();
-        case 'review.backup.open': {
-          if (!empty(args)) return argumentError();
-          if (openingRestore) return fail('RESTORE_BUSY', '恢复副本选择窗口已打开。');
-          openingRestore = true;
-          try {
-            const selected = await dialog.showOpenDialog(window, {
-              title: '打开本评审版已生成的隔离恢复副本',
-              properties: ['openFile'],
-              filters: [{name: '共栖资料库 life.sqlite', extensions: ['sqlite']}],
-            });
-            if (selected.canceled) return ok({cancelled: true});
-            const file = selected.filePaths?.[0];
-            if (typeof file !== 'string' || path.basename(file) !== 'life.sqlite') {
-              return fail('RESTORE_FILE', '请选择已恢复目录中的 life.sqlite。');
-            }
-            await openRestore(file);
-            return ok({opened: true});
-          } finally {
-            openingRestore = false;
-          }
-        }
+      if (action in specialHandlers) {
+        const result = await specialHandlers[action](args);
+        if (result !== FALLTHROUGH) return result;
       }
-
-      if (!supported.has(action)) return unlabeled();
-      const payload = action === 'family.view' || action === 'family.setup' ? {...args, mode: 'model'} : args;
-      const result = await dispatch(action, payload);
-      if (friend && studio.recallLab && action === 'history' && result.ok && (!args.room || args.room === 'desktop')) {
-        result.value.recallMessageIds = studio.recallLab.ids(args.roleId, 'desktop', result.value.messages);
-      }
-      if (result.ok && action === 'maintenance.restore' && result.value.verified && !result.value.cancelled) {
-        if (safeModeStatus(studio.db).active) {
-          return fail(
-            'SAFE_MODE',
-            ('隔离副本已生成，但安全模式未登记到当前评审档：' + result.value.directory).slice(0, 260)
-          );
-        }
-        await registerRestore(result.value.directory);
-      }
-      return result;
+      return await dispatchSupportedAction(action, args, env);
     } catch (error) {
       const code = typeof error.code === 'string' ? error.code : 'REVIEW_ACTION_FAILED';
       return fail(code, String(error.message || '操作未完成').slice(0, 260));
