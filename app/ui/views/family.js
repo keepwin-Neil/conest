@@ -612,13 +612,7 @@ export function createFamilyView(appCtx) {
     house.append(panel);
   }
 
-  function drawFamilyHome(content, data, restricted, ctx, scene) {
-    const landing = usesHomeLanding();
-    const house = markReview(
-      el('section', 'home-room' + (!landing && familyUI.houseCollapsed ? ' compact' : '')),
-      'home'
-    );
-    house.setAttribute('aria-label', '共栖小屋');
+  function buildHomeHeading(landing, data) {
     const heading = el('div', 'home-heading');
     if (landing) {
       const title = el('h2', 'home-caption', '家里的伙伴和房间');
@@ -626,164 +620,154 @@ export function createFamilyView(appCtx) {
       heading.append(title);
       if (isStandalone() && !isFriend() && !reviewArchive())
         heading.append(button('共同空间', () => void friendPage('groups'), 'quiet'));
-    } else {
-      heading.append(
-        el('span', 'home-caption', 'CONEST · 我们的小家'),
-        el(
-          'span',
-          'pill',
-          reviewArchive()
-            ? '恢复副本 · 隔离查阅'
-            : appState.snapshot.integration?.archive
-              ? '原家庭资料副本'
-              : data.mode === 'preview'
-                ? '本地合成体验'
-                : '角色模型模式'
-        )
-      );
-      const toggle = button(
-        familyUI.houseCollapsed ? '展开小屋' : '收起小屋',
-        () => {
-          familyUI.houseCollapsed = !familyUI.houseCollapsed;
-          draw();
-        },
-        'quiet'
-      );
-      toggle.dataset.familyFocus = 'home-toggle';
-      toggle.setAttribute('aria-expanded', String(!familyUI.houseCollapsed));
-      heading.append(toggle);
+      return heading;
     }
-    house.append(heading);
-    const away = appState.snapshot.integration?.homeAway;
-    if (away)
-      house.append(
-        renderHomeAway({
-          call,
-          current: ctx.current,
-          status: away,
-          onChange: () => safe(() => refresh()),
-          roleLabel: data.members.find(member => member.key === 'fish')?.name,
-        })
+    heading.append(
+      el('span', 'home-caption', 'CONEST · 我们的小家'),
+      el(
+        'span',
+        'pill',
+        reviewArchive()
+          ? '恢复副本 · 隔离查阅'
+          : appState.snapshot.integration?.archive
+            ? '原家庭资料副本'
+            : data.mode === 'preview'
+              ? '本地合成体验'
+              : '角色模型模式'
+      )
+    );
+    const toggle = button(
+      familyUI.houseCollapsed ? '展开小屋' : '收起小屋',
+      () => {
+        familyUI.houseCollapsed = !familyUI.houseCollapsed;
+        draw();
+      },
+      'quiet'
+    );
+    toggle.dataset.familyFocus = 'home-toggle';
+    toggle.setAttribute('aria-expanded', String(!familyUI.houseCollapsed));
+    heading.append(toggle);
+    return heading;
+  }
+
+  function buildHomeHeroStage(content, data, restricted) {
+    const stage = el('div', 'home-stage');
+    const backdrop = homeBackdrop();
+    const roomArt = el('img', 'home-room-art');
+    roomArt.alt = '';
+    roomArt.onload = () => backdrop.remove();
+    roomArt.onerror = () => roomArt.remove();
+    roomArt.src = './art/home-doorway.webp';
+    const copy = el('div', 'home-hero-copy');
+    copy.append(
+      el('span', 'home-hero-kicker', '共栖 · 家庭客厅'),
+      el('h2', '', '回家啦。'),
+      el('p', '', '你的位子一直留着。')
+    );
+    if (
+      data.sceneId &&
+      !restricted &&
+      !data.roomStopped &&
+      (!isReview() || data.members.some(m => m.ready && !m.paused))
+    ) {
+      const speak = button(
+        '在客厅说句话',
+        () => content.querySelector('.family-composer textarea')?.focus(),
+        'primary home-jump'
       );
-    drawReviewOnboarding(house, data);
-    if (!landing && !familyUI.houseCollapsed) {
-      const stage = el('div', 'home-stage');
-      const backdrop = homeBackdrop();
-      const roomArt = el('img', 'home-room-art');
-      roomArt.alt = '';
-      roomArt.onload = () => backdrop.remove();
-      roomArt.onerror = () => roomArt.remove();
-      roomArt.src = './art/home-doorway.webp';
-      const copy = el('div', 'home-hero-copy');
-      copy.append(
-        el('span', 'home-hero-kicker', '共栖 · 家庭客厅'),
-        el('h2', '', '回家啦。'),
-        el('p', '', '你的位子一直留着。')
-      );
-      if (
-        data.sceneId &&
-        !restricted &&
-        !data.roomStopped &&
-        (!isReview() || data.members.some(m => m.ready && !m.paused))
-      ) {
-        const speak = button(
-          '在客厅说句话',
-          () => content.querySelector('.family-composer textarea')?.focus(),
-          'primary home-jump'
-        );
-        speak.dataset.familyFocus = 'home-jump';
-        copy.append(speak);
-      }
-      stage.append(backdrop, roomArt, copy);
-      house.append(stage);
+      speak.dataset.familyFocus = 'home-jump';
+      copy.append(speak);
     }
-    const roster = el('div', 'family-roster home-cast');
-    roster.setAttribute('aria-label', '客厅里的伙伴');
-    for (const member of data.members) {
-      const seat = el('div', 'home-seat');
-      const state = homeMemberState(data, member, restricted),
-        selected = !!member.id && familyUI.houseRoleId === member.id;
-      const personClass = 'family-person home-person ' + member.key;
-      const actor = isFriend()
-        ? el('div', personClass)
-        : button(
-            '',
-            () =>
-              safe(async () => {
-                appState.navigationGeneration++;
-                familyUI.houseRoleId = member.id;
-                if (state.canSpeak) familyUI.target = member.key;
-                await draw();
-                if (appState.view === 'family' && familyUI.houseRoleId === member.id && state.canSpeak)
-                  document.querySelector('.family-composer textarea')?.focus();
-              }),
-            personClass
-          );
-      actor.dataset.roleId = member.id || '';
-      actor.dataset.state = state.key;
-      if (!isFriend()) {
-        actor.disabled = !member.id;
-        actor.dataset.familyFocus = 'home-person-' + member.id;
-        actor.setAttribute('aria-pressed', String(selected));
-        actor.setAttribute(
-          'aria-label',
-          state.canSpeak
-            ? '请' + member.name + '在客厅先说，' + state.label
-            : '查看' + member.name + '的客厅状态，' + state.label
+    stage.append(backdrop, roomArt, copy);
+    return stage;
+  }
+
+  function buildHomeMemberSeat(member, data, restricted, scene) {
+    const seat = el('div', 'home-seat');
+    const state = homeMemberState(data, member, restricted),
+      selected = !!member.id && familyUI.houseRoleId === member.id;
+    const personClass = 'family-person home-person ' + member.key;
+    const actor = isFriend()
+      ? el('div', personClass)
+      : button(
+          '',
+          () =>
+            safe(async () => {
+              appState.navigationGeneration++;
+              familyUI.houseRoleId = member.id;
+              if (state.canSpeak) familyUI.target = member.key;
+              await draw();
+              if (appState.view === 'family' && familyUI.houseRoleId === member.id && state.canSpeak)
+                document.querySelector('.family-composer textarea')?.focus();
+            }),
+          personClass
         );
-      }
-      const position = scene?.residents.find(person => person.roleId === member.id)?.location;
-      const status = position
-        ? position +
-          (restricted
-            ? ' · 可查阅'
-            : state.canSpeak
-              ? isReview()
-                ? ' · 可接话'
-                : ' · 可试聊'
-              : isReview()
-                ? ' · ' + state.label
-                : '')
-        : state.label;
-      const label = el('span', 'home-person-label');
-      label.append(el('strong', '', member.name), el('small', '', status));
-      markReview(actor, 'home-member', member.key);
-      const figure = householdPortrait(
-        member.key,
-        scene?.whale === true && !!data.sceneId && member.key === 'fish' && !!member.id
+    actor.dataset.roleId = member.id || '';
+    actor.dataset.state = state.key;
+    if (!isFriend()) {
+      actor.disabled = !member.id;
+      actor.dataset.familyFocus = 'home-person-' + member.id;
+      actor.setAttribute('aria-pressed', String(selected));
+      actor.setAttribute(
+        'aria-label',
+        state.canSpeak
+          ? '请' + member.name + '在客厅先说，' + state.label
+          : '查看' + member.name + '的客厅状态，' + state.label
       );
-      if (isDailyConvergence() && member.id) {
-        figure.classList.add('daily-card-portrait');
-        dailyPortraits.mount(figure, {kind: 'role', roleId: member.id});
-      }
-      actor.append(figure, label);
-      seat.append(actor);
-      if (isDailyConvergence() && member.id)
-        seat.append(dailyPortraits.trigger(member.id, member.name, 'daily-house-avatar-edit'));
-      if (member.id && !isFriend() && (!isStandalone() || member.key !== 'fish')) {
-        const privateChat = markReview(
-          button(
-            isStandalone() ? '私聊' : '单独聊聊',
-            () => {
-              if (privateChat.isConnected)
-                void safe(
-                  () => openHomePrivate(member.id),
-                  () => appState.view === 'family'
-                );
-            },
-            'home-private'
-          ),
-          'home-private',
-          member.id
-        );
-        privateChat.setAttribute('aria-label', '和' + member.name + '单独聊聊');
-        privateChat.dataset.familyFocus = 'home-private-' + member.id;
-        privateChat.dataset.roleId = member.id;
-        seat.append(privateChat);
-      }
-      roster.append(seat);
     }
-    house.append(roster);
+    const position = scene?.residents.find(person => person.roleId === member.id)?.location;
+    const status = position
+      ? position +
+        (restricted
+          ? ' · 可查阅'
+          : state.canSpeak
+            ? isReview()
+              ? ' · 可接话'
+              : ' · 可试聊'
+            : isReview()
+              ? ' · ' + state.label
+              : '')
+      : state.label;
+    const label = el('span', 'home-person-label');
+    label.append(el('strong', '', member.name), el('small', '', status));
+    markReview(actor, 'home-member', member.key);
+    const figure = householdPortrait(
+      member.key,
+      scene?.whale === true && !!data.sceneId && member.key === 'fish' && !!member.id
+    );
+    if (isDailyConvergence() && member.id) {
+      figure.classList.add('daily-card-portrait');
+      dailyPortraits.mount(figure, {kind: 'role', roleId: member.id});
+    }
+    actor.append(figure, label);
+    seat.append(actor);
+    if (isDailyConvergence() && member.id)
+      seat.append(dailyPortraits.trigger(member.id, member.name, 'daily-house-avatar-edit'));
+    if (member.id && !isFriend() && (!isStandalone() || member.key !== 'fish')) {
+      const privateChat = markReview(
+        button(
+          isStandalone() ? '私聊' : '单独聊聊',
+          () => {
+            if (privateChat.isConnected)
+              void safe(
+                () => openHomePrivate(member.id),
+                () => appState.view === 'family'
+              );
+          },
+          'home-private'
+        ),
+        'home-private',
+        member.id
+      );
+      privateChat.setAttribute('aria-label', '和' + member.name + '单独聊聊');
+      privateChat.dataset.familyFocus = 'home-private-' + member.id;
+      privateChat.dataset.roleId = member.id;
+      seat.append(privateChat);
+    }
+    return seat;
+  }
+
+  function appendHomeResumeCards(house, roster, data, restricted, landing, ctx) {
     const recallRole = data.members.find(member => member.key === 'fish' && member.id);
     if (
       appState.snapshot.integration?.recallLab === true &&
@@ -875,6 +859,76 @@ export function createFamilyView(appCtx) {
         })
         .catch(() => {});
     }
+  }
+
+  function appendHomeRoomPanel(house, data, scene) {
+    if (!scene) return;
+    const canMove = !!data.sceneId && !reviewArchive();
+    const panel = markReview(
+      roomPanel(
+        data,
+        scene,
+        canMove
+          ? async target => {
+              await call('integration.move', target);
+              if (appState.view === 'family') await draw();
+            }
+          : undefined
+      ),
+      'rooms'
+    );
+    if (isReview()) {
+      markReview(panel.querySelector('summary'), 'rooms-toggle');
+      for (const item of panel.querySelectorAll('.integration-room__choice'))
+        markReview(item, 'room', item.querySelector('.integration-room__choice-name').textContent);
+    }
+    if (data.sceneId && !reviewArchive() && data.members.some(m => m.key === 'fish' && m.id)) {
+      const options = el('div', 'integration-room__options');
+      const appearance = button(
+        scene.whale ? '换回原来的立绘' : '试用小鲸鱼立绘',
+        () =>
+          safe(
+            async () => {
+              await call('integration.appearance', {whale: !scene.whale, revision: scene.revision});
+              if (appState.view === 'family') await draw();
+            },
+            () => appState.view === 'family'
+          ),
+        'quiet'
+      );
+      appearance.dataset.familyFocus = 'integration-appearance';
+      options.append(appearance, el('small', 'muted', '客厅角色卡与旧三伙伴共用外观'));
+      panel.querySelector('.integration-room__body')?.append(options);
+    }
+    house.append(panel);
+  }
+
+  function drawFamilyHome(content, data, restricted, ctx, scene) {
+    const landing = usesHomeLanding();
+    const house = markReview(
+      el('section', 'home-room' + (!landing && familyUI.houseCollapsed ? ' compact' : '')),
+      'home'
+    );
+    house.setAttribute('aria-label', '共栖小屋');
+    house.append(buildHomeHeading(landing, data));
+    const away = appState.snapshot.integration?.homeAway;
+    if (away)
+      house.append(
+        renderHomeAway({
+          call,
+          current: ctx.current,
+          status: away,
+          onChange: () => safe(() => refresh()),
+          roleLabel: data.members.find(member => member.key === 'fish')?.name,
+        })
+      );
+    drawReviewOnboarding(house, data);
+    if (!landing && !familyUI.houseCollapsed) house.append(buildHomeHeroStage(content, data, restricted));
+    const roster = el('div', 'family-roster home-cast');
+    roster.setAttribute('aria-label', '客厅里的伙伴');
+    for (const member of data.members) roster.append(buildHomeMemberSeat(member, data, restricted, scene));
+    house.append(roster);
+    appendHomeResumeCards(house, roster, data, restricted, landing, ctx);
     const actions = el('div', 'home-actions'),
       member = familyUI.houseRoleId ? data.members.find(m => m.id === familyUI.houseRoleId) : null;
     const selectedState = member ? homeMemberState(data, member, restricted) : null;
@@ -908,46 +962,7 @@ export function createFamilyView(appCtx) {
       actions.append(stop);
     }
     if (!isFriend()) house.append(actions);
-    if (scene) {
-      const canMove = !!data.sceneId && !reviewArchive();
-      const panel = markReview(
-        roomPanel(
-          data,
-          scene,
-          canMove
-            ? async target => {
-                await call('integration.move', target);
-                if (appState.view === 'family') await draw();
-              }
-            : undefined
-        ),
-        'rooms'
-      );
-      if (isReview()) {
-        markReview(panel.querySelector('summary'), 'rooms-toggle');
-        for (const item of panel.querySelectorAll('.integration-room__choice'))
-          markReview(item, 'room', item.querySelector('.integration-room__choice-name').textContent);
-      }
-      if (data.sceneId && !reviewArchive() && data.members.some(m => m.key === 'fish' && m.id)) {
-        const options = el('div', 'integration-room__options');
-        const appearance = button(
-          scene.whale ? '换回原来的立绘' : '试用小鲸鱼立绘',
-          () =>
-            safe(
-              async () => {
-                await call('integration.appearance', {whale: !scene.whale, revision: scene.revision});
-                if (appState.view === 'family') await draw();
-              },
-              () => appState.view === 'family'
-            ),
-          'quiet'
-        );
-        appearance.dataset.familyFocus = 'integration-appearance';
-        options.append(appearance, el('small', 'muted', '客厅角色卡与旧三伙伴共用外观'));
-        panel.querySelector('.integration-room__body')?.append(options);
-      }
-      house.append(panel);
-    }
+    appendHomeRoomPanel(house, data, scene);
     content.append(house);
   }
 
@@ -1069,89 +1084,37 @@ export function createFamilyView(appCtx) {
     return mode ? {mode, before: familyUI.pages[mode] ?? null} : {};
   }
 
-  async function drawFamily(content, ctx) {
-    let data = await call('family.view', familyViewArgs());
-    if (!ctx.current()) return;
-    const restricted =
-      reviewArchive() ||
-      data.isolated ||
-      appState.snapshot.integrity?.externalBlocked ||
-      appState.snapshot.withdrawals?.blocked ||
-      appState.snapshot.runtime?.paused;
-    const duplicates = data.members.filter(m => m.candidates.length > 1);
-    if (!data.sceneId && !restricted && !duplicates.length) {
-      data = await call('family.setup', {mode: data.mode});
-      if (!ctx.current()) return;
-    }
-    const demo = !isReview() && data.mode === 'preview';
-    const [scene, petStatus] = await Promise.all([
-      call('integration.view').catch(() => null),
-      isFriend() ? call('pets.status').catch(() => null) : null,
-    ]);
-    if (!ctx.current()) return;
-    const landing = usesHomeLanding();
-    if (landing) drawHomeLanding(content, data, ctx, scene);
-    if (isCoreEdition() && !appState.snapshot.integration?.archive) {
-      const resident = data.members.find(item => item.key === 'fish' && item.id) || data.members.find(item => item.id);
-      if (resident)
-        content.coreEditionRefresh = coreEdition.mountNow(content, {
-          roleId: resident.id,
-          roleName: resident.name,
-          context: ctx,
-        });
-    }
-    if (landing) drawWindowTools(content, petStatus);
-    const housePanels = isDailyConvergence() ? el('div', 'daily-house-panels') : content;
-    if (housePanels !== content) content.append(housePanels);
-    drawFamilyHome(housePanels, data, restricted, ctx, scene);
-    for (const m of data.members)
-      if (m.otherCandidates?.length)
-        content.append(
-          el(
-            'p',
-            'wide-note',
-            '当前客厅使用 ' +
-              m.name +
-              '（' +
-              m.id.slice(0, 8) +
-              '）。另有同名或别名候选：' +
-              m.otherCandidates.map(r => r.name + '（' + r.id.slice(0, 8) + '）').join('、') +
-              '。现有绑定和各自记忆均已保留；如需换人，请先核对归属，不会自动合并。'
-          )
-        );
-    if (!data.sceneId && duplicates.length && !restricted) {
-      const card = el('section', 'card');
-      card.append(el('h3', '', '先认一下同名的伙伴'));
-      for (const m of duplicates) {
-        const picker = selector(
-          card,
-          m.name,
-          [
-            {value: '', label: '选择已有角色'},
-            ...m.candidates.map(c => ({value: c.id, label: c.name + ' · ' + c.id.slice(0, 8)})),
-          ],
-          familyUI.choices[m.key] || ''
-        );
-        picker.onchange = () => (familyUI.choices[m.key] = picker.value);
-      }
-      card.append(
-        button(
-          '布置家庭客厅',
-          () =>
-            safe(async () => {
-              await call('family.setup', {choices: familyUI.choices, mode: data.mode});
-              await refresh();
-            }),
-          'primary'
-        )
+  function renderFamilyDuplicatePicker(content, data, duplicates, landing) {
+    const card = el('section', 'card');
+    card.append(el('h3', '', '先认一下同名的伙伴'));
+    for (const m of duplicates) {
+      const picker = selector(
+        card,
+        m.name,
+        [
+          {value: '', label: '选择已有角色'},
+          ...m.candidates.map(c => ({value: c.id, label: c.name + ' · ' + c.id.slice(0, 8)})),
+        ],
+        familyUI.choices[m.key] || ''
       );
-      content.append(card);
-      if (!landing) drawWindowTools(content);
-      return;
+      picker.onchange = () => (familyUI.choices[m.key] = picker.value);
     }
-    const conversation = el('section', 'home-conversation');
-    conversation.setAttribute('aria-label', '客厅对话');
-    housePanels.append(conversation);
+    card.append(
+      button(
+        '布置家庭客厅',
+        () =>
+          safe(async () => {
+            await call('family.setup', {choices: familyUI.choices, mode: data.mode});
+            await refresh();
+          }),
+        'primary'
+      )
+    );
+    content.append(card);
+    if (!landing) drawWindowTools(content);
+  }
+
+  function appendFamilyToolbar(conversation, data, restricted, demo) {
     const controls = el('div', 'family-toolbar');
     controls.append(el('h2', '', '客厅对话'));
     if (isFriend())
@@ -1235,6 +1198,9 @@ export function createFamilyView(appCtx) {
       }
       conversation.append(card);
     }
+  }
+
+  function appendFamilyLogAndStatus(conversation, data) {
     const log = el('section', 'family-log');
     log.setAttribute('aria-label', '客厅聊天记录');
     if (!data.posts.length)
@@ -1292,20 +1258,9 @@ export function createFamilyView(appCtx) {
         )
       );
     conversation.append(live);
-    if (restricted || data.roomStopped || !data.sceneId) {
-      conversation.append(
-        el(
-          'p',
-          'wide-note',
-          data.roomStopped
-            ? '客厅已关闭或暂停，可在共同空间或运行与预算中恢复。'
-            : '当前资料或运行状态限制了发言，可以查看已保存的记录。'
-        )
-      );
-      if (data.sceneId) await drawFamilyNotes(content, ctx, restricted);
-      if (ctx.current() && !landing) drawWindowTools(content);
-      return;
-    }
+  }
+
+  function appendFamilyComposer(conversation, data, demo) {
     const reviewCanSpeak = !isReview() || (data.mode === 'model' && data.members.some(m => m.ready && !m.paused));
     const composer = el('section', 'family-composer'),
       input = markReview(el('textarea'), 'family-input');
@@ -1394,6 +1349,82 @@ export function createFamilyView(appCtx) {
     bottom.append(submit);
     composer.append(bottom);
     conversation.append(composer);
+  }
+
+  async function drawFamily(content, ctx) {
+    let data = await call('family.view', familyViewArgs());
+    if (!ctx.current()) return;
+    const restricted =
+      reviewArchive() ||
+      data.isolated ||
+      appState.snapshot.integrity?.externalBlocked ||
+      appState.snapshot.withdrawals?.blocked ||
+      appState.snapshot.runtime?.paused;
+    const duplicates = data.members.filter(m => m.candidates.length > 1);
+    if (!data.sceneId && !restricted && !duplicates.length) {
+      data = await call('family.setup', {mode: data.mode});
+      if (!ctx.current()) return;
+    }
+    const demo = !isReview() && data.mode === 'preview';
+    const [scene, petStatus] = await Promise.all([
+      call('integration.view').catch(() => null),
+      isFriend() ? call('pets.status').catch(() => null) : null,
+    ]);
+    if (!ctx.current()) return;
+    const landing = usesHomeLanding();
+    if (landing) drawHomeLanding(content, data, ctx, scene);
+    if (isCoreEdition() && !appState.snapshot.integration?.archive) {
+      const resident = data.members.find(item => item.key === 'fish' && item.id) || data.members.find(item => item.id);
+      if (resident)
+        content.coreEditionRefresh = coreEdition.mountNow(content, {
+          roleId: resident.id,
+          roleName: resident.name,
+          context: ctx,
+        });
+    }
+    if (landing) drawWindowTools(content, petStatus);
+    const housePanels = isDailyConvergence() ? el('div', 'daily-house-panels') : content;
+    if (housePanels !== content) content.append(housePanels);
+    drawFamilyHome(housePanels, data, restricted, ctx, scene);
+    for (const m of data.members)
+      if (m.otherCandidates?.length)
+        content.append(
+          el(
+            'p',
+            'wide-note',
+            '当前客厅使用 ' +
+              m.name +
+              '（' +
+              m.id.slice(0, 8) +
+              '）。另有同名或别名候选：' +
+              m.otherCandidates.map(r => r.name + '（' + r.id.slice(0, 8) + '）').join('、') +
+              '。现有绑定和各自记忆均已保留；如需换人，请先核对归属，不会自动合并。'
+          )
+        );
+    if (!data.sceneId && duplicates.length && !restricted) {
+      renderFamilyDuplicatePicker(content, data, duplicates, landing);
+      return;
+    }
+    const conversation = el('section', 'home-conversation');
+    conversation.setAttribute('aria-label', '客厅对话');
+    housePanels.append(conversation);
+    appendFamilyToolbar(conversation, data, restricted, demo);
+    appendFamilyLogAndStatus(conversation, data);
+    if (restricted || data.roomStopped || !data.sceneId) {
+      conversation.append(
+        el(
+          'p',
+          'wide-note',
+          data.roomStopped
+            ? '客厅已关闭或暂停，可在共同空间或运行与预算中恢复。'
+            : '当前资料或运行状态限制了发言，可以查看已保存的记录。'
+        )
+      );
+      if (data.sceneId) await drawFamilyNotes(content, ctx, restricted);
+      if (ctx.current() && !landing) drawWindowTools(content);
+      return;
+    }
+    appendFamilyComposer(conversation, data, demo);
     await drawFamilyNotes(content, ctx, restricted);
     if (ctx.current() && !landing) drawWindowTools(content);
   }
