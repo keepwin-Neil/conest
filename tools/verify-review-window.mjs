@@ -30,7 +30,7 @@ function checkRoot(verifyRoot) {
   assert.equal(process.env.CONEST_REVIEW_VERIFY, '1');
   assert.equal(process.platform, 'win32');
   const root = path.resolve(verifyRoot);
-  assert.match(root, /^E:\\/iu);
+  assert.equal(path.isAbsolute(root), true);
   assert.equal(path.relative(path.resolve(workspace, 'profiles', 'verify-review'), path.dirname(root)), '');
   assert.match(path.basename(root), /^test-[a-zA-Z0-9_-]{6,40}$/u);
   assert.equal(path.relative(root, fs.realpathSync.native(root)), '');

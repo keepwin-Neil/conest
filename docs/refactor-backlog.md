@@ -26,14 +26,13 @@
   - **落地动作**：保留 `ModelCallError('LOCAL_NOT_SUBMITTED', ...)` 错误码，同时透传真实可读原因；在 `complete()` 增加可选 `onDelta` SSE 流式解析通道（仍严格遵守取消信号、超时、重定向禁止与落盘前核对，未知结果不自动重试）。
   - **验收标准**：新增单测验证各类提交前校验错误消息准确透传，且 SSE 流式分片、取消与错误回退测试全绿。
 
-- [ ] **DEBT-01：清理剩余硬编码个人路径、补全 CI 门禁与清理无用后端导出**
-  - **现状问题**：
-    1. `tools/verify-continuity.mjs:17` 硬编码 `const expectedRoot = 'E:\\共栖_整合版'`。
-    2. `tools/verify-review-window.mjs:33` 硬编码 `assert.match(root, /^E:\\/iu)`。
-    3. `.github/workflows/ci.yml` 缺少 `npm run format:check` 以及 `package-review.py` / `package-friend-complete.py` 预检。
-    4. Knip 检出约 34 处未使用后端导出（含大量 `V1..V11_TABLE_COLUMNS`）以及 `app/core/turn-repair-state.mjs :: explainTurnIssue`（全库最后一个 CC ≥ 60 函数，CC=70）。
-  - **落地动作**：改为参数化/相对路径检查；补全 CI workflow；拆分 `explainTurnIssue` 至 CC ≤ 25；清理确认无外部引用的死导出。
-  - **验收标准**：全仓库搜索 `E:\\` 与 `共栖_整合版` 为 0 命中；全库 JS max CC < 60；CI 覆盖格式/Lint/架构/测试/Python 全链路。
+- [ ] **DEBT-01：清理剩余硬编码个人路径、补全 CI 门禁与清理无用后端导出**（4 项已完成 3 项，仅剩 Knip 死导出清理）
+  - **进展**：
+    - [x] `tools/verify-continuity.mjs` 与 `tools/verify-review-window.mjs` 移除硬编码 `E:\` / `共栖_整合版` 路径
+    - [x] `.github/workflows/ci.yml` 补全 `npm run format:check` 与 `package-friend-complete.py --plan`
+    - [x] 拆分 `app/core/turn-repair-state.mjs :: explainTurnIssue`（原 CC=70），消除全库最后一个 CC ≥ 60 函数
+    - [ ] 清理 Knip 检出的无外部引用后端死导出（含部分 `V1..V11_TABLE_COLUMNS`）
+  - **验收标准**：全仓库业务/验证脚本零硬编码个人盘符路径；全库 JS max CC < 60；CI 覆盖格式/Lint/架构/测试/Python 全链路；无用后端导出清零。
 
 ---
 

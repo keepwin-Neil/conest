@@ -1,4 +1,4 @@
-// 在 E 盘整合目录运行：node tools/verify-continuity.mjs
+// 在仓库根目录运行：node tools/verify-continuity.mjs
 // 只创建合成资料。每次运行使用新目录，然后在同一目录关闭、重开真实 SQLite。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,8 +14,8 @@ import dgram from 'node:dgram';
 import dns from 'node:dns';
 import childProcess from 'node:child_process';
 
-const expectedRoot = 'E:\\共栖_整合版';
 const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
+const expectedRoot = process.env.CONEST_VERIFY_ROOT ? path.resolve(process.env.CONEST_VERIFY_ROOT) : root;
 const baseline = '0.26.1-beta.1';
 const verificationRoot = path.join(root, 'profiles', 'verify');
 const preview = path.join(root, 'preview');
@@ -50,7 +50,7 @@ const publicAnswer = 'SYN_LOUNGE_REPLY 这轮只谈公开话题。';
 const matchLabel = '文字线索匹配';
 
 const checks = {
-  environment: '限定 E 盘新建合成档与本地 adapter',
+  environment: '限定工作区新建合成档与本地 adapter',
   seed: '预建三位角色，客厅复用小女儿身份并绑定原始来信',
   originalDrafts: '经真实发送保存两稿，采纳带来源的原文',
   firstReopen: '关闭库和执行锁，重开同一物理文件与原会话',
@@ -75,7 +75,7 @@ const report = {
   checks: [],
   counts: {},
   boundaries: [
-    '本验收使用 E 盘 app 副本的 Studio、桌面命令分派器与 SQLite。三次打开在同一 Node 进程，前两次关闭后核对旧连接和执行锁失效。',
+    '本验收使用当前工作区 app 副本的 Studio、桌面命令分派器与 SQLite。三次打开在同一 Node 进程，前两次关闭后核对旧连接和执行锁失效。',
     '合成档以现版本新建。实际副本、旧版本迁移、Electron 窗口点击与渲染、真实模型效果、外部接入均另行验收。',
     '原始来信先用合成历史移出近期模型窗口。更正停止旧记忆版本及其衍生上下文，原来信保留为独立来源，直到单独撤回。',
     '网络统计仅覆盖验收进程封锁的 Node 入口，未开启监听、浏览器或系统防火墙。',

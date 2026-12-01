@@ -85,146 +85,149 @@ const taskIdentity = t =>
       .concat([['input_hash', repairHash(t.input_json)]])
   );
 
+function verifyLegacyMessageAndBinding(db, issue) {
+  const message = db.prepare('SELECT * FROM messages WHERE id=?').get(issue.messageId);
+  const binding = db.prepare('SELECT * FROM task_messages WHERE message_id=?').get(issue.messageId);
+  const order = db.prepare('SELECT * FROM runtime_order WHERE message_id=?').get(issue.messageId);
+  const first = db.prepare('SELECT * FROM runtime_tasks WHERE id=?').get(issue.retryTaskId);
+  const validMessage = message && message.speaker === 'user' && message.source === 'qq';
+  const validBinding = binding && binding.phase === 'input' && binding.task_id === issue.retryTaskId;
+  const validOrder = order && order.kind === 'message';
+  const validFirst =
+    first &&
+    first.source === 'retry_send' &&
+    first.input_id === message?.id &&
+    first.role_id === message?.role_id &&
+    first.room === message?.room;
+  if (!validMessage || !validBinding || !validOrder || !validFirst) bad('旧输入、原消息顺序或重发关联无法核对');
+  return {message, binding, order, first};
+}
+
+function verifyLegacyAnchorScope(db, message, first) {
+  const conversation = db.prepare('SELECT * FROM conversations WHERE id=?').get(first.conversation_id);
+  const sameScope =
+    conversation &&
+    conversation.role_id === message.role_id &&
+    conversation.room === message.room &&
+    conversation.scene_id === first.scene_id;
+  if (!sameScope) bad('会话归属无法核对');
+  const sources = db
+    .prepare(
+      "SELECT id,role_id,conversation_id,ref_id,body_hash FROM content_sources WHERE kind='message' AND ref_id=?"
+    )
+    .all(message.id);
+  const source = sources.length === 1 ? sources[0] : null;
+  const validSource =
+    source &&
+    source.role_id === message.role_id &&
+    source.conversation_id === first.conversation_id &&
+    source.body_hash === repairHash(message.content);
+  if (!validSource) bad('保留消息与其来源记录不一致');
+  const route = JSON.parse(first.route_json);
+  if (route.kind !== 'qq-private' || route.room !== message.room) bad('本轮只修正已识别的旧QQ私聊输入关联');
+  return {source, route};
+}
+
+const CHAIN_SCOPE_KEYS = ['role_id', 'room', 'conversation_id', 'scene_id', 'root_id', 'input_id', 'route_json'];
+const RELATED_SCOPE_KEYS = ['root_id', 'role_id', 'room', 'conversation_id', 'scene_id'];
+
+function traceLegacyRetryChain(db, first, message, order) {
+  const chain = [];
+  const links = [];
+  const visited = new Set();
+  let current = first;
+  let childSequence = Infinity;
+  while (current) {
+    if (visited.has(current.id) || visited.size >= 32) bad('原任务链存在循环或超出核对范围');
+    visited.add(current.id);
+    if (JSON.parse(current.input_json).messageId !== message.id) bad('任务正文记录与原输入不符');
+    if (CHAIN_SCOPE_KEYS.some(k => current[k] !== first[k])) bad('原任务链跨越了角色、会话或触发根');
+    const position = db.prepare('SELECT * FROM runtime_order WHERE task_id=?').get(current.id);
+    if (!position || position.sequence >= childSequence || position.sequence <= order.sequence)
+      bad('原任务的持久顺序无法核对');
+    childSequence = position.sequence;
+    chain.push({task: taskIdentity(current), order: position});
+    if (current.source !== 'retry_send') break;
+    if (!current.parent_id || position.kind !== 'task') bad('重发任务缺少可信父任务');
+    const parts = db
+      .prepare(
+        'SELECT l.parent_part_id,l.child_task_id,p.task_id AS parent_task_id,p.context_id,p.payload_hash FROM retry_links l JOIN outbox_parts p ON p.id=l.parent_part_id WHERE l.child_task_id=? ORDER BY l.parent_part_id'
+      )
+      .all(current.id);
+    if (!parts.length || parts.some(p => p.parent_task_id !== current.parent_id)) bad('人工新尝试的原发送部分无法核对');
+    links.push(...parts);
+    current = db.prepare('SELECT * FROM runtime_tasks WHERE id=?').get(current.parent_id);
+  }
+  const isLegacyOrigin =
+    current && current.source === 'qq' && current.parent_id === null && chain.at(-1).order.kind === 'legacy_task';
+  if (!isLegacyOrigin) bad('不能证明原输入来自升级前的原任务');
+  return {original: current, chain, links};
+}
+
+function verifyRetryBranchStep(db, related, child) {
+  const parent = related.find(t => t.id === child.parent_id);
+  const po = parent && db.prepare('SELECT sequence FROM runtime_order WHERE task_id=?').get(parent.id);
+  const co = db.prepare('SELECT sequence,kind FROM runtime_order WHERE task_id=?').get(child.id);
+  const edges = db
+    .prepare('SELECT p.task_id FROM retry_links l JOIN outbox_parts p ON p.id=l.parent_part_id WHERE l.child_task_id=?')
+    .all(child.id);
+  const validStep = parent && po && co && co.kind === 'task' && po.sequence < co.sequence && edges.length > 0;
+  if (!validStep || edges.some(e => e.task_id !== parent.id)) bad('关联重发分支缺少一致的原发送部分');
+  return parent;
+}
+
+function verifyRelatedInputTasks(db, message, first, original) {
+  const related = db
+    .prepare(
+      'SELECT id,source,parent_id,root_id,role_id,room,conversation_id,scene_id FROM runtime_tasks WHERE input_id=? ORDER BY id'
+    )
+    .all(message.id);
+  if (related.some(t => RELATED_SCOPE_KEYS.some(k => t[k] !== first[k])))
+    bad('同一输入存在其他触发或归属，不能自动判断');
+  const nonRetries = related.filter(t => t.source !== 'retry_send');
+  if (nonRetries.length !== 1 || nonRetries[0].id !== original.id) bad('同一输入存在多个可解释的原任务');
+  for (const relative of related.filter(t => t.source === 'retry_send')) {
+    let cursor = relative;
+    const seen = new Set();
+    while (cursor.id !== original.id) {
+      if (seen.has(cursor.id) || seen.size >= 32 || cursor.source !== 'retry_send') bad('关联重发分支存在冲突');
+      seen.add(cursor.id);
+      cursor = verifyRetryBranchStep(db, related, cursor);
+    }
+  }
+  return related;
+}
+
+function verifyQqInboxOrigin(db, first, original, route, message) {
+  const root = db.prepare('SELECT id,event_id,origin FROM task_roots WHERE id=?').get(first.root_id);
+  const event = root?.event_id
+    ? db
+        .prepare(
+          'SELECT id,event_key,self_id,kind,peer_id,sender_id,platform_event_id,payload_hash,state FROM inbox_events WHERE id=?'
+        )
+        .get(root.event_id)
+    : null;
+  const validRoot = root && root.origin === 'qq' && root.event_id === original.event_id;
+  const validEvent =
+    event &&
+    event.kind === 'private' &&
+    event.self_id === route.selfId &&
+    event.peer_id === route.userId &&
+    event.sender_id === route.userId &&
+    event.platform_event_id === message.external_id &&
+    event.state !== 'conflict';
+  if (!validRoot || !validEvent) bad('原QQ收件身份或正文存在冲突');
+  return {root, event};
+}
+
 /** Recognize only the actual legacy-input / retry-binding defect; never guess a parent. */
 export function explainTurnIssue(db, issue) {
   try {
-    const message = db.prepare('SELECT * FROM messages WHERE id=?').get(issue.messageId),
-      binding = db.prepare('SELECT * FROM task_messages WHERE message_id=?').get(issue.messageId),
-      order = db.prepare('SELECT * FROM runtime_order WHERE message_id=?').get(issue.messageId),
-      first = db.prepare('SELECT * FROM runtime_tasks WHERE id=?').get(issue.retryTaskId);
-    if (
-      !message ||
-      message.speaker !== 'user' ||
-      message.source !== 'qq' ||
-      !binding ||
-      binding.phase !== 'input' ||
-      binding.task_id !== issue.retryTaskId ||
-      !order ||
-      order.kind !== 'message' ||
-      !first ||
-      first.source !== 'retry_send' ||
-      first.input_id !== message.id ||
-      first.role_id !== message.role_id ||
-      first.room !== message.room
-    )
-      bad('旧输入、原消息顺序或重发关联无法核对');
-    const conversation = db.prepare('SELECT * FROM conversations WHERE id=?').get(first.conversation_id);
-    if (
-      !conversation ||
-      conversation.role_id !== message.role_id ||
-      conversation.room !== message.room ||
-      conversation.scene_id !== first.scene_id
-    )
-      bad('会话归属无法核对');
-    const sources = db
-      .prepare(
-        "SELECT id,role_id,conversation_id,ref_id,body_hash FROM content_sources WHERE kind='message' AND ref_id=?"
-      )
-      .all(message.id);
-    if (
-      sources.length !== 1 ||
-      sources[0].role_id !== message.role_id ||
-      sources[0].conversation_id !== first.conversation_id ||
-      sources[0].body_hash !== repairHash(message.content)
-    )
-      bad('保留消息与其来源记录不一致');
-    const source = sources[0];
-    const route = JSON.parse(first.route_json);
-    if (route.kind !== 'qq-private' || route.room !== message.room) bad('本轮只修正已识别的旧QQ私聊输入关联');
-    const chain = [],
-      links = [],
-      visited = new Set();
-    let current = first,
-      childSequence = Infinity;
-    while (current) {
-      if (visited.has(current.id) || visited.size >= 32) bad('原任务链存在循环或超出核对范围');
-      visited.add(current.id);
-      if (JSON.parse(current.input_json).messageId !== message.id) bad('任务正文记录与原输入不符');
-      if (
-        ['role_id', 'room', 'conversation_id', 'scene_id', 'root_id', 'input_id', 'route_json'].some(
-          k => current[k] !== first[k]
-        )
-      )
-        bad('原任务链跨越了角色、会话或触发根');
-      const position = db.prepare('SELECT * FROM runtime_order WHERE task_id=?').get(current.id);
-      if (!position || position.sequence >= childSequence || position.sequence <= order.sequence)
-        bad('原任务的持久顺序无法核对');
-      childSequence = position.sequence;
-      chain.push({task: taskIdentity(current), order: position});
-      if (current.source !== 'retry_send') break;
-      if (!current.parent_id || position.kind !== 'task') bad('重发任务缺少可信父任务');
-      const parts = db
-        .prepare(
-          'SELECT l.parent_part_id,l.child_task_id,p.task_id AS parent_task_id,p.context_id,p.payload_hash FROM retry_links l JOIN outbox_parts p ON p.id=l.parent_part_id WHERE l.child_task_id=? ORDER BY l.parent_part_id'
-        )
-        .all(current.id);
-      if (!parts.length || parts.some(p => p.parent_task_id !== current.parent_id))
-        bad('人工新尝试的原发送部分无法核对');
-      links.push(...parts);
-      current = db.prepare('SELECT * FROM runtime_tasks WHERE id=?').get(current.parent_id);
-    }
-    if (!current || current.source !== 'qq' || current.parent_id !== null || chain.at(-1).order.kind !== 'legacy_task')
-      bad('不能证明原输入来自升级前的原任务');
-    const related = db
-      .prepare(
-        'SELECT id,source,parent_id,root_id,role_id,room,conversation_id,scene_id FROM runtime_tasks WHERE input_id=? ORDER BY id'
-      )
-      .all(message.id);
-    if (related.some(t => ['root_id', 'role_id', 'room', 'conversation_id', 'scene_id'].some(k => t[k] !== first[k])))
-      bad('同一输入存在其他触发或归属，不能自动判断');
-    if (
-      related.filter(t => t.source !== 'retry_send').length !== 1 ||
-      related.find(t => t.source !== 'retry_send').id !== current.id
-    )
-      bad('同一输入存在多个可解释的原任务');
-    for (const relative of related.filter(t => t.source === 'retry_send')) {
-      let r = relative;
-      const seen = new Set();
-      while (r.id !== current.id) {
-        if (seen.has(r.id) || seen.size >= 32 || r.source !== 'retry_send') bad('关联重发分支存在冲突');
-        seen.add(r.id);
-        const parent = related.find(t => t.id === r.parent_id),
-          po = parent && db.prepare('SELECT sequence FROM runtime_order WHERE task_id=?').get(parent.id),
-          co = db.prepare('SELECT sequence,kind FROM runtime_order WHERE task_id=?').get(r.id),
-          edges = db
-            .prepare(
-              'SELECT p.task_id FROM retry_links l JOIN outbox_parts p ON p.id=l.parent_part_id WHERE l.child_task_id=?'
-            )
-            .all(r.id);
-        if (
-          !parent ||
-          !po ||
-          !co ||
-          co.kind !== 'task' ||
-          po.sequence >= co.sequence ||
-          !edges.length ||
-          edges.some(e => e.task_id !== parent.id)
-        )
-          bad('关联重发分支缺少一致的原发送部分');
-        r = parent;
-      }
-    }
-    const root = db.prepare('SELECT id,event_id,origin FROM task_roots WHERE id=?').get(first.root_id),
-      event = root?.event_id
-        ? db
-            .prepare(
-              'SELECT id,event_key,self_id,kind,peer_id,sender_id,platform_event_id,payload_hash,state FROM inbox_events WHERE id=?'
-            )
-            .get(root.event_id)
-        : null;
-    if (
-      !root ||
-      root.origin !== 'qq' ||
-      root.event_id !== current.event_id ||
-      !event ||
-      event.kind !== 'private' ||
-      event.self_id !== route.selfId ||
-      event.peer_id !== route.userId ||
-      event.sender_id !== route.userId ||
-      event.platform_event_id !== message.external_id ||
-      event.state === 'conflict'
-    )
-      bad('原QQ收件身份或正文存在冲突');
+    const {message, binding, order, first} = verifyLegacyMessageAndBinding(db, issue);
+    const {source, route} = verifyLegacyAnchorScope(db, message, first);
+    const {original, chain, links} = traceLegacyRetryChain(db, first, message, order);
+    const related = verifyRelatedInputTasks(db, message, first, original);
+    const {root, event} = verifyQqInboxOrigin(db, first, original, route, message);
     const evidence = {
       format: 1,
       action: 'use_existing_message_order',
@@ -252,7 +255,7 @@ export function explainTurnIssue(db, issue) {
       supported: true,
       messageId: message.id,
       retryTaskId: first.id,
-      originalTaskId: current.id,
+      originalTaskId: original.id,
       roleId: message.role_id,
       room: message.room,
       conversationId: first.conversation_id,
