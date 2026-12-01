@@ -2,8 +2,19 @@ import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
 import {createConnection, createServer} from 'node:net';
 import {performance} from 'node:perf_hooks';
 import {
-  LocalError, REQUEST_BYTES, RESPONSE_BYTES, bindTurnMethods, dispatchTurnFrame,
-  encodeFrame, exactFields, failure, hasOnly, isRecord, readFrames, writeFrame, writeFrameBytes,
+  LocalError,
+  REQUEST_BYTES,
+  RESPONSE_BYTES,
+  bindTurnMethods,
+  dispatchTurnFrame,
+  encodeFrame,
+  exactFields,
+  failure,
+  hasOnly,
+  isRecord,
+  readFrames,
+  writeFrame,
+  writeFrameBytes,
 } from './turn-wire.mjs';
 
 const LOOPBACK = '127.0.0.1';
@@ -46,7 +57,8 @@ function decode32(value) {
 function parsePairing(pairing) {
   if (typeof pairing !== 'string' || pairing.length > PAIRING_MAX_BYTES) throw local('SHARE_PAIRING_INVALID');
   const [version, portText, secret, extra] = pairing.split('.');
-  if (extra !== undefined || !version || !portText || !secret || /[^0-9]/u.test(portText)) throw local('SHARE_PAIRING_INVALID');
+  if (extra !== undefined || !version || !portText || !secret || /[^0-9]/u.test(portText))
+    throw local('SHARE_PAIRING_INVALID');
   if (version !== `v${VERSION}`) throw local('SHARE_VERSION');
   const port = Number(portText);
   if (port < 1 || port > 65535 || String(port) !== portText) throw local('SHARE_PAIRING_INVALID');
@@ -58,7 +70,8 @@ function parsePairing(pairing) {
 // The role and both fresh nonces are part of every proof. No pairing key crosses TCP.
 function proof(key, role, port, client, server) {
   return createHmac('sha256', key)
-    .update(`cohabit.core-share\0v${VERSION}\0${role}\0${port}\0${client}\0${server}`, 'ascii').digest();
+    .update(`cohabit.core-share\0v${VERSION}\0${role}\0${port}\0${client}\0${server}`, 'ascii')
+    .digest();
 }
 
 function verifies(candidate, expected) {
@@ -73,7 +86,12 @@ function socketLink(socket, onLoss) {
     socket.destroy();
   };
   socket.on('error', () => stop());
-  const closed = new Promise(resolve => socket.once('close', () => { stop(); resolve(); }));
+  const closed = new Promise(resolve =>
+    socket.once('close', () => {
+      stop();
+      resolve();
+    })
+  );
   socket.setNoDelay(true);
   return {socket, signal: abort.signal, stop, closed};
 }
@@ -118,12 +136,23 @@ async function serve(link, key, port, bound, isOpen, releaseHandshake) {
   try {
     const hello = await handshakeFrame(frames, link, deadline, 'hello', ['nonce']);
     if (!isOpen() || !decode32(hello.nonce)) return;
-    const client = hello.nonce, server = nonce();
+    const client = hello.nonce,
+      server = nonce();
     const sign = role => proof(key, role, port, client, server);
-    await writeFrame(link.socket, {type: 'challenge', v: VERSION, nonce: server, proof: sign('server').toString('base64url')}, HANDSHAKE_BYTES, link.signal);
+    await writeFrame(
+      link.socket,
+      {type: 'challenge', v: VERSION, nonce: server, proof: sign('server').toString('base64url')},
+      HANDSHAKE_BYTES,
+      link.signal
+    );
     const auth = await handshakeFrame(frames, link, deadline, 'auth', ['proof']);
     if (!isOpen() || !verifies(auth.proof, sign('client'))) return;
-    await writeFrame(link.socket, {type: 'ready', v: VERSION, proof: sign('ready').toString('base64url')}, HANDSHAKE_BYTES, link.signal);
+    await writeFrame(
+      link.socket,
+      {type: 'ready', v: VERSION, proof: sign('ready').toString('base64url')},
+      HANDSHAKE_BYTES,
+      link.signal
+    );
     assertHandshake(link, deadline);
     clearTimeout(handshake);
     releaseHandshake();
@@ -136,8 +165,9 @@ async function serve(link, key, port, bound, isOpen, releaseHandshake) {
       await sendReply(link, reply);
       resetIdle();
     }
-  } catch { /* An invalid frame or lost socket ends only this transport. */ }
-  finally {
+  } catch {
+    /* An invalid frame or lost socket ends only this transport. */
+  } finally {
     clearTimeout(handshake);
     clearTimeout(idle);
     link.stop();
@@ -148,16 +178,29 @@ async function serve(link, key, port, bound, isOpen, releaseHandshake) {
 /** Share one host-bound CoreTurnAPI. The lease never owns or aborts core work. */
 export async function startCoreShare(api) {
   let bound, key;
-  try { bound = bindTurnMethods(api); } catch { throw local('SHARE_UNBOUND'); }
-  try { key = randomBytes(KEY_BYTES); } catch { throw local('SHARE_START_FAILED'); }
+  try {
+    bound = bindTurnMethods(api);
+  } catch {
+    throw local('SHARE_UNBOUND');
+  }
+  try {
+    key = randomBytes(KEY_BYTES);
+  } catch {
+    throw local('SHARE_START_FAILED');
+  }
   const links = new Set();
   let handshakes = 0;
   let port, expiresAt, expiresMono, expiryTimer, closing;
   let stopped = false;
   const server = createServer({allowHalfOpen: false, highWaterMark: WATERMARK}, socket => {
     const link = socketLink(socket, () => local('SHARE_DISCONNECTED'));
-    if (!isOpen() || socket.remoteAddress !== LOOPBACK || socket.localAddress !== LOOPBACK ||
-        links.size >= MAX_CONNECTIONS || handshakes >= MAX_HANDSHAKES) {
+    if (
+      !isOpen() ||
+      socket.remoteAddress !== LOOPBACK ||
+      socket.localAddress !== LOOPBACK ||
+      links.size >= MAX_CONNECTIONS ||
+      handshakes >= MAX_HANDSHAKES
+    ) {
       link.stop();
       return;
     }
@@ -169,11 +212,16 @@ export async function startCoreShare(api) {
       authenticating = false;
       handshakes--;
     };
-    socket.once('close', () => { links.delete(link); releaseHandshake(); });
+    socket.once('close', () => {
+      links.delete(link);
+      releaseHandshake();
+    });
     void serve(link, key, port, bound, isOpen, releaseHandshake);
   });
   server.maxConnections = MAX_CONNECTIONS;
-  server.on('error', () => { if (port) void close(); });
+  server.on('error', () => {
+    if (port) void close();
+  });
 
   function close() {
     if (closing) return closing;
@@ -195,8 +243,14 @@ export async function startCoreShare(api) {
 
   try {
     await new Promise((resolve, reject) => {
-      const failed = error => { server.off('listening', listening); reject(error); };
-      const listening = () => { server.off('error', failed); resolve(); };
+      const failed = error => {
+        server.off('listening', listening);
+        reject(error);
+      };
+      const listening = () => {
+        server.off('error', failed);
+        resolve();
+      };
       server.once('error', failed);
       server.once('listening', listening);
       server.listen({host: LOOPBACK, port: 0, exclusive: true, backlog: MAX_CONNECTIONS});
@@ -206,36 +260,54 @@ export async function startCoreShare(api) {
     port = address.port;
     expiresAt = Date.now() + LEASE_MS;
     expiresMono = performance.now() + LEASE_MS;
-    expiryTimer = setTimeout(() => { void close(); }, LEASE_MS).unref();
+    expiryTimer = setTimeout(() => {
+      void close();
+    }, LEASE_MS).unref();
   } catch {
     await close();
     throw local('SHARE_START_FAILED');
   }
 
   // Access explicitly for the owner's display. Object spreads and ordinary logs omit this property.
-  return Object.freeze(Object.defineProperty({expiresAt, isOpen, close}, 'pairing', {
-    get: () => isOpen() ? `v${VERSION}.${port}.${key.toString('base64url')}` : null,
-  }));
+  return Object.freeze(
+    Object.defineProperty({expiresAt, isOpen, close}, 'pairing', {
+      get: () => (isOpen() ? `v${VERSION}.${port}.${key.toString('base64url')}` : null),
+    })
+  );
 }
 
 function validReply(reply) {
   if (!isRecord(reply) || !Number.isSafeInteger(reply.id) || reply.id < 1) return false;
   if (reply.ok === true) return exactFields(reply, ['id', 'ok', 'value']);
-  return reply.ok === false && exactFields(reply, ['id', 'ok', 'error']) && exactFields(reply.error, ['code', 'message']) &&
-    typeof reply.error.code === 'string' && reply.error.code.length > 0 && reply.error.code.length <= 48 &&
-    !/[^A-Z_]/u.test(reply.error.code) && typeof reply.error.message === 'string' && reply.error.message.length <= 160;
+  return (
+    reply.ok === false &&
+    exactFields(reply, ['id', 'ok', 'error']) &&
+    exactFields(reply.error, ['code', 'message']) &&
+    typeof reply.error.code === 'string' &&
+    reply.error.code.length > 0 &&
+    reply.error.code.length <= 48 &&
+    !/[^A-Z_]/u.test(reply.error.code) &&
+    typeof reply.error.message === 'string' &&
+    reply.error.message.length <= 160
+  );
 }
 
 function clientChannel(link, frames) {
   const pending = new Map();
-  let requestId = 0, writes = 0, writeTail = Promise.resolve();
-  link.signal.addEventListener('abort', () => {
-    for (const entry of pending.values()) {
-      clearTimeout(entry.timer);
-      entry.reject(link.signal.reason);
-    }
-    pending.clear();
-  }, {once: true});
+  let requestId = 0,
+    writes = 0,
+    writeTail = Promise.resolve();
+  link.signal.addEventListener(
+    'abort',
+    () => {
+      for (const entry of pending.values()) {
+        clearTimeout(entry.timer);
+        entry.reject(link.signal.reason);
+      }
+      pending.clear();
+    },
+    {once: true}
+  );
 
   async function receive() {
     try {
@@ -243,21 +315,31 @@ function clientChannel(link, frames) {
         if (link.signal.aborted) return;
         const reply = frame.value;
         const entry = validReply(reply) && pending.get(reply.id);
-        if (!entry?.sent) { link.stop(local('SHARE_PROTOCOL')); return; }
-        if (performance.now() >= entry.deadline) { link.stop(local('HOST_TIMEOUT')); return; }
+        if (!entry?.sent) {
+          link.stop(local('SHARE_PROTOCOL'));
+          return;
+        }
+        if (performance.now() >= entry.deadline) {
+          link.stop(local('HOST_TIMEOUT'));
+          return;
+        }
         pending.delete(reply.id);
         clearTimeout(entry.timer);
         entry.resolve(reply);
       }
-    } catch { /* Report the fixed transport error, not the socket error. */ }
-    finally { link.stop(); }
+    } catch {
+      /* Report the fixed transport error, not the socket error. */
+    } finally {
+      link.stop();
+    }
   }
   void receive();
 
   return Object.freeze({
     async call(method, params, timeoutMs = 10_000) {
       link.signal.throwIfAborted();
-      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1) throw local('SHARE_TIMEOUT_INVALID');
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1)
+        throw local('SHARE_TIMEOUT_INVALID');
       if (pending.size >= MAX_PENDING || writes >= MAX_PENDING) throw local('SHARE_BUSY');
       const id = ++requestId;
       const frame = encodeFrame({id, method, params}, REQUEST_BYTES);
@@ -267,14 +349,22 @@ function clientChannel(link, frames) {
         const entry = {resolve, reject, timer, deadline, sent: false};
         pending.set(id, entry);
         writes++;
-        writeTail = writeTail.then(async () => {
-          link.signal.throwIfAborted();
-          entry.sent = true;
-          await writeFrameBytes(link.socket, frame, link.signal);
-        }).catch(() => link.stop()).finally(() => { writes--; });
+        writeTail = writeTail
+          .then(async () => {
+            link.signal.throwIfAborted();
+            entry.sent = true;
+            await writeFrameBytes(link.socket, frame, link.signal);
+          })
+          .catch(() => link.stop())
+          .finally(() => {
+            writes--;
+          });
       });
     },
-    close() { link.stop(); return link.closed; },
+    close() {
+      link.stop();
+      return link.closed;
+    },
   });
 }
 
@@ -293,8 +383,9 @@ export async function connectCoreShare(pairing, options = {}) {
     throw local('SHARE_UNAVAILABLE');
   }
   let stage = 'connecting';
-  const link = socketLink(socket, () => local(stage === 'ready' ? 'SHARE_DISCONNECTED' :
-    stage === 'connecting' ? 'SHARE_UNAVAILABLE' : 'SHARE_AUTH'));
+  const link = socketLink(socket, () =>
+    local(stage === 'ready' ? 'SHARE_DISCONNECTED' : stage === 'connecting' ? 'SHARE_UNAVAILABLE' : 'SHARE_AUTH')
+  );
   socket.once('connect', () => {
     stage = 'handshake';
     if (socket.remoteAddress !== LOOPBACK || socket.localAddress !== LOOPBACK) link.stop(local('SHARE_UNAVAILABLE'));
@@ -316,15 +407,21 @@ export async function connectCoreShare(pairing, options = {}) {
     if (!decode32(challenge.nonce)) throw local('SHARE_AUTH');
     const sign = role => proof(key, role, port, client, challenge.nonce);
     if (!verifies(challenge.proof, sign('server'))) throw local('SHARE_AUTH');
-    await writeFrame(socket, {type: 'auth', v: VERSION, proof: sign('client').toString('base64url')}, HANDSHAKE_BYTES, link.signal);
+    await writeFrame(
+      socket,
+      {type: 'auth', v: VERSION, proof: sign('client').toString('base64url')},
+      HANDSHAKE_BYTES,
+      link.signal
+    );
     const ready = await handshakeFrame(frames, link, deadline, 'ready', ['proof']);
     if (!verifies(ready.proof, sign('ready'))) throw local('SHARE_AUTH');
     stage = 'ready';
     limit = RESPONSE_BYTES;
     return clientChannel(link, frames);
   } catch (error) {
-    const reason = link.signal.reason ?? (error?.code === 'SHARE_AUTH' ? error :
-      local(stage === 'connecting' ? 'SHARE_UNAVAILABLE' : 'SHARE_AUTH'));
+    const reason =
+      link.signal.reason ??
+      (error?.code === 'SHARE_AUTH' ? error : local(stage === 'connecting' ? 'SHARE_UNAVAILABLE' : 'SHARE_AUTH'));
     link.stop(reason);
     await frames.return().catch(() => {});
     await link.closed;

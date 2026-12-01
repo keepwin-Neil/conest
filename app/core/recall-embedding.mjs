@@ -1,8 +1,8 @@
-import { fork } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { lstatSync, realpathSync, statSync } from 'node:fs';
-import { join, isAbsolute, relative, resolve } from 'node:path';
-import { performance } from 'node:perf_hooks';
+import {fork} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {lstatSync, realpathSync, statSync} from 'node:fs';
+import {join, isAbsolute, relative, resolve} from 'node:path';
+import {performance} from 'node:perf_hooks';
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const MAX_IN_FLIGHT = 4;
@@ -16,23 +16,26 @@ const REQUIRED_FILES = [
   'model/tokenizer_config.json',
   'node_modules/@huggingface/tokenizers/package.json',
 ];
-const CPU_RUNTIMES = [
-  'node_modules/onnxruntime-node/package.json',
-  'node_modules/onnxruntime-web/package.json',
-];
+const CPU_RUNTIMES = ['node_modules/onnxruntime-node/package.json', 'node_modules/onnxruntime-web/package.json'];
 
 function ownFile(file) {
   try {
     const stat = lstatSync(file);
     return stat.isFile() && stat.nlink === 1 && stat.size > 0 && relative(file, realpathSync.native(file)) === '';
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 function hasLocalFiles(engine, dedicated) {
   const exists = file => {
     const location = resolve(engine, file);
     if (dedicated) return ownFile(location);
-    try { return statSync(location).isFile(); } catch { return false; }
+    try {
+      return statSync(location).isFile();
+    } catch {
+      return false;
+    }
   };
   return REQUIRED_FILES.every(exists) && (dedicated ? CPU_RUNTIMES.some(exists) : exists(CPU_RUNTIMES[0]));
 }
@@ -49,12 +52,15 @@ function prepareRows(rows) {
   const unique = new Map();
   for (const row of rows.slice(0, MAX_ROWS)) {
     if (!row || !isIdentifier(row.id) || !isIdentifier(row.version) || typeof row.content !== 'string') continue;
-    const { id, version, content } = row;
+    const {id, version, content} = row;
     const text = textForModel(content);
     if (!text) continue;
     const key = createHash('sha256')
-      .update(JSON.stringify([id, version])).update('\0').update(content, 'utf16le').digest('hex');
-    unique.set(id, { id, key, text });
+      .update(JSON.stringify([id, version]))
+      .update('\0')
+      .update(content, 'utf16le')
+      .digest('hex');
+    unique.set(id, {id, key, text});
   }
   return [...unique.values()];
 }
@@ -63,7 +69,10 @@ function childEnv(dedicated) {
   const env = {};
   if (process.platform === 'win32' && isAbsolute(process.env.SystemRoot || '')) {
     env.SystemRoot = process.env.SystemRoot;
-    if (dedicated) { env.WINDIR = env.SystemRoot; env.PATH = join(env.SystemRoot, 'System32'); }
+    if (dedicated) {
+      env.WINDIR = env.SystemRoot;
+      env.PATH = join(env.SystemRoot, 'System32');
+    }
   }
   if (dedicated) env.PATH ??= '';
   else if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
@@ -76,11 +85,18 @@ function childEnv(dedicated) {
 export function createRecallEmbedder(projectRoot, options = {}) {
   const engine = typeof projectRoot === 'string' && projectRoot ? resolve(projectRoot, 'recall-engine') : null;
   const dedicated = Object.hasOwn(options || {}, 'execPath');
-  const executable = dedicated && typeof options.execPath === 'string' && isAbsolute(options.execPath) ? resolve(options.execPath) : null;
+  const executable =
+    dedicated && typeof options.execPath === 'string' && isAbsolute(options.execPath)
+      ? resolve(options.execPath)
+      : null;
   const requestedTimeout = options?.timeoutMs;
-  const timeoutMs = Number.isInteger(requestedTimeout) && requestedTimeout >= 1 && requestedTimeout <= 30000
-    ? requestedTimeout : DEFAULT_TIMEOUT_MS;
-  let enabled = Boolean(engine && (!dedicated || executable && ownFile(executable)) && hasLocalFiles(engine, dedicated));
+  const timeoutMs =
+    Number.isInteger(requestedTimeout) && requestedTimeout >= 1 && requestedTimeout <= 30000
+      ? requestedTimeout
+      : DEFAULT_TIMEOUT_MS;
+  let enabled = Boolean(
+    engine && (!dedicated || (executable && ownFile(executable))) && hasLocalFiles(engine, dedicated)
+  );
   let closed = false;
   let current = null;
   let closing;
@@ -131,7 +147,7 @@ export function createRecallEmbedder(projectRoot, options = {}) {
       enabled = false;
       return null;
     }
-    const state = { child, pending: new Map(), stopping: false, done: null };
+    const state = {child, pending: new Map(), stopping: false, done: null};
     state.done = new Promise(resolveDone => {
       child.once('close', () => {
         if (!state.stopping) enabled = false;
@@ -195,9 +211,14 @@ export function createRecallEmbedder(projectRoot, options = {}) {
     }
     return new Promise(resolveResult => {
       const timer = setTimeout(() => stop(state), Math.ceil(budget));
-      state.pending.set(requestId, { resolve: resolveResult, timer, deadline, ids: new Set(prepared.map(row => row.id)) });
+      state.pending.set(requestId, {
+        resolve: resolveResult,
+        timer,
+        deadline,
+        ids: new Set(prepared.map(row => row.id)),
+      });
       try {
-        state.child.send({ requestId, query: text, rows: prepared }, error => {
+        state.child.send({requestId, query: text, rows: prepared}, error => {
           if (error && !state.stopping && state.pending.has(requestId)) stop(state, true);
         });
       } catch {
@@ -220,5 +241,11 @@ export function createRecallEmbedder(projectRoot, options = {}) {
     return closing;
   }
 
-  return { get available() { return enabled && !closed; }, score, close };
+  return {
+    get available() {
+      return enabled && !closed;
+    },
+    score,
+    close,
+  };
 }

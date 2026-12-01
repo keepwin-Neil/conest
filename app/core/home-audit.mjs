@@ -54,7 +54,9 @@ export function auditLibrary(db) {
       events += 1;
       if (!event.memoryId) continue;
       memories += 1;
-      const source = db.prepare("SELECT id, status FROM content_sources WHERE kind='home_event' AND ref_id=?").get(event.id);
+      const source = db
+        .prepare("SELECT id, status FROM content_sources WHERE kind='home_event' AND ref_id=?")
+        .get(event.id);
       if (!source) {
         add('memory_source_missing', roleId, '事件 ' + event.id + ' 声称进了记忆，但找不到对应来源');
         continue;
@@ -65,7 +67,9 @@ export function auditLibrary(db) {
       if (!event.memoryRetracted && source.status !== 'active') {
         add('source_retracted_not_flagged', roleId, '事件 ' + event.id + ' 的来源已停用，世界端却仍当作有效记忆');
       }
-      const version = db.prepare('SELECT claim_json FROM memory_versions WHERE memory_id=? ORDER BY number DESC LIMIT 1').get(event.memoryId);
+      const version = db
+        .prepare('SELECT claim_json FROM memory_versions WHERE memory_id=? ORDER BY number DESC LIMIT 1')
+        .get(event.memoryId);
       if (!version) {
         add('memory_version_missing', roleId, '记忆 ' + String(event.memoryId).slice(0, 8) + '… 没有版本记录');
         continue;
@@ -74,11 +78,17 @@ export function auditLibrary(db) {
       const claimedAt = Number(claim.occurredAt || claim.timeReferenceAt || 0);
       const eventAt = Number(event.at || 0);
       if (claimedAt && eventAt && Math.abs(claimedAt - eventAt) > 60_000) {
-        add('memory_time_drift', roleId, '记忆说的时间与事件时间相差 ' + Math.round(Math.abs(claimedAt - eventAt) / 1000) + ' 秒');
+        add(
+          'memory_time_drift',
+          roleId,
+          '记忆说的时间与事件时间相差 ' + Math.round(Math.abs(claimedAt - eventAt) / 1000) + ' 秒'
+        );
       }
     }
 
-    const sources = db.prepare("SELECT id, ref_id, status, metadata_json FROM content_sources WHERE kind='home_event' AND role_id=?").all(roleId);
+    const sources = db
+      .prepare("SELECT id, ref_id, status, metadata_json FROM content_sources WHERE kind='home_event' AND role_id=?")
+      .all(roleId);
     for (const source of sources) {
       if (!eventIds.has(source.ref_id)) {
         add('orphan_source', roleId, '来源 ' + source.id.slice(0, 8) + '… 指向的事件已经不在家庭状态里');

@@ -88,6 +88,8 @@ rl.on('line', line => {
   } catch {
     return send({seq: null, ok: false, error: '请求无法解析'});
   }
-  Promise.resolve(handle(frame)).catch(error => send({seq: frame.seq, ok: false, error: String(error?.message || error)}));
+  Promise.resolve(handle(frame)).catch(error =>
+    send({seq: frame.seq, ok: false, error: String(error?.message || error)})
+  );
 });
 rl.on('close', () => process.exit(0));

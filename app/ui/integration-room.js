@@ -36,7 +36,9 @@ function whale(part) {
   portrait.height = 112;
   portrait.decoding = 'async';
   portrait.draggable = false;
-  portrait.addEventListener('error', () => { portrait.hidden = true; });
+  portrait.addEventListener('error', () => {
+    portrait.hidden = true;
+  });
   portrait.src = whaleArt;
   return portrait;
 }
@@ -69,10 +71,10 @@ function readRoster(family, scene) {
   }
   for (const [id, location] of locations) {
     if (location && !matched.has(id)) {
-      roster.push({ id, name: '未识别的伙伴', seat: '', location, bound: false });
+      roster.push({id, name: '未识别的伙伴', seat: '', location, bound: false});
     }
   }
-  return { hasRoster, roster };
+  return {hasRoster, roster};
 }
 
 function roomPicture(location, present) {
@@ -133,7 +135,7 @@ function moveControls(members, revision, currentRoom, onMove) {
 
   let saving = false;
   let submitted = false;
-  const selectedMember = () => select.value === '' ? undefined : members[Number(select.value)];
+  const selectedMember = () => (select.value === '' ? undefined : members[Number(select.value)]);
   const refresh = () => {
     const member = selectedMember();
     const location = currentRoom();
@@ -148,7 +150,7 @@ function moveControls(members, revision, currentRoom, onMove) {
   });
   confirm.addEventListener('click', async () => {
     if (!refresh()) return;
-    const target = { roleId: selectedMember().id, location: currentRoom(), revision };
+    const target = {roleId: selectedMember().id, location: currentRoom(), revision};
     saving = true;
     refresh();
     feedback.textContent = '正在保存位置…';
@@ -165,7 +167,7 @@ function moveControls(members, revision, currentRoom, onMove) {
   });
   label.append(select);
   container.append(label, confirm, feedback);
-  return { container, refresh };
+  return {container, refresh};
 }
 
 /**
@@ -176,16 +178,15 @@ function moveControls(members, revision, currentRoom, onMove) {
  */
 export function roomPanel(family, scene, onMove) {
   const roomNames = Array.isArray(scene?.rooms) ? [...new Set(scene.rooms.filter(nonBlank))] : [];
-  const { hasRoster, roster } = readRoster(family, scene);
+  const {hasRoster, roster} = readRoster(family, scene);
   const byRoom = new Map(roomNames.map(name => [name, []]));
   for (const member of roster) byRoom.get(member.location)?.push(member);
   const hereTotal = roomNames.reduce((sum, name) => sum + byRoom.get(name).length, 0);
 
   const sceneKey = nonBlank(family?.sceneId);
-  const preference = viewPreferences.get(sceneKey) ?? { room: '', open: false };
+  const preference = viewPreferences.get(sceneKey) ?? {room: '', open: false};
   if (sceneKey) viewPreferences.set(sceneKey, preference);
-  let active = byRoom.has(preference.room) ? preference.room :
-    (byRoom.has('客厅') ? '客厅' : roomNames[0] ?? '');
+  let active = byRoom.has(preference.room) ? preference.room : byRoom.has('客厅') ? '客厅' : (roomNames[0] ?? '');
 
   const panel = element('details');
   panel.className = prefix;
@@ -200,8 +201,13 @@ export function roomPanel(family, scene, onMove) {
   icon.setAttribute('aria-hidden', 'true');
   icon.append(whale('whale'));
   const summaryText = element('span', 'summary-text');
-  const summaryNote = !roomNames.length ? '房间信息待载入' : !hasRoster ? '位置名册待载入' :
-    (hereTotal ? `${hereTotal} 位伙伴在屋里` : '小屋里暂时没人');
+  const summaryNote = !roomNames.length
+    ? '房间信息待载入'
+    : !hasRoster
+      ? '位置名册待载入'
+      : hereTotal
+        ? `${hereTotal} 位伙伴在屋里`
+        : '小屋里暂时没人';
   summaryText.append(element('strong', 'name', '小鲸鱼小屋'), element('small', 'overview', summaryNote));
   const summaryAction = element('span', 'action');
   summaryAction.setAttribute('aria-hidden', 'true');
@@ -251,8 +257,7 @@ export function roomPanel(family, scene, onMove) {
   const availableMembers = roster.filter(member => member.bound && byRoom.has(member.location));
   const revision = scene?.revision;
   const hasRevision = (Number.isSafeInteger(revision) && revision >= 0) || Boolean(nonBlank(revision));
-  const canMove = typeof onMove === 'function' && hasRevision &&
-    roomNames.length > 1 && availableMembers.length > 0;
+  const canMove = typeof onMove === 'function' && hasRevision && roomNames.length > 1 && availableMembers.length > 0;
   const controls = canMove ? moveControls(availableMembers, revision, () => active, onMove) : null;
   if (controls) body.append(controls.container);
   body.append(element('p', 'hint', '切换房间只查看，伙伴的位置保持原样。'));
@@ -264,8 +269,11 @@ export function roomPanel(family, scene, onMove) {
     const present = byRoom.get(active);
     stage.replaceChildren(roomPicture(active, present));
     heading.textContent = active;
-    occupancy.textContent = !hasRoster ? '位置名册待载入' :
-      (present.length ? `${present.length} 位伙伴在这里` : '这间房暂时没人');
+    occupancy.textContent = !hasRoster
+      ? '位置名册待载入'
+      : present.length
+        ? `${present.length} 位伙伴在这里`
+        : '这间房暂时没人';
     const here = new Set(present);
     const ordered = [...present, ...roster.filter(member => !here.has(member))];
     list.replaceChildren();

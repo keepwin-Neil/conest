@@ -31,7 +31,7 @@ const ui = {
   overlay: $('#detail-overlay'),
   overlayTitle: $('#overlay-title'),
   overlayKicker: $('#overlay-kicker'),
-  overlayContent: $('[data-overlay-content]')
+  overlayContent: $('[data-overlay-content]'),
 };
 
 const state = {
@@ -47,7 +47,7 @@ const state = {
   homeReady: false,
   homeError: false,
   messageListRendered: false,
-  loadRevision: 0
+  loadRevision: 0,
 };
 
 const QUICK_RECALL = '散步时记得带哪个保温杯？';
@@ -65,7 +65,7 @@ const TURN_LABELS = {
   failed: '本轮处理失败',
   cancelled: '本轮已停止',
   expired: '本轮已超时',
-  unknown: '结果待核对'
+  unknown: '结果待核对',
 };
 
 function errorMessage(error) {
@@ -80,9 +80,7 @@ async function invoke(action, args) {
   }
   let result;
   try {
-    result = args === undefined
-      ? await window.conest.invoke(action)
-      : await window.conest.invoke(action, args);
+    result = args === undefined ? await window.conest.invoke(action) : await window.conest.invoke(action, args);
   } catch (cause) {
     const error = cause instanceof Error ? cause : new Error(errorMessage(cause));
     error.outcomeUnknown = true;
@@ -113,8 +111,16 @@ function updateConnection() {
     return;
   }
   if (state.health && state.health.status === 'ready' && state.health.offline === true) {
-    setConnection('ready', '离线试玩 · v' + state.health.version,
-      '健康状态：' + state.health.status + ' · schema ' + state.health.schemaVersion + ' · withdrawals ' + state.health.withdrawals);
+    setConnection(
+      'ready',
+      '离线试玩 · v' + state.health.version,
+      '健康状态：' +
+        state.health.status +
+        ' · schema ' +
+        state.health.schemaVersion +
+        ' · withdrawals ' +
+        state.health.withdrawals
+    );
     return;
   }
   if (state.health) {
@@ -206,7 +212,10 @@ function renderDraft(draft) {
   );
   const openButton = makeButton('打开', 'draft-open', () => showDraft(draft.taskId));
   openButton.dataset.draftOpen = String(draft.taskId ?? '');
-  openButton.setAttribute('aria-label', '打开第 ' + String(draft.number ?? '?') + ' 稿：' + String(draft.title || '未命名稿件'));
+  openButton.setAttribute(
+    'aria-label',
+    '打开第 ' + String(draft.number ?? '?') + ' 稿：' + String(draft.title || '未命名稿件')
+  );
   row.append(copy, openButton);
   return row;
 }
@@ -244,14 +253,14 @@ function fillComposer(text, draftAction, notice) {
   if (!state.homeReady || state.busy || state.pendingTurn || state.retryRecord) return false;
   if (ui.input.value.trim()) {
     setOperation('输入框已有草稿，原文已保留。先发送或手动清空，再填入快捷内容。');
-    ui.input.focus({ preventScroll: true });
+    ui.input.focus({preventScroll: true});
     return false;
   }
   ui.input.value = text;
   state.draftRevision += 1;
   state.draftAction = draftAction;
   updateControls();
-  ui.input.focus({ preventScroll: true });
+  ui.input.focus({preventScroll: true});
   setOperation(notice);
   return true;
 }
@@ -297,7 +306,13 @@ function renderHome(home) {
   } else if (totalDrafts) {
     ui.draftList.append(node('p', 'shelf-empty', '已有稿件记录，但当前没有可打开的稿次。'));
   } else {
-    ui.draftList.append(node('p', 'shelf-empty', home.story && home.story.title ? '《' + home.story.title + '》还没有保存稿件。' : '还没有保存稿件。'));
+    ui.draftList.append(
+      node(
+        'p',
+        'shelf-empty',
+        home.story && home.story.title ? '《' + home.story.title + '》还没有保存稿件。' : '还没有保存稿件。'
+      )
+    );
   }
 
   ui.messages.replaceChildren();
@@ -322,7 +337,7 @@ function startFreshFromUncertain(record) {
     text: record.text,
     turnId: null,
     state: 'queued',
-    continueWrite: Boolean(record.continueWrite)
+    continueWrite: Boolean(record.continueWrite),
   };
   state.pendingTurn = null;
   state.retryRecord = null;
@@ -336,13 +351,13 @@ function renderUncertainActions(record) {
     {
       label: '同号重试并核对回执',
       data: 'retrySubmit',
-      onClick: () => submitText(record.text, 'retry', record)
+      onClick: () => submitText(record.text, 'retry', record),
     },
     {
       label: '新编号重发原文',
       data: 'turnNew',
-      onClick: () => startFreshFromUncertain(record)
-    }
+      onClick: () => startFreshFromUncertain(record),
+    },
   ];
 }
 
@@ -350,9 +365,9 @@ function restoreFailedText(record) {
   if (state.busy || state.pendingTurn || !record || !record.text) return;
   ui.input.value = record.text;
   state.draftRevision += 1;
-  state.draftAction = record.continueWrite ? { continueWrite: true, text: record.text } : null;
+  state.draftAction = record.continueWrite ? {continueWrite: true, text: record.text} : null;
   state.failedRecord = null;
-  ui.input.focus({ preventScroll: true });
+  ui.input.focus({preventScroll: true});
   setOperation('失败原文已恢复。按发送会用新的请求编号重新开始。');
   updateControls();
 }
@@ -364,17 +379,21 @@ function showKnownFailure(record, message) {
   setTurnStatus('failed', '本轮失败');
   const hasOtherDraft = Boolean(ui.input.value.trim() && ui.input.value !== record.text);
   state.failedRecord = hasOtherDraft ? record : null;
-  const actions = hasOtherDraft ? [{
-    label: '替换当前草稿为失败原文',
-    data: 'restoreFailedText',
-    onClick: () => restoreFailedText(record)
-  }] : [];
+  const actions = hasOtherDraft
+    ? [
+        {
+          label: '替换当前草稿为失败原文',
+          data: 'restoreFailedText',
+          onClick: () => restoreFailedText(record),
+        },
+      ]
+    : [];
   if (!ui.input.value.trim()) {
     ui.input.value = record.text;
     state.draftRevision += 1;
-    state.draftAction = record.continueWrite ? { continueWrite: true, text: record.text } : null;
+    state.draftAction = record.continueWrite ? {continueWrite: true, text: record.text} : null;
   } else if (ui.input.value === record.text) {
-    state.draftAction = record.continueWrite ? { continueWrite: true, text: record.text } : null;
+    state.draftAction = record.continueWrite ? {continueWrite: true, text: record.text} : null;
   }
   const note = hasOtherDraft
     ? '当前草稿已保留；可明确选择恢复失败原文。'
@@ -388,7 +407,11 @@ function showUnknownSubmit(record, message) {
   state.pendingTurn = null;
   state.retryRecord = record;
   setTurnStatus('pending', '提交回执待核对');
-  setOperation(message + ' 状态未明；用同一请求编号重试可核对原回合，发送按钮暂时锁定以免重复创建。', 'error', renderUncertainActions(record));
+  setOperation(
+    message + ' 状态未明；用同一请求编号重试可核对原回合，发送按钮暂时锁定以免重复创建。',
+    'error',
+    renderUncertainActions(record)
+  );
   updateControls();
 }
 
@@ -401,13 +424,13 @@ function showStatusCheck(record, message) {
     {
       label: '重新检查状态',
       data: 'turnCheck',
-      onClick: () => checkTurn(record)
+      onClick: () => checkTurn(record),
     },
     {
       label: '新编号重发原文',
       data: 'turnNew',
-      onClick: () => startFreshFromUncertain(record)
-    }
+      onClick: () => startFreshFromUncertain(record),
+    },
   ]);
   updateControls();
 }
@@ -418,7 +441,7 @@ function turnLabel(status) {
 
 async function readTurnSummary(record) {
   try {
-    const detail = await invoke('turn.read', { turnId: record.turnId });
+    const detail = await invoke('turn.read', {turnId: record.turnId});
     if (!detail) return '本轮已完成';
     const parts = [];
     if (detail.reply && detail.reply.status === 'available') parts.push('回复可查看');
@@ -440,11 +463,13 @@ async function syncHomeAfterTurn(summary) {
     setOperation(summary + '；聊天、记忆和已存稿已同步。');
     return;
   }
-  setOperation(summary + '，但本机记录刷新失败。', 'error', [{
-    label: '重新读取',
-    data: 'homeRetry',
-    onClick: () => loadHome(false)
-  }]);
+  setOperation(summary + '，但本机记录刷新失败。', 'error', [
+    {
+      label: '重新读取',
+      data: 'homeRetry',
+      onClick: () => loadHome(false),
+    },
+  ]);
 }
 
 async function finishTurn(record, result) {
@@ -484,7 +509,7 @@ async function monitorTurn(record) {
     if (state.pendingTurn !== record) return;
     let result;
     try {
-      result = await invoke('turn.status', { turnId: record.turnId });
+      result = await invoke('turn.status', {turnId: record.turnId});
     } catch (error) {
       if (state.pendingTurn === record) showStatusCheck(record, '暂时读不到本轮状态：' + errorMessage(error));
       return;
@@ -509,7 +534,7 @@ async function checkTurn(record) {
   setOperation('正在读取同一回合的处理状态…');
   updateControls();
   try {
-    const result = await invoke('turn.status', { turnId: record.turnId });
+    const result = await invoke('turn.status', {turnId: record.turnId});
     record.state = result && result.state ? result.state : 'unknown';
     setTurnStatus(TERMINAL_STATES.has(record.state) ? record.state : 'processing', turnLabel(record.state));
     if (TERMINAL_STATES.has(record.state)) {
@@ -537,33 +562,35 @@ async function submitText(text, origin = 'composer', existingRecord = null) {
   const content = existingRecord ? existingRecord.text : String(text || '').trim();
   if (!content) return;
 
-  const continueWrite = origin === 'continue-write'
-    || Boolean(existingRecord && existingRecord.continueWrite)
-    || Boolean(origin === 'composer' && state.draftAction && state.draftAction.continueWrite);
+  const continueWrite =
+    origin === 'continue-write' ||
+    Boolean(existingRecord && existingRecord.continueWrite) ||
+    Boolean(origin === 'composer' && state.draftAction && state.draftAction.continueWrite);
   const record = existingRecord || {
     submissionId: createId(),
     text: content,
     turnId: null,
     state: 'queued',
-    continueWrite
+    continueWrite,
   };
   const draftRevision = state.draftRevision;
   if (origin === 'composer' && state.draftAction) state.draftAction = null;
   if (origin !== 'retry') state.failedRecord = null;
   state.busy = true;
   state.retryRecord = null;
-  const submissionNotice = origin === 'retry'
-    ? '正在用同一请求编号核对回执…'
-    : origin === 'new-attempt'
-      ? '正在用新请求编号发送原文；上一回合仍待核对，两个回合可能分别完成。'
-      : '正在提交，已锁定本轮防止重复发送。';
+  const submissionNotice =
+    origin === 'retry'
+      ? '正在用同一请求编号核对回执…'
+      : origin === 'new-attempt'
+        ? '正在用新请求编号发送原文；上一回合仍待核对，两个回合可能分别完成。'
+        : '正在提交，已锁定本轮防止重复发送。';
   setOperation(submissionNotice);
   setTurnStatus('processing', origin === 'retry' ? '正在核对' : '正在提交');
   updateControls();
 
   let receipt;
   try {
-    const args = { submissionId: record.submissionId, text: record.text };
+    const args = {submissionId: record.submissionId, text: record.text};
     if (record.continueWrite) args.continueWrite = true;
     receipt = await invoke('turn.submit', args);
   } catch (error) {
@@ -600,7 +627,7 @@ function openOverlay(title, kicker) {
   ui.overlayKicker.textContent = kicker;
   ui.overlayContent.replaceChildren();
   if (!ui.overlay.open) ui.overlay.showModal();
-  ui.overlayTitle.focus({ preventScroll: true });
+  ui.overlayTitle.focus({preventScroll: true});
 }
 
 function appendSourceBlock(label, text, quote = false) {
@@ -614,11 +641,11 @@ async function showMemorySource(memoryId) {
   if (!memoryId) return;
   openOverlay('记忆来源', '本机记忆 · 正在核对');
   try {
-    const source = await invoke('memory.source', { memoryId });
+    const source = await invoke('memory.source', {memoryId});
     ui.overlayKicker.textContent = '记忆版本 ' + String(source.version ?? '?');
     appendSourceBlock('当前记忆', source.text || '');
     appendSourceBlock('保存时的原话', source.sourceText || '', true);
-    ui.overlayContent.focus({ preventScroll: true });
+    ui.overlayContent.focus({preventScroll: true});
   } catch (error) {
     ui.overlayContent.replaceChildren(node('p', 'overlay-error', '来源读取失败：' + errorMessage(error)));
   }
@@ -628,12 +655,14 @@ async function showDraft(taskId) {
   if (!taskId) return;
   openOverlay('已存稿件', '正在读取指定稿次');
   try {
-    const draft = await invoke('draft.read', { taskId });
+    const draft = await invoke('draft.read', {taskId});
     ui.overlayTitle.textContent = (draft.title || '未命名稿件') + ' · 第 ' + String(draft.number ?? '?') + ' 稿';
-    ui.overlayKicker.textContent = draft.created ? '保存时间 · ' + new Date(draft.created).toLocaleString('zh-CN') : '本机保存稿件';
+    ui.overlayKicker.textContent = draft.created
+      ? '保存时间 · ' + new Date(draft.created).toLocaleString('zh-CN')
+      : '本机保存稿件';
     const body = node('p', 'draft-body', draft.text || '');
     ui.overlayContent.replaceChildren(body);
-    ui.overlayContent.focus({ preventScroll: true });
+    ui.overlayContent.focus({preventScroll: true});
   } catch (error) {
     ui.overlayContent.replaceChildren(node('p', 'overlay-error', '稿件读取失败：' + errorMessage(error)));
   }
@@ -646,17 +675,19 @@ async function saveMessage(messageId) {
   updateControls();
   setOperation('正在保存这条来信的原话…');
   try {
-    await invoke('memory.save', { messageId });
+    await invoke('memory.save', {messageId});
     setOperation('原话已记入记忆，正在更新列表。');
     const refreshed = await loadHome(true);
     if (refreshed) {
       setOperation('记忆已更新；可在左侧展开并核对来源原话。');
     } else {
-      setOperation('原话已保存，但列表刷新失败。', 'error', [{
-        label: '重新读取',
-        data: 'homeRetry',
-        onClick: () => loadHome(false)
-      }]);
+      setOperation('原话已保存，但列表刷新失败。', 'error', [
+        {
+          label: '重新读取',
+          data: 'homeRetry',
+          onClick: () => loadHome(false),
+        },
+      ]);
     }
   } catch (error) {
     setOperation('保存记忆失败：' + errorMessage(error), 'error');
@@ -677,18 +708,34 @@ async function loadHome(quiet = false) {
     state.homeError = false;
     updateConnection();
     updateControls();
-    if (!quiet && !state.busy && !state.pendingTurn && !state.retryRecord && !state.failedRecord && state.savingMessages.size === 0) setOperation('');
+    if (
+      !quiet &&
+      !state.busy &&
+      !state.pendingTurn &&
+      !state.retryRecord &&
+      !state.failedRecord &&
+      state.savingMessages.size === 0
+    )
+      setOperation('');
     return true;
   } catch (error) {
     if (revision !== state.loadRevision) return false;
     state.homeError = true;
     updateConnection();
-    if (!state.busy && !state.pendingTurn && !state.retryRecord && !state.failedRecord && state.savingMessages.size === 0) {
-      setOperation('本机记录读取失败：' + errorMessage(error), 'error', [{
-        label: '重新读取',
-        data: 'homeRetry',
-        onClick: () => loadHome(false)
-      }]);
+    if (
+      !state.busy &&
+      !state.pendingTurn &&
+      !state.retryRecord &&
+      !state.failedRecord &&
+      state.savingMessages.size === 0
+    ) {
+      setOperation('本机记录读取失败：' + errorMessage(error), 'error', [
+        {
+          label: '重新读取',
+          data: 'homeRetry',
+          onClick: () => loadHome(false),
+        },
+      ]);
     }
     if (!state.home) {
       ui.summary.textContent = '暂时读不到本机记录。';
@@ -722,7 +769,7 @@ ui.write.addEventListener('click', () => {
     void submitText(QUICK_WRITE, 'continue-write');
     return;
   }
-  fillComposer(FIRST_DRAFT_PROMPT, { continueWrite: true, text: FIRST_DRAFT_PROMPT }, '首稿提示已填入；按发送开始写作。');
+  fillComposer(FIRST_DRAFT_PROMPT, {continueWrite: true, text: FIRST_DRAFT_PROMPT}, '首稿提示已填入；按发送开始写作。');
 });
 ui.sampleMemory.addEventListener('click', () => {
   fillComposer(SAMPLE_MEMORY_TEXT, null, '虚构演练原话已填入；按发送后才会成为聊天记录。');
@@ -732,7 +779,7 @@ $('[data-overlay-close]').addEventListener('click', () => ui.overlay.close());
 ui.overlay.addEventListener('click', event => {
   if (event.target === ui.overlay) ui.overlay.close();
 });
-ui.overlay.addEventListener('close', () => ui.input.focus({ preventScroll: true }));
+ui.overlay.addEventListener('close', () => ui.input.focus({preventScroll: true}));
 
 updateControls();
 void loadHealth();

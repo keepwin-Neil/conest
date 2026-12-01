@@ -5,8 +5,8 @@ const smooth = value => {
   const a = clamp(value, 0, 1);
   return a * a * (3 - 2 * a);
 };
-const positive = (value, fallback) => Number.isFinite(value) && value > 0 ? value : fallback;
-const channel = value => ({ value, drive: value });
+const positive = (value, fallback) => (Number.isFinite(value) && value > 0 ? value : fallback);
+const channel = value => ({value, drive: value});
 
 // 临界阻尼的解析步进。改变目标时位置和速度都连续，视线可以先于肩部抵达。
 function advance(state, goal, rate, dt) {
@@ -30,7 +30,7 @@ export class TurnFusion {
   #time;
   #target = 0;
 
-  constructor({ initialYaw = 0, initialGaze = initialYaw, yawRate = 14, gazeRate = 31 } = {}) {
+  constructor({initialYaw = 0, initialGaze = initialYaw, yawRate = 14, gazeRate = 31} = {}) {
     const yaw = Number.isFinite(initialYaw) ? unit(initialYaw) : 0;
     this.#yaw = channel(yaw);
     this.#gaze = channel(Number.isFinite(initialGaze) ? unit(initialGaze) : yaw);
@@ -49,9 +49,8 @@ export class TurnFusion {
     }
     const goal = this.#target;
     const screenLook = typeof look === 'number' ? look : Array.isArray(look) ? look[0] : look?.x;
-    const weight = active && Number.isFinite(screenLook)
-      ? .80 * smooth((.65 - Math.abs(goal - this.#yaw.value)) / .45)
-      : 0;
+    const weight =
+      active && Number.isFinite(screenLook) ? 0.8 * smooth((0.65 - Math.abs(goal - this.#yaw.value)) / 0.45) : 0;
     const gazeGoal = weight ? goal + (unit(screenLook) - goal) * weight : goal;
     advance(this.#yaw, goal, this.#yawRate, dt);
     advance(this.#gaze, gazeGoal, this.#gazeRate, dt);
@@ -87,21 +86,22 @@ export function unwrapRoot(group, frame = {}) {
   const drag = frame.mode === 'drag';
   const ref = prev?.ref;
   // 靠近零时，两位伸缩中的竖向通道仍可靠，避免从四位精度的横缩除以近零。
-  const estimate = ref ? ref.x - (drag ? .61 : .70) * (y - ref.y) : y * (drag ? .87 : 1);
-  const exact = vis > .12 ? Math.abs(originalX) / vis : estimate;
-  const blend = smooth((vis - .12) / .28);
-  const width = clamp(estimate + (exact - estimate) * blend, y * .45, y * 2.5);
-  const nextRef = blend >= 1 ? { x: width, y } : ref;
-  if (originalX > 0 && Math.abs(originalX - width) < .000005) {
-    roots.set(group, { ref: nextRef });
+  const estimate = ref ? ref.x - (drag ? 0.61 : 0.7) * (y - ref.y) : y * (drag ? 0.87 : 1);
+  const exact = vis > 0.12 ? Math.abs(originalX) / vis : estimate;
+  const blend = smooth((vis - 0.12) / 0.28);
+  const width = clamp(estimate + (exact - estimate) * blend, y * 0.45, y * 2.5);
+  const nextRef = blend >= 1 ? {x: width, y} : ref;
+  if (originalX > 0 && Math.abs(originalX - width) < 0.000005) {
+    roots.set(group, {ref: nextRef});
     return originalX;
   }
   // 六位小数区分自己的结果和 Kit 的四位格式，只替换横向数字。
   const text = width.toFixed(6);
   const applied = Number(text) > 0 ? Number(text) : width;
   const at = pair.index + pair[1].length;
-  const written = transform.slice(0, at) + (Number(text) > 0 ? text : String(width)) + transform.slice(at + pair[2].length);
+  const written =
+    transform.slice(0, at) + (Number(text) > 0 ? text : String(width)) + transform.slice(at + pair[2].length);
   group.setAttribute('transform', written);
-  roots.set(group, { written, width: applied, ref: nextRef });
+  roots.set(group, {written, width: applied, ref: nextRef});
   return applied;
 }

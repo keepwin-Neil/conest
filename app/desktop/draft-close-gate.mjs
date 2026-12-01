@@ -12,7 +12,13 @@ export function createDraftCloseGate(window, dialog, {timeout = 2400} = {}) {
     resolve(ok);
   }
   function reply(args) {
-    if (!pending || !args || Object.keys(args).length !== 2 || args.nonce !== pending.nonce || typeof args.ok !== 'boolean') {
+    if (
+      !pending ||
+      !args ||
+      Object.keys(args).length !== 2 ||
+      args.nonce !== pending.nonce ||
+      typeof args.ok !== 'boolean'
+    ) {
       return {ok: false, code: 'DRAFT_CLOSE_STALE', error: '草稿保存回执已失效。'};
     }
     finish(args.ok);
@@ -23,17 +29,25 @@ export function createDraftCloseGate(window, dialog, {timeout = 2400} = {}) {
     const acknowledged = await new Promise(resolve => {
       const nonce = randomUUID();
       pending = {nonce, resolve, timer: setTimeout(() => finish(false), timeout)};
-      try { window.webContents.send('studio:drafts-before-close', nonce); }
-      catch { finish(false); }
+      try {
+        window.webContents.send('studio:drafts-before-close', nonce);
+      } catch {
+        finish(false);
+      }
     });
     if (acknowledged || !alive()) return true;
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
     const {response} = await dialog.showMessageBox(window, {
-      type: 'warning', title: '还有草稿待保存',
-      message: '未收到全部草稿的保存回执。', detail: '可回到小屋保留输入。现在退出可能丢失尚未保存的改动。',
-      buttons: ['返回小屋', '现在退出'], defaultId: 0, cancelId: 0, noLink: true,
+      type: 'warning',
+      title: '还有草稿待保存',
+      message: '未收到全部草稿的保存回执。',
+      detail: '可回到小屋保留输入。现在退出可能丢失尚未保存的改动。',
+      buttons: ['返回小屋', '现在退出'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
     });
     return response === 1;
   }

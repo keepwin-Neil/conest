@@ -5,7 +5,10 @@ const closedError = () => Object.assign(Error('桌面共享已经关闭。'), {c
 const cancelledError = () => Object.assign(Error('这次共享已停止，请重新开启。'), {code: 'CORE_SHARE_CANCELLED'});
 
 export function createCoreShareControl(api, {beforeOpen = () => {}} = {}) {
-  let server = null, closed = false, generation = 0, tail = Promise.resolve();
+  let server = null,
+    closed = false,
+    generation = 0,
+    tail = Promise.resolve();
 
   function assertOpening(attempt) {
     if (closed) throw closedError();
@@ -30,8 +33,9 @@ export function createCoreShareControl(api, {beforeOpen = () => {}} = {}) {
       await stopNow();
       assertOpening(attempt);
       const next = await startCoreShare(api);
-      try { assertOpening(attempt); }
-      catch (error) {
+      try {
+        assertOpening(attempt);
+      } catch (error) {
         await next.close();
         throw error;
       }

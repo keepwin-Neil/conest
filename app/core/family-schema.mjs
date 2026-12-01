@@ -1,5 +1,5 @@
-export const FAMILY_COLUMNS={family_home:['id','mom','dragon','fish','preview_scene','model_scene']};
-export const FAMILY_SQL=`
+export const FAMILY_COLUMNS = {family_home: ['id', 'mom', 'dragon', 'fish', 'preview_scene', 'model_scene']};
+export const FAMILY_SQL = `
 CREATE TABLE family_home(
  id INTEGER PRIMARY KEY CHECK(id=1),
  mom TEXT NOT NULL REFERENCES roles(id),dragon TEXT NOT NULL REFERENCES roles(id),fish TEXT NOT NULL REFERENCES roles(id),
@@ -13,12 +13,19 @@ CREATE TRIGGER family_home_insert BEFORE INSERT ON family_home WHEN EXISTS(SELEC
 CREATE TRIGGER family_home_update BEFORE UPDATE ON family_home BEGIN SELECT RAISE(ABORT,'family identity cannot change');END;
 CREATE TRIGGER family_home_delete BEFORE DELETE ON family_home BEGIN SELECT RAISE(ABORT,'family identity cannot be deleted');END;`;
 
-export function migrateFamilyRegistry(db){
+export function migrateFamilyRegistry(db) {
   // Preserve an early local development profile if it already has both rooms.
-  const old=db.prepare("SELECT value FROM settings WHERE key='family.livingRoom.v1'").get();
-  if(old){
-    const data=JSON.parse(old.value),id=k=>data.members.find(m=>m.key===k)?.id;
-    db.prepare('INSERT INTO family_home VALUES(1,?,?,?,?,?)').run(id('mom'),id('dragon'),id('fish'),data.preview,data.model);
+  const old = db.prepare("SELECT value FROM settings WHERE key='family.livingRoom.v1'").get();
+  if (old) {
+    const data = JSON.parse(old.value),
+      id = k => data.members.find(m => m.key === k)?.id;
+    db.prepare('INSERT INTO family_home VALUES(1,?,?,?,?,?)').run(
+      id('mom'),
+      id('dragon'),
+      id('fish'),
+      data.preview,
+      data.model
+    );
   }
-  return {tables:{family_home:db.prepare('SELECT * FROM family_home').all()},settingsAdded:[]};
+  return {tables: {family_home: db.prepare('SELECT * FROM family_home').all()}, settingsAdded: []};
 }

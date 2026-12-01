@@ -1,16 +1,21 @@
 import {createHomeAway} from '../core/home-away.mjs';
 
 const methods = new Map([
-  ['home.away.status', 'status'], ['home.away.leave', 'leave'],
-  ['home.away.return', 'returnHome'], ['home.away.read', 'read']
+  ['home.away.status', 'status'],
+  ['home.away.leave', 'leave'],
+  ['home.away.return', 'returnHome'],
+  ['home.away.read', 'read'],
 ]);
 
 export const isHomeAwayCommand = action => methods.has(action);
 
 export function mountHomeAway(studio, integration, {power, clock = {}, period = 30000, readingChoices = false} = {}) {
   const domain = createHomeAway(studio, {...clock, readingChoices, roomFor: () => integration.view()});
-  let closed = false, suspended = false, error = false;
-  const unavailable = () => Object.assign(Error('小屋日常暂时停用，请检查当前资料和时间。'), {code: 'HOME_AWAY_UNAVAILABLE'});
+  let closed = false,
+    suspended = false,
+    error = false;
+  const unavailable = () =>
+    Object.assign(Error('小屋日常暂时停用，请检查当前资料和时间。'), {code: 'HOME_AWAY_UNAVAILABLE'});
   const tick = (announce = true) => {
     if (closed || suspended || studio.closed) return false;
     let changed;
@@ -30,27 +35,45 @@ export function mountHomeAway(studio, integration, {power, clock = {}, period = 
       const current = domain.status();
       return error ? {...current, canLeave: false, warning: current.warning || unavailable().message} : current;
     } catch {
-      return {revision: 0, active: null, recent: [], paused: true, clockIssue: false, canLeave: false,
-        roleName: null, warning: unavailable().message};
+      return {
+        revision: 0,
+        active: null,
+        recent: [],
+        paused: true,
+        clockIssue: false,
+        canLeave: false,
+        roleName: null,
+        warning: unavailable().message,
+      };
     }
   };
   // Timers never stand in for a clock: the domain checks elapsed time and stamps provenance.
-  const suspend = () => { suspended = true; domain.interrupt(); };
-  const resume = () => { suspended = false; domain.interrupt(); tick(); };
+  const suspend = () => {
+    suspended = true;
+    domain.interrupt();
+  };
+  const resume = () => {
+    suspended = false;
+    domain.interrupt();
+    tick();
+  };
   const beforeScope = () => tick(false);
   const afterScope = () => tick(false); // The originating action already emits the UI update.
   power?.on('suspend', suspend);
   power?.on('resume', resume);
   studio.on('scope:before-change', beforeScope);
   studio.on('scope:changed', afterScope);
-  const observeSafe = () => { if (studio.db.setting('safe.mode',null)?.active) domain.fence(); };
-  studio.on('change',observeSafe);
+  const observeSafe = () => {
+    if (studio.db.setting('safe.mode', null)?.active) domain.fence();
+  };
+  studio.on('change', observeSafe);
   const timer = setInterval(tick, period);
   timer.unref();
   tick(false);
 
   return Object.freeze({
-    status, tick,
+    status,
+    tick,
     invoke(action, args) {
       const method = methods.get(action);
       if (closed || suspended || !method) throw unavailable();
@@ -78,7 +101,7 @@ export function mountHomeAway(studio, integration, {power, clock = {}, period = 
       power?.off('resume', resume);
       studio.off('scope:before-change', beforeScope);
       studio.off('scope:changed', afterScope);
-      studio.off('change',observeSafe);
-    }
+      studio.off('change', observeSafe);
+    },
   });
 }

@@ -3,7 +3,7 @@
 const ALLOWED_ACTIONS = new Set(['move', 'use', 'place', 'reset']);
 
 export function normalizePluginActions(value, {limit = 5} = {}) {
-  const raw = Array.isArray(value) ? value : (value && Array.isArray(value.actions) ? value.actions : []);
+  const raw = Array.isArray(value) ? value : value && Array.isArray(value.actions) ? value.actions : [];
   return raw.filter(item => item && typeof item === 'object').slice(0, Math.max(1, limit));
 }
 

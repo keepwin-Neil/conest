@@ -40,7 +40,8 @@ export class PluginRegistry {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
         if (!manifest.id || typeof manifest.id !== 'string') throw new Error('清单缺少 id');
         if (!Number.isSafeInteger(manifest.apiVersion)) throw new Error('清单缺少接口版本');
-        if (manifest.apiVersion > API_VERSION) throw new Error('接口版本 ' + manifest.apiVersion + ' 高于当前支持的 ' + API_VERSION);
+        if (manifest.apiVersion > API_VERSION)
+          throw new Error('接口版本 ' + manifest.apiVersion + ' 高于当前支持的 ' + API_VERSION);
         const entry = path.join(base, manifest.entry || 'index.js');
         if (!fs.existsSync(entry)) throw new Error('找不到入口文件');
         found.push({

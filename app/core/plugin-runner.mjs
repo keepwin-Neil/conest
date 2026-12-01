@@ -31,7 +31,8 @@ export class PluginRunner {
   async call(roleId, pluginId, method, args = {}) {
     if (this.safe()) throw Object.assign(new Error('安全模式：插件暂不可用'), {code: 'SAFE_MODE'});
     if (!this.registry.entry(pluginId)) throw Object.assign(new Error('没有这个插件'), {code: 'PLUGIN_MISSING'});
-    if (!this.registry.enabled(pluginId)) throw Object.assign(new Error('这个插件还没有开启'), {code: 'PLUGIN_DISABLED'});
+    if (!this.registry.enabled(pluginId))
+      throw Object.assign(new Error('这个插件还没有开启'), {code: 'PLUGIN_DISABLED'});
     const state = this.home.snapshot(roleId);
     const context = {
       roleId,

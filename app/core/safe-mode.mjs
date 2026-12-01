@@ -7,31 +7,105 @@ const THRESHOLD = 2;
 // Renderer/IPC policy only: callers must still check profile, provenance, and ownership.
 // Allow exact commands, not prefixes (a future command is blocked until reviewed).
 const inspectionCommands = new Set([
-  'snapshot', 'history', 'diag.snapshot', 'safe.status',
-  'story.view', 'story.homeResume', 'story.draft', 'contact.status', 'persona.revision',
-  'family.view', 'family.notes', 'family.note.view', 'family.note.source',
-  'bili.publish.status', 'bili.feedback.list', 'bili.feedback.view', 'bili.feedback.frame', 'bili.status',
-  'draft.status', 'plan.status', 'web.list', 'web.topics', 'web.view',
-  'maintenance.status', 'maintenance.withdrawals.status', 'maintenance.turnRepair.status', 'maintenance.turnRepair.preview',
-  'simulation.status', 'group.list', 'group.view', 'group.participant.ownerInfo', 'group.share.ownerList',
-  'memory.candidates', 'memory.candidate.source', 'memory.source', 'memory.export',
-  'model.requests', 'model.checkCredential', 'home.snapshot', 'home.events', 'home.memory', 'home.digest', 'home.audit',
-  'plugins.list', 'plugins.status', 'runtime.status',
-  'home.away.status', 'home.away.read', 'integration.view', 'pets.status', 'review.backup.open',
-  'review.turn.status', 'review.turn.read', 'core.turn.status', 'core.turn.read', 'core.share.state',
-  'private.history.page', 'private.history.search', 'private.history.around', 'private.history.recap',
-  'private.draft.get', 'portraits.read', 'life.state.view', 'life.memory.view', 'life.days.view',
-  'recall.basis', 'recall.source', 'qq.status', 'qq.inbox', 'activities.journal',
+  'snapshot',
+  'history',
+  'diag.snapshot',
+  'safe.status',
+  'story.view',
+  'story.homeResume',
+  'story.draft',
+  'contact.status',
+  'persona.revision',
+  'family.view',
+  'family.notes',
+  'family.note.view',
+  'family.note.source',
+  'bili.publish.status',
+  'bili.feedback.list',
+  'bili.feedback.view',
+  'bili.feedback.frame',
+  'bili.status',
+  'draft.status',
+  'plan.status',
+  'web.list',
+  'web.topics',
+  'web.view',
+  'maintenance.status',
+  'maintenance.withdrawals.status',
+  'maintenance.turnRepair.status',
+  'maintenance.turnRepair.preview',
+  'simulation.status',
+  'group.list',
+  'group.view',
+  'group.participant.ownerInfo',
+  'group.share.ownerList',
+  'memory.candidates',
+  'memory.candidate.source',
+  'memory.source',
+  'memory.export',
+  'model.requests',
+  'model.checkCredential',
+  'home.snapshot',
+  'home.events',
+  'home.memory',
+  'home.digest',
+  'home.audit',
+  'plugins.list',
+  'plugins.status',
+  'runtime.status',
+  'home.away.status',
+  'home.away.read',
+  'integration.view',
+  'pets.status',
+  'review.backup.open',
+  'review.turn.status',
+  'review.turn.read',
+  'core.turn.status',
+  'core.turn.read',
+  'core.share.state',
+  'private.history.page',
+  'private.history.search',
+  'private.history.around',
+  'private.history.recap',
+  'private.draft.get',
+  'portraits.read',
+  'life.state.view',
+  'life.memory.view',
+  'life.days.view',
+  'recall.basis',
+  'recall.source',
+  'qq.status',
+  'qq.inbox',
+  'activities.journal',
 ]);
 const stopOrBackupCommands = new Set([
-  'safe.enter', 'safe.exit', 'maintenance.backup',
-  'chat.stop', 'family.stop', 'runtime.stop', 'plan.pause', 'account.disconnect', 'bili.close', 'pets.close', 'core.share.stop',
-  'friend.voice.stop', 'friend.voice.disable', 'friend.world.stop', 'qq.disconnect', 'activities.nudges.dismiss',
+  'safe.enter',
+  'safe.exit',
+  'maintenance.backup',
+  'chat.stop',
+  'family.stop',
+  'runtime.stop',
+  'plan.pause',
+  'account.disconnect',
+  'bili.close',
+  'pets.close',
+  'core.share.stop',
+  'friend.voice.stop',
+  'friend.voice.disable',
+  'friend.world.stop',
+  'qq.disconnect',
+  'activities.nudges.dismiss',
 ]);
 // Several model-free reads call memory.scope(), which can initialize an unfamiliar room.
 const existingConversationReads = new Set([
-  'history', 'story.view', 'story.draft', 'contact.status', 'memory.candidates', 'memory.candidate.source',
-  'memory.export', 'home.digest',
+  'history',
+  'story.view',
+  'story.draft',
+  'contact.status',
+  'memory.candidates',
+  'memory.candidate.source',
+  'memory.export',
+  'home.digest',
 ]);
 
 export function assertSafeModeCommand(store, action, args) {
@@ -43,9 +117,12 @@ export function assertSafeModeCommand(store, action, args) {
   }
   if (existingConversationReads.has(action)) {
     const role = args?.roleId;
-    const room = action === 'contact.status' || action === 'home.digest' ? 'desktop' : (args?.room || 'desktop');
-    if (typeof role !== 'string' || typeof room !== 'string' ||
-        !store.db.prepare('SELECT 1 FROM conversations WHERE role_id=? AND room=?').get(role, room)) {
+    const room = action === 'contact.status' || action === 'home.digest' ? 'desktop' : args?.room || 'desktop';
+    if (
+      typeof role !== 'string' ||
+      typeof room !== 'string' ||
+      !store.db.prepare('SELECT 1 FROM conversations WHERE role_id=? AND room=?').get(role, room)
+    ) {
       throw blocked('安全模式只读：只可查看已存在的会话。');
     }
   }
@@ -71,10 +148,18 @@ export function isUnseededBootResidue(rows) {
       if (key !== BOOT && key !== CRASH) return false;
       values.set(key, JSON.parse(value));
     }
-  } catch { return false; }
+  } catch {
+    return false;
+  }
   const boot = values.get(BOOT);
-  return !!boot && typeof boot.inProgress === 'boolean' && Number.isSafeInteger(boot.at) && boot.at >= 0 &&
-    Object.keys(boot).length === 2 && (!values.has(CRASH) || values.get(CRASH) === 0);
+  return (
+    !!boot &&
+    typeof boot.inProgress === 'boolean' &&
+    Number.isSafeInteger(boot.at) &&
+    boot.at >= 0 &&
+    Object.keys(boot).length === 2 &&
+    (!values.has(CRASH) || values.get(CRASH) === 0)
+  );
 }
 
 export function exitSafeMode(store) {

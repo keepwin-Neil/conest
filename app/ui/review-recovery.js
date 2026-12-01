@@ -10,21 +10,40 @@ const detailTitle = find('detail-title');
 const detailStatus = find('detail-status');
 const sourceBody = find('source-body');
 const draftBody = find('draft-body');
-const date = new Intl.DateTimeFormat('zh-CN', {dateStyle:'medium', timeStyle:'short'});
-const homeDate = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', dateStyle:'medium', timeStyle:'short'});
+const date = new Intl.DateTimeFormat('zh-CN', {dateStyle: 'medium', timeStyle: 'short'});
+const homeDate = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short'});
 const states = {
-  archived:'隔离存档', withdrawn:'已停用 · 有撤回记录', disabled:'已停用', superseded:'已停用 · 有后续版本',
-  needs_review:'待核对', changed:'出处已变化'
+  archived: '隔离存档',
+  withdrawn: '已停用 · 有撤回记录',
+  disabled: '已停用',
+  superseded: '已停用 · 有后续版本',
+  needs_review: '待核对',
+  changed: '出处已变化',
 };
 const sourceKinds = {
-  message:'原始消息', owner_note:'本地笔记', external:'保存的出处', persona:'角色设定',
-  model_operation:'操作记录', role_choice_proposal:'角色原话'
+  message: '原始消息',
+  owner_note: '本地笔记',
+  external: '保存的出处',
+  persona: '角色设定',
+  model_operation: '操作记录',
+  role_choice_proposal: '角色原话',
 };
-const memoryKinds = {observation:'交流记录', external:'外部资料', inference:'待确认判断', fiction:'虚构资料'};
-const panels = Object.fromEntries(['history','memories','stories'].map(key => [key, {
-  list:find(key), more:document.querySelector(`[data-review-recovery-more="${key}"]`), nextCursor:null
-}]));
-const empty = {history:'这段私聊还没有可查看的文本。', memories:'这段私聊没有已保存的记忆版本。', stories:'这段私聊没有可核对的旧稿。'};
+const memoryKinds = {observation: '交流记录', external: '外部资料', inference: '待确认判断', fiction: '虚构资料'};
+const panels = Object.fromEntries(
+  ['history', 'memories', 'stories'].map(key => [
+    key,
+    {
+      list: find(key),
+      more: document.querySelector(`[data-review-recovery-more="${key}"]`),
+      nextCursor: null,
+    },
+  ])
+);
+const empty = {
+  history: '这段私聊还没有可查看的文本。',
+  memories: '这段私聊没有已保存的记忆版本。',
+  stories: '这段私聊没有可核对的旧稿。',
+};
 let selectionVersion = 0;
 let detailVersion = 0;
 let dailyRecovery = false;
@@ -75,7 +94,7 @@ async function showPrivateArchive(scope, version) {
   privateArchive.replaceChildren();
   privateArchive.hidden = !dailyRecovery || selected?.channel !== 'desktop' || typeof selected.room !== 'string';
   if (privateArchive.hidden) return;
-  const precise = {...scope, room:selected.room};
+  const precise = {...scope, room: selected.room};
   const compose = document.createElement('form');
   const query = document.createElement('input');
   query.setAttribute('aria-label', '查找这段私聊的原话');
@@ -96,26 +115,39 @@ async function showPrivateArchive(scope, version) {
     const id = ++request;
     matches.replaceChildren(text('li', '正在查找…', 'muted'));
     try {
-      const page = await invokeAction('private.history.search', {...precise,query:query.value});
+      const page = await invokeAction('private.history.search', {...precise, query: query.value});
       if (!current(id)) return;
       matches.replaceChildren();
       for (const result of page.results) {
         const item = text('li', '');
-        item.append(button(result.snippet, 'locate-private-quote', async () => {
-          const detail = ++request;
-          try {
-            const located = await invokeAction('private.history.around', {...precise,messageId:result.id});
-            if (!current(detail)) return;
-            const nearby = located.messages.map(row => makeHistory({id:row.id,speaker:row.speaker,
-              body:row.content,created:row.created,state:row.recallState==='needs_review'?'needs_review':'archived'}));
-            matches.replaceChildren(...nearby);
-          } catch (error) { if (current(detail)) showError(error.message); }
-        }));
+        item.append(
+          button(result.snippet, 'locate-private-quote', async () => {
+            const detail = ++request;
+            try {
+              const located = await invokeAction('private.history.around', {...precise, messageId: result.id});
+              if (!current(detail)) return;
+              const nearby = located.messages.map(row =>
+                makeHistory({
+                  id: row.id,
+                  speaker: row.speaker,
+                  body: row.content,
+                  created: row.created,
+                  state: row.recallState === 'needs_review' ? 'needs_review' : 'archived',
+                })
+              );
+              matches.replaceChildren(...nearby);
+            } catch (error) {
+              if (current(detail)) showError(error.message);
+            }
+          })
+        );
         matches.append(item);
       }
       if (!page.results.length) matches.append(text('li', '没有找到匹配的原话。', 'muted'));
       if (page.older) matches.append(text('li', '已显示最近 24 条匹配，可以缩小查找范围。', 'hint'));
-    } catch (error) { if (current(id)) matches.replaceChildren(text('li', error.message, 'error')); }
+    } catch (error) {
+      if (current(id)) matches.replaceChildren(text('li', error.message, 'error'));
+    }
   });
   try {
     const saved = await invokeAction('private.draft.get', precise);
@@ -158,7 +190,12 @@ async function openDetail(kind, label, args) {
   try {
     const item = await invoke(kind, args);
     if (version !== detailVersion || !detail.open) return;
-    detailStatus.textContent = [states[item.state] ?? states.needs_review, item.created === null ? '' : date.format(item.created)].filter(Boolean).join(' · ');
+    detailStatus.textContent = [
+      states[item.state] ?? states.needs_review,
+      item.created === null ? '' : date.format(item.created),
+    ]
+      .filter(Boolean)
+      .join(' · ');
     if (item.body === null) {
       detailStatus.textContent += '。此版本的原文证据不足。';
     } else {
@@ -192,8 +229,12 @@ function makeMemory(item, scope) {
   for (const [index, source] of item.sources.entries()) {
     const label = sourceKinds[source.kind] ?? '出处';
     const control = button(`查看${label}${item.sources.length > 1 ? ` ${index + 1}` : ''}`, 'open-source', () => {
-      void openDetail('source', `${label} · 出处第 ${source.version} 版`, {...scope,
-        memoryId:item.memoryId, versionId:item.versionId, sourceId:source.id});
+      void openDetail('source', `${label} · 出处第 ${source.version} 版`, {
+        ...scope,
+        memoryId: item.memoryId,
+        versionId: item.versionId,
+        sourceId: source.id,
+      });
     });
     control.setAttribute('data-review-recovery-open-source', source.id);
     actions.append(control);
@@ -209,17 +250,17 @@ function makeStory(item, scope) {
   actions.className = 'record-actions';
   const label = `第 ${item.number} 稿`;
   const control = button(`阅读${label}`, 'open-draft', () => {
-    void openDetail('draft', `《${item.title}》 · ${label}`, {...scope, storyId:item.storyId, taskId:item.taskId});
+    void openDetail('draft', `《${item.title}》 · ${label}`, {...scope, storyId: item.storyId, taskId: item.taskId});
   });
   control.setAttribute('data-review-recovery-open-draft', item.taskId);
   actions.append(control);
   row.append(actions);
   return row;
 }
-const render = {history:makeHistory, memories:makeMemory, stories:makeStory};
+const render = {history: makeHistory, memories: makeMemory, stories: makeStory};
 async function loadPanel(key, version, scope, append = false) {
   const panel = panels[key];
-  const args = append ? {...scope, before:panel.nextCursor} : scope;
+  const args = append ? {...scope, before: panel.nextCursor} : scope;
   panel.more.disabled = true;
   if (!append) {
     panel.nextCursor = null;
@@ -246,10 +287,16 @@ function chooseConversation() {
   const version = ++selectionVersion;
   closeDetail();
   showError();
-  const scope = {roleId:role.value, conversationId:conversation.value};
+  const scope = {roleId: role.value, conversationId: conversation.value};
   records.hidden = conversation.disabled || !scope.conversationId;
-  if (records.hidden) { privateArchive.hidden = true; return Promise.resolve(); }
-  return Promise.all([...Object.keys(panels).map(key => loadPanel(key, version, scope)), showPrivateArchive(scope,version)]);
+  if (records.hidden) {
+    privateArchive.hidden = true;
+    return Promise.resolve();
+  }
+  return Promise.all([
+    ...Object.keys(panels).map(key => loadPanel(key, version, scope)),
+    showPrivateArchive(scope, version),
+  ]);
 }
 async function chooseRole() {
   const version = ++selectionVersion;
@@ -259,10 +306,15 @@ async function chooseRole() {
   conversation.disabled = true;
   records.hidden = true;
   try {
-    const options = await invoke('conversations', {roleId:role.value});
+    const options = await invoke('conversations', {roleId: role.value});
     if (version !== selectionVersion) return;
-    listedConversations = new Map(options.map(item => [item.id,item]));
-    fillSelect(conversation, options, item => `${item.name}${item.state === 'closed' ? '（已关闭）' : ''}`, '没有可核对的私聊');
+    listedConversations = new Map(options.map(item => [item.id, item]));
+    fillSelect(
+      conversation,
+      options,
+      item => `${item.name}${item.state === 'closed' ? '（已关闭）' : ''}`,
+      '没有可核对的私聊'
+    );
     await chooseConversation();
   } catch (err) {
     if (version === selectionVersion) {
@@ -278,21 +330,26 @@ for (const [key, panel] of Object.entries(panels)) {
   panel.more.addEventListener('click', () => {
     if (panel.nextCursor !== null) {
       showError();
-      void loadPanel(key,selectionVersion,{roleId:role.value,conversationId:conversation.value},true);
+      void loadPanel(key, selectionVersion, {roleId: role.value, conversationId: conversation.value}, true);
     }
   });
 }
 async function loadHomeAway() {
   const {latest} = await invoke('homeAway');
   if (!latest) return;
-  const panel = find('home-away'), list = find('home-away-events');
-  find('home-away-dates').textContent = `${latest.roleName} · ${homeDate.format(new Date(latest.startedAt))} 至 ${homeDate.format(new Date(latest.endedAt))}（北京时间）`;
+  const panel = find('home-away'),
+    list = find('home-away-events');
+  find('home-away-dates').textContent =
+    `${latest.roleName} · ${homeDate.format(new Date(latest.startedAt))} 至 ${homeDate.format(new Date(latest.endedAt))}（北京时间）`;
   for (const event of latest.events) {
     const item = text('li', '', 'record');
     const label = event.source === 'live' ? '运行时记下' : '回家补记';
     item.setAttribute('data-review-recovery-home-away-source', event.source);
-    item.append(text('strong', event.title), text('p', `${homeDate.format(new Date(event.at))} · ${event.room} · ${label}`, 'hint'),
-      text('p', event.text, 'record-body'));
+    item.append(
+      text('strong', event.title),
+      text('p', `${homeDate.format(new Date(event.at))} · ${event.room} · ${label}`, 'hint'),
+      text('p', event.text, 'record-body')
+    );
     list.append(item);
   }
   if (!latest.events.length) list.append(text('li', '这趟没有留下日常。', 'muted'));
@@ -303,7 +360,8 @@ async function loadHomeAway() {
 async function init() {
   try {
     const checked = await invoke('status');
-    if (checked.isolated !== true || checked.readOnly !== true || checked.verified !== true) throw Error('隔离状态未通过核对。');
+    if (checked.isolated !== true || checked.readOnly !== true || checked.verified !== true)
+      throw Error('隔离状态未通过核对。');
     dailyRecovery = checked.daily === true;
     status.textContent = '只读 · 隔离中';
     const restored = find('restored-at');
@@ -314,8 +372,11 @@ async function init() {
     fillSelect(conversation, [], item => item.name, '请选择角色');
     find('filters').hidden = false;
     if (roles.length) await chooseRole();
-    try { await loadHomeAway(); }
-    catch { showError('这份副本的小屋日常暂时读不到。私聊、记忆与稿件仍可核对。'); }
+    try {
+      await loadHomeAway();
+    } catch {
+      showError('这份副本的小屋日常暂时读不到。私聊、记忆与稿件仍可核对。');
+    }
     root.setAttribute('data-review-recovery-ready', '');
   } catch (err) {
     status.textContent = '查阅未打开';

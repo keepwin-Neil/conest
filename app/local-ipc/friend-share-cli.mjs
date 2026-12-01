@@ -1,6 +1,15 @@
 import {connectCoreShare, PAIRING_MAX_BYTES} from './core-share.mjs';
 import {readPairingCode} from './pairing-input.mjs';
-import {exactFields, failure, isRecord, LocalError, RESPONSE_BYTES, turnParams, validId, writeFrame} from './turn-wire.mjs';
+import {
+  exactFields,
+  failure,
+  isRecord,
+  LocalError,
+  RESPONSE_BYTES,
+  turnParams,
+  validId,
+  writeFrame,
+} from './turn-wire.mjs';
 
 const usage = `共栖本机共享（保持桌面打开，并在原私聊开启共享）
   friend-share-cli.cmd status
@@ -10,12 +19,30 @@ const usage = `共栖本机共享（保持桌面打开，并在原私聊开启�
   friend-share-cli.cmd read <回合号>
 临时配对码只从无回显终端或 UTF-8 标准输入首行读取。
 submit 只返回受理回执。断线或超时后，查询原提交号。`;
-const states = new Set(['queued', 'running', 'ready', 'sending', 'completed', 'failed', 'unknown', 'cancelled', 'expired']);
-const usageErrors = new Set(['USAGE', 'BAD_PARAMS', 'SHARE_PAIRING_REQUIRED', 'SHARE_PAIRING_INVALID', 'SHARE_VERSION']);
+const states = new Set([
+  'queued',
+  'running',
+  'ready',
+  'sending',
+  'completed',
+  'failed',
+  'unknown',
+  'cancelled',
+  'expired',
+]);
+const usageErrors = new Set([
+  'USAGE',
+  'BAD_PARAMS',
+  'SHARE_PAIRING_REQUIRED',
+  'SHARE_PAIRING_INVALID',
+  'SHARE_VERSION',
+]);
 const possiblePairing = /(?:^|[^A-Za-z0-9_-])v\d{1,4}\.[1-9]\d{0,4}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/u;
-const usageError = () => new LocalError('USAGE', '命令或参数无效。请运行 friend-share-cli.cmd --help；配对码只从标准输入读取。');
+const usageError = () =>
+  new LocalError('USAGE', '命令或参数无效。请运行 friend-share-cli.cmd --help；配对码只从标准输入读取。');
 const protocolError = () => new LocalError('SHARE_PROTOCOL', '本机共享回执未通过核对。已提交时请使用原提交号查询。');
-const connectionError = () => new LocalError('SHARE_DISCONNECTED', '本机共享请求未完成。请核对桌面的共享状态，已提交时使用原提交号查询。');
+const connectionError = () =>
+  new LocalError('SHARE_DISCONNECTED', '本机共享请求未完成。请核对桌面的共享状态，已提交时使用原提交号查询。');
 
 function parseCommand(args) {
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) return null;
@@ -44,20 +71,36 @@ function validOutput(value, metadata, validMetadata) {
   if (value.status === 'none') return exactFields(value, ['status']);
   if (value.status === 'withheld' && exactFields(value, ['status'])) return true;
   if (value.status === 'withheld') return exactFields(value, ['status', ...metadata]) && validMetadata(value);
-  return value.status === 'available' && exactFields(value, ['status', ...metadata, 'text']) &&
-    validMetadata(value) && typeof value.text === 'string';
+  return (
+    value.status === 'available' &&
+    exactFields(value, ['status', ...metadata, 'text']) &&
+    validMetadata(value) &&
+    typeof value.text === 'string'
+  );
 }
 
 function validResult({method, params}, value) {
   if (value === null) return method !== 'turn.submit';
-  if (!isRecord(value) || !validId(value.turnId) || !states.has(value.state) ||
-    (params.turnId !== undefined && value.turnId !== params.turnId)) return false;
+  if (
+    !isRecord(value) ||
+    !validId(value.turnId) ||
+    !states.has(value.state) ||
+    (params.turnId !== undefined && value.turnId !== params.turnId)
+  )
+    return false;
   if (method === 'turn.read') {
-    return exactFields(value, ['turnId', 'state', 'reply', 'draft']) &&
+    return (
+      exactFields(value, ['turnId', 'state', 'reply', 'draft']) &&
       validOutput(value.reply, ['messageId'], row => validId(row.messageId)) &&
-      validOutput(value.draft, ['storyId', 'version'], row => validId(row.storyId) && Number.isSafeInteger(row.version) && row.version > 0);
+      validOutput(
+        value.draft,
+        ['storyId', 'version'],
+        row => validId(row.storyId) && Number.isSafeInteger(row.version) && row.version > 0
+      )
+    );
   }
-  if (!validId(value.submissionId) || (params.submissionId !== undefined && value.submissionId !== params.submissionId)) return false;
+  if (!validId(value.submissionId) || (params.submissionId !== undefined && value.submissionId !== params.submissionId))
+    return false;
   const fields = ['turnId', 'state', 'submissionId'];
   if (method === 'turn.status') return exactFields(value, fields);
   return exactFields(value, [...fields, 'reused']) && typeof value.reused === 'boolean';
@@ -84,7 +127,9 @@ try {
     let pairing;
     try {
       pairing = await readPairingCode(process.stdin, process.stderr, {
-        signal: interrupt.signal, cancel: () => stop(130), limit: PAIRING_MAX_BYTES,
+        signal: interrupt.signal,
+        cancel: () => stop(130),
+        limit: PAIRING_MAX_BYTES,
       });
     } finally {
       // Only the first line is consumed, including when the pipe stays open.
@@ -114,7 +159,10 @@ try {
   if (channel) await channel.close().catch(() => {});
 }
 if (reply && !interrupt.signal.aborted) {
-  try { await writeFrame(process.stdout, reply, RESPONSE_BYTES, interrupt.signal); }
-  catch { stop(1); }
+  try {
+    await writeFrame(process.stdout, reply, RESPONSE_BYTES, interrupt.signal);
+  } catch {
+    stop(1);
+  }
 }
 process.exitCode = exitCode;

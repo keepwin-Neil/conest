@@ -1,11 +1,22 @@
 const timeFormat = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  timeZone: 'Asia/Shanghai',
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
 });
 const goals = {
-  active: '惦记着', deferred: '暂缓', completed: '已完成', expired: '已过期', dropped: '已放下',
+  active: '惦记着',
+  deferred: '暂缓',
+  completed: '已完成',
+  expired: '已过期',
+  dropped: '已放下',
 };
 const memoryModes = {
-  off: '关闭提议', review: '只提议，由你确认', limited: '允许有限自用短记',
+  off: '关闭提议',
+  review: '只提议，由你确认',
+  limited: '允许有限自用短记',
 };
 const memoryModeHelp = {
   off: '停止新增自主提议，保留已有记录。',
@@ -13,10 +24,14 @@ const memoryModeHelp = {
   limited: '允许他保留有出处的阅读短记，交流和约定仍等你确认。',
 };
 const memoryStatuses = {
-  pending: '待确认', accepted: '你已确认', skipped: '已跳过', kept: '自行留存', withdrawn: '已停用',
+  pending: '待确认',
+  accepted: '你已确认',
+  skipped: '已跳过',
+  kept: '自行留存',
+  withdrawn: '已停用',
 };
-const memoryKinds = { 'story-choice': '共创选择', 'role-choice': '他的选择', reading: '阅读短记' };
-const dayKinds = { chat: '私聊原话', memory: '记忆', home: '家事', story: '虚构作品', simulation: '模拟日常' };
+const memoryKinds = {'story-choice': '共创选择', 'role-choice': '他的选择', reading: '阅读短记'};
+const dayKinds = {chat: '私聊原话', memory: '记忆', home: '家事', story: '虚构作品', simulation: '模拟日常'};
 
 function words(value) {
   return typeof value === 'string' ? value : '';
@@ -31,7 +46,7 @@ function asId(value) {
 }
 
 function timeNode(el, value) {
-  const date = new Date(Number.isFinite(value) || typeof value === 'string' && value ? value : NaN);
+  const date = new Date(Number.isFinite(value) || (typeof value === 'string' && value) ? value : NaN);
   if (!Number.isFinite(date.getTime())) return null;
   const node = el('time', 'muted', timeFormat.format(date));
   node.dateTime = date.toISOString();
@@ -85,10 +100,14 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
     const body = el('div', 'core-evidence-body');
     body.append(...result.parts);
     dialog.append(head, body);
-    dialog.addEventListener('close', () => {
-      if (evidenceDialog === dialog) evidenceDialog = null;
-      dialog.remove();
-    }, {once: true});
+    dialog.addEventListener(
+      'close',
+      () => {
+        if (evidenceDialog === dialog) evidenceDialog = null;
+        dialog.remove();
+      },
+      {once: true}
+    );
     document.body.append(dialog);
     try {
       dialog.showModal();
@@ -112,9 +131,14 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
   function draft(roleId, storyId, taskId, context) {
     return showEvidence(context, 'story', async () => {
       const value = await call('story.draft', {roleId, room: 'desktop', storyId, taskId});
-      if (value?.usable !== true || typeof value.body !== 'string') throw Error('这份稿件的出处已变化，请在作品页核对。');
-      return {title: (words(value.title) || '保存的稿件') + (Number.isSafeInteger(value.number) ? ' · 第 ' + value.number + ' 稿' : ''),
-        parts: [el('p', 'muted', '已保存的虚构作品'), el('pre', 'core-evidence-text', value.body)]};
+      if (value?.usable !== true || typeof value.body !== 'string')
+        throw Error('这份稿件的出处已变化，请在作品页核对。');
+      return {
+        title:
+          (words(value.title) || '保存的稿件') +
+          (Number.isSafeInteger(value.number) ? ' · 第 ' + value.number + ' 稿' : ''),
+        parts: [el('p', 'muted', '已保存的虚构作品'), el('pre', 'core-evidence-text', value.body)],
+      };
     });
   }
 
@@ -134,7 +158,11 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
         if (words(event.text)) row.append(el('p', 'core-record-text', event.text));
         if (event.source === 'catchup') {
           const filled = timeNode(el, event.filledAt);
-          if (filled) { const note = el('small', 'muted', '补记于 '); note.append(filled); row.append(note); }
+          if (filled) {
+            const note = el('small', 'muted', '补记于 ');
+            note.append(filled);
+            row.append(note);
+          }
         }
         nights.append(row);
       }
@@ -155,8 +183,10 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
       const focused = body.contains(document.activeElement) ? document.activeElement?.dataset.coreFocus : '';
       if (state) paint(state, {busy, change, refresh});
       else body.replaceChildren(makeStatus(error || '正在读取…'));
-      if (focused) [...body.querySelectorAll('[data-core-focus]')]
-        .find(node => node.dataset.coreFocus === focused && !node.disabled)?.focus({preventScroll: true});
+      if (focused)
+        [...body.querySelectorAll('[data-core-focus]')]
+          .find(node => node.dataset.coreFocus === focused && !node.disabled)
+          ?.focus({preventScroll: true});
       if (error && state) body.append(makeStatus(error));
     };
     async function refresh() {
@@ -186,9 +216,11 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
       if (!current() || busy || !canManage()) return;
       busy = true;
       paintState();
-      try { await call(action, args); }
-      catch (cause) { if (current()) notify(cause?.message || '这次改动没有保存。', true); }
-      finally {
+      try {
+        await call(action, args);
+      } catch (cause) {
+        if (current()) notify(cause?.message || '这次改动没有保存。', true);
+      } finally {
         busy = false;
         await refresh();
       }
@@ -201,9 +233,13 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
     node.onclick = async () => {
       if (!node.isConnected || !context.current() || node.disabled) return;
       node.disabled = true;
-      try { await operation(); }
-      catch (cause) { if (context.current()) notify(cause?.message || '这条记录暂时读不到。', true); }
-      finally { node.disabled = false; }
+      try {
+        await operation();
+      } catch (cause) {
+        if (context.current()) notify(cause?.message || '这条记录暂时读不到。', true);
+      } finally {
+        node.disabled = false;
+      }
     };
     return node;
   }
@@ -224,8 +260,13 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
     header.append(title, chat);
     panel.append(header, body);
     host.append(panel);
-    const projection = renderProjection({root: panel, body, context, load: () => call('life.state.view', {roleId}),
-      emptyMessage: '这位伙伴的生活状态暂时读不到。', paint(data, {busy, change}) {
+    const projection = renderProjection({
+      root: panel,
+      body,
+      context,
+      load: () => call('life.state.view', {roleId}),
+      emptyMessage: '这位伙伴的生活状态暂时读不到。',
+      paint(data, {busy, change}) {
         const items = [];
         const goal = data.goal;
         if (words(data.summary)) items.push(el('p', 'core-now-summary', data.summary));
@@ -249,9 +290,22 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
               note.append(expiry);
               row.append(note);
             }
-            const controls = goal.status === 'active' ? [['defer', '暂缓'], ['drop', '放下']] : [['resume', '继续惦记'], ['drop', '放下']];
+            const controls =
+              goal.status === 'active'
+                ? [
+                    ['defer', '暂缓'],
+                    ['drop', '放下'],
+                  ]
+                : [
+                    ['resume', '继续惦记'],
+                    ['drop', '放下'],
+                  ];
             for (const [action, label] of controls) {
-              const control = button(label, () => void change('life.state.change', {roleId, goalId: goal.id, action}), 'quiet');
+              const control = button(
+                label,
+                () => void change('life.state.change', {roleId, goalId: goal.id, action}),
+                'quiet'
+              );
               control.dataset.coreGoalAction = action;
               control.dataset.coreFocus = 'goal-' + action;
               control.dataset.familyFocus = 'core-goal-' + action;
@@ -266,8 +320,14 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
         if (words(mood?.label)) {
           const row = el('div', 'core-row core-mood');
           row.dataset.coreMood = mood.label;
-          const intensity = typeof mood.intensity === 'number' && Number.isFinite(mood.intensity)
-            ? (mood.intensity >= 2 / 3 ? '明显' : mood.intensity >= 1 / 3 ? '渐淡' : '很轻') : '';
+          const intensity =
+            typeof mood.intensity === 'number' && Number.isFinite(mood.intensity)
+              ? mood.intensity >= 2 / 3
+                ? '明显'
+                : mood.intensity >= 1 / 3
+                  ? '渐淡'
+                  : '很轻'
+              : '';
           const meta = el('div', 'core-meta');
           metadata(meta, '此刻 · ' + mood.label + (intensity ? ' · ' + intensity : ''), mood.at);
           row.append(meta);
@@ -280,7 +340,8 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
           items.push(habit);
         }
         body.replaceChildren(...items);
-      }});
+      },
+    });
     projection.start();
     return projection.refresh;
   }
@@ -303,8 +364,13 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
       };
     }
     host.append(panel);
-    const projection = renderProjection({root: panel, body, context, load: () => call('life.memory.view', {roleId}),
-      emptyMessage: '自主记忆暂时读不到。', paint(data, {busy, change}) {
+    const projection = renderProjection({
+      root: panel,
+      body,
+      context,
+      load: () => call('life.memory.view', {roleId}),
+      emptyMessage: '自主记忆暂时读不到。',
+      paint(data, {busy, change}) {
         const list = el('div', 'core-list');
         const settings = el('label', 'core-memory-policy', '留存方式');
         const select = el('select');
@@ -325,7 +391,8 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
         };
         settings.append(select);
         for (const item of Array.isArray(data.items) ? data.items : []) {
-          if (!asId(item?.id) || !known(memoryStatuses, item.status) || item.roleId && item.roleId !== roleId) continue;
+          if (!asId(item?.id) || !known(memoryStatuses, item.status) || (item.roleId && item.roleId !== roleId))
+            continue;
           const row = el('article', 'core-row');
           row.dataset.coreMemoryRow = item.id;
           row.dataset.coreMemoryStatus = item.status;
@@ -345,15 +412,30 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
             control.dataset.coreFocus = focusKey('source');
             actions.append(bindRead(control, recordContext, open));
           }
-          if (!withdrawn && asId(item.sourceId)) addRead('核对原话', () => source(roleId, item.sourceId, recordContext));
-          else if (!withdrawn && asId(item.visitId)) addRead('查看离家回顾', () => visit(roleId, item.visitId, recordContext));
+          if (!withdrawn && asId(item.sourceId))
+            addRead('核对原话', () => source(roleId, item.sourceId, recordContext));
+          else if (!withdrawn && asId(item.visitId))
+            addRead('查看离家回顾', () => visit(roleId, item.visitId, recordContext));
           if (asId(item.reviewHash)) {
             const binding = {roleId, id: item.id, reviewHash: item.reviewHash};
-            const choices = item.status === 'pending' && data.canReview !== false ? [['accept', '确认保留'], ['skip', '跳过']]
-              : item.status === 'kept' && data.canForget !== false ? [['forget', '停用这条短记']] : [];
+            const choices =
+              item.status === 'pending' && data.canReview !== false
+                ? [
+                    ['accept', '确认保留'],
+                    ['skip', '跳过'],
+                  ]
+                : item.status === 'kept' && data.canForget !== false
+                  ? [['forget', '停用这条短记']]
+                  : [];
             for (const [action, label] of choices) {
-              const control = button(label, () => void (action === 'forget' ? change('life.memory.forget', binding)
-                : change('life.memory.review', {...binding, decision: action})), action === 'accept' ? 'primary' : 'quiet');
+              const control = button(
+                label,
+                () =>
+                  void (action === 'forget'
+                    ? change('life.memory.forget', binding)
+                    : change('life.memory.review', {...binding, decision: action})),
+                action === 'accept' ? 'primary' : 'quiet'
+              );
               control.dataset.coreMemoryAction = action;
               control.dataset.coreFocus = focusKey(action);
               control.disabled = busy || !canManage();
@@ -365,7 +447,8 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
         }
         if (!list.childElementCount) list.append(el('p', 'muted', '还没有自主提议或短记。'));
         body.replaceChildren(settings, el('p', 'muted', memoryModeHelp[mode] || '当前留存方式待核对。'), list);
-      }});
+      },
+    });
     projection.start();
     return projection.refresh;
   }
@@ -398,13 +481,28 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
       newer.disabled = true;
       void projection.refresh();
     }
-    for (const [id, label] of [['week', '按周'], ['month', '按月']]) {
-      const control = button(label, () => { if (choice.period !== id) choose(id, 0); }, 'quiet');
+    for (const [id, label] of [
+      ['week', '按周'],
+      ['month', '按月'],
+    ]) {
+      const control = button(
+        label,
+        () => {
+          if (choice.period !== id) choose(id, 0);
+        },
+        'quiet'
+      );
       control.dataset.coreDaysPeriod = id;
       buttons[id] = control;
       periodsBar.append(control);
     }
-    const newer = button('后一段', () => { if (choice.offset > 0) choose(choice.period, choice.offset - 1); }, 'quiet');
+    const newer = button(
+      '后一段',
+      () => {
+        if (choice.offset > 0) choose(choice.period, choice.offset - 1);
+      },
+      'quiet'
+    );
     const older = button('更早一段', () => choose(choice.period, choice.offset + 1), 'quiet');
     newer.dataset.coreDaysPage = 'newer';
     older.dataset.coreDaysPage = 'older';
@@ -413,63 +511,82 @@ export function createCoreEdition({call, el, button, canManage, notify, openChat
     function paintPosition() {
       panel.dataset.corePeriod = choice.period;
       panel.dataset.coreOffset = String(choice.offset);
-      for (const [id, control] of Object.entries(buttons)) control.setAttribute('aria-pressed', String(id === choice.period));
+      for (const [id, control] of Object.entries(buttons))
+        control.setAttribute('aria-pressed', String(id === choice.period));
     }
     header.append(title, periodsBar);
     footer.append(older, newer);
-    panel.append(header, el('p', 'muted core-days-hint', '按北京时间整理可回看的记录。稿件里的情节和小屋模拟各有标记。'), body, footer);
+    panel.append(
+      header,
+      el('p', 'muted core-days-hint', '按北京时间整理可回看的记录。稿件里的情节和小屋模拟各有标记。'),
+      body,
+      footer
+    );
     paintPosition();
     host.append(panel);
-    projection = renderProjection({root: panel, body, context, load: async () => {
-      const snapshot = choice;
-      const next = await call('life.days.view', {roleId, ...snapshot});
-      if (next?.period !== snapshot.period || next?.offset !== snapshot.offset) throw Error('回顾时段不符。');
-      return next;
-    }, emptyMessage: '这一期的记录暂时读不到。', paint(data) {
-      title.textContent = words(data.label) || '这一期';
-      const items = [];
-      const chronicle = Array.isArray(data.chronicle) ? data.chronicle.filter(text => typeof text === 'string' && text.trim()) : [];
-      if (chronicle.length) {
-        const list = el('ul', 'core-chronicle');
-        list.dataset.coreChronicle = '';
-        for (const text of chronicle) list.append(el('li', '', text));
-        items.push(list);
-      }
-      const list = el('div', 'core-list');
-      for (const item of Array.isArray(data.items) ? data.items : []) {
-        if (!asId(item?.id) || !known(dayKinds, item.kind) || item.roleId && item.roleId !== roleId) continue;
-        const row = el('article', 'core-row core-day');
-        row.dataset.coreDayRow = item.id;
-        row.dataset.coreDayKind = item.kind;
-        const meta = el('div', 'core-meta');
-        metadata(meta, dayKinds[item.kind], item.at);
-        row.append(meta, el('h3', 'core-record-title', words(item.title) || dayKinds[item.kind]));
-        if (words(item.text)) row.append(el('p', 'core-record-text', item.text));
-        const actions = el('div', 'core-actions');
-        const recordContext = {current: () => row.isConnected && context.current()};
-        function add(action, label, operation) {
-          const control = button(label, () => {}, 'quiet');
-          control.dataset.coreDayAction = action;
-          control.dataset.coreFocus = JSON.stringify([item.id, action]);
-          actions.append(bindRead(control, recordContext, operation));
+    projection = renderProjection({
+      root: panel,
+      body,
+      context,
+      load: async () => {
+        const snapshot = choice;
+        const next = await call('life.days.view', {roleId, ...snapshot});
+        if (next?.period !== snapshot.period || next?.offset !== snapshot.offset) throw Error('回顾时段不符。');
+        return next;
+      },
+      emptyMessage: '这一期的记录暂时读不到。',
+      paint(data) {
+        title.textContent = words(data.label) || '这一期';
+        const items = [];
+        const chronicle = Array.isArray(data.chronicle)
+          ? data.chronicle.filter(text => typeof text === 'string' && text.trim())
+          : [];
+        if (chronicle.length) {
+          const list = el('ul', 'core-chronicle');
+          list.dataset.coreChronicle = '';
+          for (const text of chronicle) list.append(el('li', '', text));
+          items.push(list);
         }
-        if (item.kind === 'story' && asId(item.storyId) && asId(item.taskId)) add('story', '打开原稿', () => draft(roleId, item.storyId, item.taskId, recordContext));
-        else if (item.kind === 'simulation' && asId(item.visitId)) add('visit', '查看离家回顾', () => visit(roleId, item.visitId, recordContext));
-        if (['chat', 'memory', 'home'].includes(item.kind) && asId(item.sourceId)) {
-          add('source', item.kind === 'home' ? '核对家事出处' : '查看出处', () => source(roleId, item.sourceId, recordContext));
-          if (item.room === 'desktop' && asId(item.conversationId) && asId(item.messageId)) {
-            add('chat', '定位原话', () => locateChat(roleId, item, recordContext));
+        const list = el('div', 'core-list');
+        for (const item of Array.isArray(data.items) ? data.items : []) {
+          if (!asId(item?.id) || !known(dayKinds, item.kind) || (item.roleId && item.roleId !== roleId)) continue;
+          const row = el('article', 'core-row core-day');
+          row.dataset.coreDayRow = item.id;
+          row.dataset.coreDayKind = item.kind;
+          const meta = el('div', 'core-meta');
+          metadata(meta, dayKinds[item.kind], item.at);
+          row.append(meta, el('h3', 'core-record-title', words(item.title) || dayKinds[item.kind]));
+          if (words(item.text)) row.append(el('p', 'core-record-text', item.text));
+          const actions = el('div', 'core-actions');
+          const recordContext = {current: () => row.isConnected && context.current()};
+          function add(action, label, operation) {
+            const control = button(label, () => {}, 'quiet');
+            control.dataset.coreDayAction = action;
+            control.dataset.coreFocus = JSON.stringify([item.id, action]);
+            actions.append(bindRead(control, recordContext, operation));
           }
+          if (item.kind === 'story' && asId(item.storyId) && asId(item.taskId))
+            add('story', '打开原稿', () => draft(roleId, item.storyId, item.taskId, recordContext));
+          else if (item.kind === 'simulation' && asId(item.visitId))
+            add('visit', '查看离家回顾', () => visit(roleId, item.visitId, recordContext));
+          if (['chat', 'memory', 'home'].includes(item.kind) && asId(item.sourceId)) {
+            add('source', item.kind === 'home' ? '核对家事出处' : '查看出处', () =>
+              source(roleId, item.sourceId, recordContext)
+            );
+            if (item.room === 'desktop' && asId(item.conversationId) && asId(item.messageId)) {
+              add('chat', '定位原话', () => locateChat(roleId, item, recordContext));
+            }
+          }
+          if (actions.childElementCount) row.append(actions);
+          list.append(row);
         }
-        if (actions.childElementCount) row.append(actions);
-        list.append(row);
-      }
-      if (!list.childElementCount) list.append(el('p', 'muted', '这一期暂无可回看的记录。'));
-      items.push(list);
-      newer.disabled = choice.offset === 0;
-      older.disabled = data.hasOlder !== true;
-      body.replaceChildren(...items);
-    }});
+        if (!list.childElementCount) list.append(el('p', 'muted', '这一期暂无可回看的记录。'));
+        items.push(list);
+        newer.disabled = choice.offset === 0;
+        older.disabled = data.hasOlder !== true;
+        body.replaceChildren(...items);
+      },
+    });
     projection.start();
     return projection.refresh;
   }

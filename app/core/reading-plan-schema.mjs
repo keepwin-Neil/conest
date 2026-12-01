@@ -1,13 +1,48 @@
-export const PLAN_COLUMNS={
-  reading_plans:['id','role_id','room','conversation_id','scene_id','scene_version','version','enabled','sources_json','times_json','daily_limit','cursor','observed_minute','updated'],
-  reading_slots:['id','plan_id','plan_version','role_id','day','time','source_id','source_url','baseline_id','task_id','root_id','state','charged','read_id','detail','created','ended']
+export const PLAN_COLUMNS = {
+  reading_plans: [
+    'id',
+    'role_id',
+    'room',
+    'conversation_id',
+    'scene_id',
+    'scene_version',
+    'version',
+    'enabled',
+    'sources_json',
+    'times_json',
+    'daily_limit',
+    'cursor',
+    'observed_minute',
+    'updated',
+  ],
+  reading_slots: [
+    'id',
+    'plan_id',
+    'plan_version',
+    'role_id',
+    'day',
+    'time',
+    'source_id',
+    'source_url',
+    'baseline_id',
+    'task_id',
+    'root_id',
+    'state',
+    'charged',
+    'read_id',
+    'detail',
+    'created',
+    'ended',
+  ],
 };
-export function interruptedReading(attempts){
-  const unknown=attempts.some(a=>a.state==='unknown'||a.state==='submitted');
-  const charged=unknown||attempts.some(a=>['succeeded','rejected'].includes(a.state)||JSON.parse(a.evidence_json||'{}').dns>0);
-  return {state:unknown?'unknown':charged?'failed':'skipped',charged:+charged};
+export function interruptedReading(attempts) {
+  const unknown = attempts.some(a => a.state === 'unknown' || a.state === 'submitted');
+  const charged =
+    unknown ||
+    attempts.some(a => ['succeeded', 'rejected'].includes(a.state) || JSON.parse(a.evidence_json || '{}').dns > 0);
+  return {state: unknown ? 'unknown' : charged ? 'failed' : 'skipped', charged: +charged};
 }
-export const PLAN_SQL=`
+export const PLAN_SQL = `
 CREATE TABLE reading_plans(id TEXT PRIMARY KEY NOT NULL,role_id TEXT NOT NULL UNIQUE REFERENCES roles(id),room TEXT NOT NULL,conversation_id TEXT NOT NULL REFERENCES conversations(id),scene_id TEXT NOT NULL REFERENCES scenes(id),scene_version INTEGER NOT NULL,version INTEGER NOT NULL CHECK(version>=1),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),sources_json TEXT NOT NULL,times_json TEXT NOT NULL,daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 1 AND 6),cursor INTEGER NOT NULL CHECK(cursor>=0),observed_minute INTEGER NOT NULL,updated INTEGER NOT NULL);
 CREATE TRIGGER reading_plan_no_replace BEFORE INSERT ON reading_plans WHEN EXISTS(SELECT 1 FROM reading_plans WHERE id=NEW.id OR role_id=NEW.role_id) BEGIN SELECT RAISE(ABORT,'reading plan exists'); END;
 CREATE TRIGGER reading_plan_authority BEFORE UPDATE ON reading_plans WHEN NEW.version>OLD.version+1 OR ((NEW.enabled<>OLD.enabled OR NEW.scene_version<>OLD.scene_version OR NEW.sources_json<>OLD.sources_json OR NEW.times_json<>OLD.times_json OR NEW.daily_limit<>OLD.daily_limit) AND NEW.version<>OLD.version+1) BEGIN SELECT RAISE(ABORT,'reading plan authority must be versioned'); END;

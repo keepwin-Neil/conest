@@ -22,8 +22,15 @@ const messages = Object.freeze({
   VOICE_BUSY: '已有一项本机语音操作正在进行。',
   VOICE_CLOSED: '本机语音窗口已关闭。',
 });
-const workerCodes = new Set(['VOICE_COMPONENT', 'VOICE_NO_RECOGNIZER', 'VOICE_NO_VOICE',
-  'VOICE_INPUT_DEVICE', 'VOICE_OUTPUT_DEVICE', 'VOICE_NO_SPEECH', 'VOICE_ENGINE']);
+const workerCodes = new Set([
+  'VOICE_COMPONENT',
+  'VOICE_NO_RECOGNIZER',
+  'VOICE_NO_VOICE',
+  'VOICE_INPUT_DEVICE',
+  'VOICE_OUTPUT_DEVICE',
+  'VOICE_NO_SPEECH',
+  'VOICE_ENGINE',
+]);
 const voiceError = code => Object.assign(new Error(messages[code]), {code});
 
 // An immutable script ships with the adapter. `-Command` is always this
@@ -143,7 +150,9 @@ function decodeResponse(buffers) {
   try {
     const output = new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(buffers));
     reply = JSON.parse(output);
-  } catch { throw voiceError('VOICE_PROTOCOL'); }
+  } catch {
+    throw voiceError('VOICE_PROTOCOL');
+  }
   if (reply?.format !== 1 || typeof reply.ok !== 'boolean') throw voiceError('VOICE_PROTOCOL');
   if (!reply.ok) {
     if (!workerCodes.has(reply.code)) throw voiceError('VOICE_PROTOCOL');
@@ -153,27 +162,52 @@ function decodeResponse(buffers) {
 }
 
 /** `spawnChild`, `platform`, `env` and `timeouts` are trusted host-side seams only. */
-export function createFriendVoice({onChange, spawnChild = spawn, platform = process.platform, env = process.env, timeouts = {}} = {}) {
+export function createFriendVoice({
+  onChange,
+  spawnChild = spawn,
+  platform = process.platform,
+  env = process.env,
+  timeouts = {},
+} = {}) {
   const settings = {...deadlines, ...timeouts};
   for (const kind of Object.keys(deadlines)) {
-    if (!Number.isSafeInteger(settings[kind]) || settings[kind] < 1 || settings[kind] > 120_000) throw voiceError('VOICE_ARGUMENTS');
+    if (!Number.isSafeInteger(settings[kind]) || settings[kind] < 1 || settings[kind] > 120_000)
+      throw voiceError('VOICE_ARGUMENTS');
   }
   const launch = windowsProcess(platform, env);
-  const capability = {recognition: launch ? 'unchecked' : 'unavailable', synthesis: launch ? 'unchecked' : 'unavailable',
-    recognitionLocale: null, synthesisLocale: null};
-  let active = null, closing = false, reason = launch ? null : messages.VOICE_UNAVAILABLE;
+  const capability = {
+    recognition: launch ? 'unchecked' : 'unavailable',
+    synthesis: launch ? 'unchecked' : 'unavailable',
+    recognitionLocale: null,
+    synthesisLocale: null,
+  };
+  let active = null,
+    closing = false,
+    reason = launch ? null : messages.VOICE_UNAVAILABLE;
 
-  const status = () => Object.freeze({state: active ? active.cancelCode ? 'stopping' : stateFor[active.kind] : closing ? 'closed' : 'idle',
-    ...capability, ...(reason ? {reason} : {})});
-  const changed = () => { try { onChange?.(status()); } catch { /* UI notification does not own the worker. */ } };
+  const status = () =>
+    Object.freeze({
+      state: active ? (active.cancelCode ? 'stopping' : stateFor[active.kind]) : closing ? 'closed' : 'idle',
+      ...capability,
+      ...(reason ? {reason} : {}),
+    });
+  const changed = () => {
+    try {
+      onChange?.(status());
+    } catch {
+      /* UI notification does not own the worker. */
+    }
+  };
   const setAvailability = (name, locale) => {
     capability[name] = locale ? 'available' : 'unavailable';
     capability[name + 'Locale'] = locale;
   };
   const settleCapability = (kind, reply, failure) => {
     if (failure) {
-      if (failure.code === 'VOICE_COMPONENT') { setAvailability('recognition', null); setAvailability('synthesis', null); }
-      else if (failure.code === 'VOICE_NO_RECOGNIZER') setAvailability('recognition', null);
+      if (failure.code === 'VOICE_COMPONENT') {
+        setAvailability('recognition', null);
+        setAvailability('synthesis', null);
+      } else if (failure.code === 'VOICE_NO_RECOGNIZER') setAvailability('recognition', null);
       else if (failure.code === 'VOICE_NO_VOICE') setAvailability('synthesis', null);
       reason = failure.code === 'VOICE_STOPPED' ? null : failure.message;
       return;
@@ -181,7 +215,11 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
     if (kind === 'probe') {
       setAvailability('recognition', reply.recognitionLocale);
       setAvailability('synthesis', reply.synthesisLocale);
-      reason = !reply.recognitionLocale ? messages.VOICE_NO_RECOGNIZER : !reply.synthesisLocale ? messages.VOICE_NO_VOICE : null;
+      reason = !reply.recognitionLocale
+        ? messages.VOICE_NO_RECOGNIZER
+        : !reply.synthesisLocale
+          ? messages.VOICE_NO_VOICE
+          : null;
     } else {
       setAvailability(kind === 'listen' ? 'recognition' : 'synthesis', reply.locale);
       reason = null;
@@ -208,7 +246,11 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
     }
     if (first) changed();
     if (!job.closed) {
-      try { job.child.kill('SIGKILL'); } catch { /* Wait for close or report that exit is unconfirmed. */ }
+      try {
+        job.child.kill('SIGKILL');
+      } catch {
+        /* Wait for close or report that exit is unconfirmed. */
+      }
     }
     return job.reaped;
   };
@@ -223,7 +265,10 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
     let child;
     try {
       child = spawnChild(launch.binary, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Sta', '-Command', worker], {
-        windowsHide: true, shell: false, env: launch.env, stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        shell: false,
+        env: launch.env,
+        stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch {
       const error = voiceError('VOICE_COMPONENT');
@@ -232,24 +277,37 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
       throw error;
     }
     let acknowledgeExit, accept, reject;
-    const exited = new Promise(resolve => { acknowledgeExit = resolve; });
-    const result = new Promise((resolve, deny) => { accept = resolve; reject = deny; });
+    const exited = new Promise(resolve => {
+      acknowledgeExit = resolve;
+    });
+    const result = new Promise((resolve, deny) => {
+      accept = resolve;
+      reject = deny;
+    });
     const job = {kind, child, exited, reject, closed: false, cancelCode: null};
     active = job;
     reason = null;
     const output = [];
-    let bytes = 0, childError = null;
-    child.on('error', error => { childError = error; });
+    let bytes = 0,
+      childError = null;
+    child.on('error', error => {
+      childError = error;
+    });
     // An early process error can close the read end before stdin.end().
     child.stdin.on('error', () => {});
     child.stderr.on('error', () => {});
     child.stderr.resume();
-    child.stdout.on('error', () => { void terminate(job, 'VOICE_PROTOCOL'); });
+    child.stdout.on('error', () => {
+      void terminate(job, 'VOICE_PROTOCOL');
+    });
     child.stdout.on('data', chunk => {
       if (job.cancelCode) return;
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       bytes += buffer.length;
-      if (bytes > MAX_RESPONSE_BYTES) { void terminate(job, 'VOICE_PROTOCOL'); return; }
+      if (bytes > MAX_RESPONSE_BYTES) {
+        void terminate(job, 'VOICE_PROTOCOL');
+        return;
+      }
       output.push(buffer);
     });
     child.once('close', code => {
@@ -264,13 +322,24 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
         if (childError || code !== 0) throw voiceError('VOICE_ENGINE');
         reply = decodeResponse(output);
         if (kind === 'probe') {
-          if (![reply.recognitionLocale, reply.synthesisLocale].every(locale => locale === null || validLocale(locale))) throw voiceError('VOICE_PROTOCOL');
+          if (![reply.recognitionLocale, reply.synthesisLocale].every(locale => locale === null || validLocale(locale)))
+            throw voiceError('VOICE_PROTOCOL');
         } else {
           if (!validLocale(reply.locale)) throw voiceError('VOICE_PROTOCOL');
-          if (kind === 'listen' && (!plainText(reply.text) || !reply.text.trim() || reply.text.length > 1000 ||
-              !Number.isFinite(reply.confidence) || reply.confidence < 0 || reply.confidence > 1)) throw voiceError('VOICE_PROTOCOL');
+          if (
+            kind === 'listen' &&
+            (!plainText(reply.text) ||
+              !reply.text.trim() ||
+              reply.text.length > 1000 ||
+              !Number.isFinite(reply.confidence) ||
+              reply.confidence < 0 ||
+              reply.confidence > 1)
+          )
+            throw voiceError('VOICE_PROTOCOL');
         }
-      } catch (error) { failure = error; }
+      } catch (error) {
+        failure = error;
+      }
       settleCapability(kind, reply, failure);
       const current = status();
       acknowledgeExit();
@@ -279,12 +348,16 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
       else accept(current);
       changed();
     });
-    job.timer = setTimeout(() => { void terminate(job, 'VOICE_TIMEOUT'); }, settings[kind]);
+    job.timer = setTimeout(() => {
+      void terminate(job, 'VOICE_TIMEOUT');
+    }, settings[kind]);
     changed();
     try {
       if (job.cancelCode) child.stdin.end();
       else child.stdin.end(JSON.stringify({operation: kind, ...(kind === 'speak' ? {text} : {})}) + '\n', 'utf8');
-    } catch { void terminate(job, 'VOICE_ENGINE'); }
+    } catch {
+      void terminate(job, 'VOICE_ENGINE');
+    }
     return result;
   };
 
@@ -293,8 +366,9 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
     async probe() {
       requireIdle();
       if (!launch) return status();
-      try { return await perform('probe'); }
-      catch (error) {
+      try {
+        return await perform('probe');
+      } catch (error) {
         if (error.code !== 'VOICE_COMPONENT') throw error;
         return status();
       }
@@ -303,17 +377,25 @@ export function createFriendVoice({onChange, spawnChild = spawn, platform = proc
     async speak(args) {
       if (!args || typeof args !== 'object' || Reflect.ownKeys(args).length !== 1) throw voiceError('VOICE_ARGUMENTS');
       const text = Object.getOwnPropertyDescriptor(args, 'text')?.value;
-      if (!plainText(text) || !text.trim() || text.length > 2 * FRIEND_VOICE_MAX_TEXT ||
-          [...text.trim()].length > FRIEND_VOICE_MAX_TEXT) throw voiceError('VOICE_ARGUMENTS');
+      if (
+        !plainText(text) ||
+        !text.trim() ||
+        text.length > 2 * FRIEND_VOICE_MAX_TEXT ||
+        [...text.trim()].length > FRIEND_VOICE_MAX_TEXT
+      )
+        throw voiceError('VOICE_ARGUMENTS');
       return perform('speak', text.trim());
     },
     async stop() {
-      if (active && !await terminate(active, 'VOICE_STOPPED')) throw voiceError('VOICE_STOP_TIMEOUT');
+      if (active && !(await terminate(active, 'VOICE_STOPPED'))) throw voiceError('VOICE_STOP_TIMEOUT');
       return status();
     },
     async close() {
-      if (!closing) { closing = true; if (!active) changed(); }
-      if (active && !await terminate(active, 'VOICE_STOPPED')) throw voiceError('VOICE_STOP_TIMEOUT');
+      if (!closing) {
+        closing = true;
+        if (!active) changed();
+      }
+      if (active && !(await terminate(active, 'VOICE_STOPPED'))) throw voiceError('VOICE_STOP_TIMEOUT');
       return status();
     },
   });

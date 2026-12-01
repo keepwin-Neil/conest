@@ -16,36 +16,60 @@ const error = (code, message) => Object.assign(Error(message), {code});
 export function readFriendCoopKit(localAppData) {
   if (!localAppData || !path.isAbsolute(localAppData)) return null;
   try {
-    const kit = path.join(localAppData, 'Programs', 'Coopanion', 'resources', 'app', 'node_modules', 'cortico-world-desktop-pet', 'web');
+    const kit = path.join(
+      localAppData,
+      'Programs',
+      'Coopanion',
+      'resources',
+      'app',
+      'node_modules',
+      'cortico-world-desktop-pet',
+      'web'
+    );
     const files = new Map();
     for (const [name, expected] of Object.entries(coopFiles)) {
-      const file = path.join(kit, name), details = fs.lstatSync(file);
-      if (!details.isFile() || details.nlink !== 1 || details.size > 128 * 1024 ||
-          path.relative(file, fs.realpathSync.native(file)) !== '') return null;
+      const file = path.join(kit, name),
+        details = fs.lstatSync(file);
+      if (
+        !details.isFile() ||
+        details.nlink !== 1 ||
+        details.size > 128 * 1024 ||
+        path.relative(file, fs.realpathSync.native(file)) !== ''
+      )
+        return null;
       const bytes = fs.readFileSync(file);
       if (createHash('sha256').update(bytes).digest('hex') !== expected) return null;
       files.set(name, bytes);
     }
     return files;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /** Serialize the three views of the one desktop partner, not three actors. */
 export function createFriendPetModes({studio, window, drivers, available}) {
-  let tail = Promise.resolve(), closing = false, closingPromise;
+  let tail = Promise.resolve(),
+    closing = false,
+    closingPromise;
   const getSelection = () => {
     const saved = studio.db.setting(selectionKey, 'desktop');
     return modes.includes(saved) ? saved : 'desktop';
   };
   const current = () => modes.find(mode => drivers[mode]?.status().visible) ?? null;
   const ready = mode => !!(drivers[mode] && available(mode));
-  const notify = () => { if (!closing && !studio.closed) studio.update(); };
+  const notify = () => {
+    if (!closing && !studio.closed) studio.update();
+  };
   const assertOpen = () => {
     if (closing || studio.closed) throw error('PET_CLOSED', '桌面伙伴正在关闭。');
   };
 
   function enqueue(operation) {
-    const pending = tail.then(async () => { assertOpen(); return operation(); });
+    const pending = tail.then(async () => {
+      assertOpen();
+      return operation();
+    });
     tail = pending.catch(() => {});
     return pending;
   }
@@ -53,8 +77,14 @@ export function createFriendPetModes({studio, window, drivers, available}) {
   function status() {
     const active = current();
     const selected = getSelection();
-    return {selected, active, visible: !!active, open: modes.some(mode => !!drivers[mode]?.status().open),
-      mainVisible: !window.isDestroyed() && window.isVisible(), available: Object.fromEntries(modes.map(mode => [mode, ready(mode)]))};
+    return {
+      selected,
+      active,
+      visible: !!active,
+      open: modes.some(mode => !!drivers[mode]?.status().open),
+      mainVisible: !window.isDestroyed() && window.isVisible(),
+      available: Object.fromEntries(modes.map(mode => [mode, ready(mode)])),
+    };
   }
 
   async function show(mode, restore = false) {
@@ -69,15 +99,25 @@ export function createFriendPetModes({studio, window, drivers, available}) {
       const driver = drivers[mode];
       const result = await (restore && driver.restore ? driver.restore() : driver.open());
       if (!result?.visible) throw error('PET_START', '桌面伙伴未确认显示，请再试一次。');
-      try { assertOpen();studio.db.assertWritable('显示桌面伙伴'); }
-      catch (cause) { await driver.close();throw cause; }
+      try {
+        assertOpen();
+        studio.db.assertWritable('显示桌面伙伴');
+      } catch (cause) {
+        await driver.close();
+        throw cause;
+      }
     } catch (cause) {
       // A failed switch is not an appearance change. Restore the previous view.
       if (!closing && old && old !== mode && ready(old)) {
-        try { studio.db.assertWritable('恢复原桌宠外观');await drivers[old].open(); }
-        catch { /* The original failure remains visible. */ }
+        try {
+          studio.db.assertWritable('恢复原桌宠外观');
+          await drivers[old].open();
+        } catch {
+          /* The original failure remains visible. */
+        }
       }
-      notify();throw cause;
+      notify();
+      throw cause;
     }
   }
 
@@ -87,7 +127,8 @@ export function createFriendPetModes({studio, window, drivers, available}) {
       const selected = getSelection();
       await show(ready(selected) ? selected : 'desktop', restore);
       if (hideMain && current() && !window.isDestroyed()) window.hide();
-      notify();return status();
+      notify();
+      return status();
     });
   }
 
@@ -96,9 +137,11 @@ export function createFriendPetModes({studio, window, drivers, available}) {
       studio.db.assertWritable('切换桌面伙伴');
       if (!modes.includes(mode) || !ready(mode)) throw error('PET_MODE_UNAVAILABLE', '桌宠模式暂未就绪。');
       if (current() && current() !== mode) await show(mode);
-      assertOpen();studio.db.assertWritable('切换桌面伙伴');
+      assertOpen();
+      studio.db.assertWritable('切换桌面伙伴');
       studio.db.setSetting(selectionKey, mode);
-      notify();return status();
+      notify();
+      return status();
     });
   }
 
@@ -110,7 +153,11 @@ export function createFriendPetModes({studio, window, drivers, available}) {
   }
 
   function stop() {
-    return enqueue(async () => { await hideAll(); notify();return status(); });
+    return enqueue(async () => {
+      await hideAll();
+      notify();
+      return status();
+    });
   }
 
   function close() {

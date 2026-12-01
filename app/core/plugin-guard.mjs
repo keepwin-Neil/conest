@@ -21,7 +21,17 @@ export class PluginGuard {
     isBlocked = null,
     log = () => {},
   }) {
-    Object.assign(this, {hostPath, pluginsDir, nodePath, timeoutMs, maxFailures, openMs, restartDelayMs, isBlocked, log});
+    Object.assign(this, {
+      hostPath,
+      pluginsDir,
+      nodePath,
+      timeoutMs,
+      maxFailures,
+      openMs,
+      restartDelayMs,
+      isBlocked,
+      log,
+    });
     this.child = null;
     this.ready = null;
     this.state = STATE.stopped;
@@ -117,11 +127,21 @@ export class PluginGuard {
     this.child = null;
     this.ready = null;
     if (!child) return;
-    try { child.stdin?.destroy(); } catch {}
-    try { child.stdout?.destroy(); } catch {}
-    try { child.stderr?.destroy(); } catch {}
-    try { child.kill('SIGKILL'); } catch {}
-    try { child.unref?.(); } catch {}
+    try {
+      child.stdin?.destroy();
+    } catch {}
+    try {
+      child.stdout?.destroy();
+    } catch {}
+    try {
+      child.stderr?.destroy();
+    } catch {}
+    try {
+      child.kill('SIGKILL');
+    } catch {}
+    try {
+      child.unref?.();
+    } catch {}
   }
 
   _trip() {

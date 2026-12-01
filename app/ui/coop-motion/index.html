@@ -1,20 +1,29 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>共栖 · B 版桌宠</title>
-  <link rel="stylesheet" href="./motion.css">
-</head>
-<body>
-  <div id="stage" role="button" tabindex="0" aria-label="小鲸鱼 · 打开私聊" aria-describedby="status"></div>
-  <p id="status" role="status" class="hint">正在唤醒小鲸鱼…</p>
-  <div class="tools" role="group" aria-label="桌宠试用">
-    <button id="roundtrip" type="button" class="primary" title="走到另一边，转身后走回来" disabled><span class="icon path" aria-hidden="true">⇄</span>试走一来回</button>
-    <button id="look" type="button" title="停下来看你" disabled><span class="icon eye-icon" aria-hidden="true"></span>看我</button>
-    <button id="close" type="button" title="收起 B 版桌宠"><span class="icon minus" aria-hidden="true"></span>收起</button>
-  </div>
-  <script type="module" src="./desktop.mjs"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>共栖 · B 版桌宠</title>
+    <link rel="stylesheet" href="./motion.css" />
+  </head>
+  <body>
+    <div id="stage" role="button" tabindex="0" aria-label="小鲸鱼 · 打开私聊" aria-describedby="status"></div>
+    <p id="status" role="status" class="hint">正在唤醒小鲸鱼…</p>
+    <div class="tools" role="group" aria-label="桌宠试用">
+      <button id="roundtrip" type="button" class="primary" title="走到另一边，转身后走回来" disabled>
+        <span class="icon path" aria-hidden="true">⇄</span>试走一来回
+      </button>
+      <button id="look" type="button" title="停下来看你" disabled>
+        <span class="icon eye-icon" aria-hidden="true"></span>看我
+      </button>
+      <button id="close" type="button" title="收起 B 版桌宠">
+        <span class="icon minus" aria-hidden="true"></span>收起
+      </button>
+    </div>
+    <script type="module" src="./desktop.mjs"></script>
+  </body>
 </html>

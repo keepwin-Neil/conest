@@ -11,17 +11,24 @@ export class LocalError extends Error {
   }
 }
 
-export const isRecord = value => value !== null && typeof value === 'object' &&
-  [Object.prototype, null].includes(Object.getPrototypeOf(value));
-export const hasOnly = (record, allowed) => Reflect.ownKeys(record).every(key =>
-  allowed.includes(key) && Object.hasOwn(Object.getOwnPropertyDescriptor(record, key), 'value'));
-export const exactFields = (record, fields) => isRecord(record) &&
-  Reflect.ownKeys(record).length === fields.length && hasOnly(record, fields);
+export const isRecord = value =>
+  value !== null && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+export const hasOnly = (record, allowed) =>
+  Reflect.ownKeys(record).every(
+    key => allowed.includes(key) && Object.hasOwn(Object.getOwnPropertyDescriptor(record, key), 'value')
+  );
+export const exactFields = (record, fields) =>
+  isRecord(record) && Reflect.ownKeys(record).length === fields.length && hasOnly(record, fields);
 export const failure = (id, error) => ({id, ok: false, error: {code: error.code, message: error.message}});
-export const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[^A-Za-z0-9._:-]/u.test(value);
-export const validRequestId = value => validId(value) || Number.isSafeInteger(value) && value >= 0;
+export const validId = value =>
+  typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[^A-Za-z0-9._:-]/u.test(value);
+export const validRequestId = value => validId(value) || (Number.isSafeInteger(value) && value >= 0);
 
-const methods = new Map([['turn.submit', 'submit'], ['turn.status', 'status'], ['turn.read', 'read']]);
+const methods = new Map([
+  ['turn.submit', 'submit'],
+  ['turn.status', 'status'],
+  ['turn.read', 'read'],
+]);
 export const isTurnMethod = method => methods.has(method);
 const methodNotAllowed = () => new LocalError('METHOD_NOT_ALLOWED', '仅接受 turn.submit、turn.status 和 turn.read。');
 const turnFailure = () => new LocalError('TURN_ERROR', '核心回合请求未完成。');
@@ -31,16 +38,27 @@ const badJson = () => new LocalError('INVALID_JSON', '请发送一行有效的 J
 
 export function turnParams(method, params) {
   if (!isRecord(params)) throw new LocalError('BAD_PARAMS', 'params 须是 JSON 对象。');
-  if (method === 'turn.submit' && exactFields(params, ['submissionId', 'text']) && validId(params.submissionId) &&
-      typeof params.text === 'string' && params.text.length <= 10000 && params.text.trim() &&
-      params.text.isWellFormed() && !params.text.includes('\0')) {
+  if (
+    method === 'turn.submit' &&
+    exactFields(params, ['submissionId', 'text']) &&
+    validId(params.submissionId) &&
+    typeof params.text === 'string' &&
+    params.text.length <= 10000 &&
+    params.text.trim() &&
+    params.text.isWellFormed() &&
+    !params.text.includes('\0')
+  ) {
     return {submissionId: params.submissionId, text: params.text};
   }
   if (method === 'turn.status' && exactFields(params, [])) return {};
   if (method === 'turn.status' && exactFields(params, ['submissionId']) && validId(params.submissionId)) {
     return {submissionId: params.submissionId};
   }
-  if ((method === 'turn.status' || method === 'turn.read') && exactFields(params, ['turnId']) && validId(params.turnId)) {
+  if (
+    (method === 'turn.status' || method === 'turn.read') &&
+    exactFields(params, ['turnId']) &&
+    validId(params.turnId)
+  ) {
     return {turnId: params.turnId};
   }
   throw new LocalError('BAD_PARAMS', '本方法的回合参数格式无效。');
@@ -75,7 +93,9 @@ function coreFailure(error) {
   try {
     const code = Object.getOwnPropertyDescriptor(error, 'code')?.value;
     if (coreMessages.has(code)) return new LocalError(code, coreMessages.get(code));
-  } catch { /* Do not expose an internal error or its fields. */ }
+  } catch {
+    /* Do not expose an internal error or its fields. */
+  }
   return turnFailure();
 }
 
@@ -181,14 +201,30 @@ export function abortable(work, signal) {
     const onAbort = () => reject(signal.reason);
     const detach = () => signal.removeEventListener('abort', onAbort);
     signal.addEventListener('abort', onAbort, {once: true});
-    Promise.resolve(work).then(value => { detach(); resolve(value); }, error => { detach(); reject(error); });
-    if (signal.aborted) { detach(); onAbort(); }
+    Promise.resolve(work).then(
+      value => {
+        detach();
+        resolve(value);
+      },
+      error => {
+        detach();
+        reject(error);
+      }
+    );
+    if (signal.aborted) {
+      detach();
+      onAbort();
+    }
   });
 }
 
 export function encodeFrame(value, limit) {
   let json;
-  try { json = JSON.stringify(value); } catch { throw badJson(); }
+  try {
+    json = JSON.stringify(value);
+  } catch {
+    throw badJson();
+  }
   if (typeof json !== 'string') throw badJson();
   if (Buffer.byteLength(json, 'utf8') > limit) throw longFrame();
   return Buffer.from(json + '\n', 'utf8');
@@ -197,9 +233,12 @@ export function encodeFrame(value, limit) {
 export function writeFrameBytes(stream, frame, signal) {
   // Await the write callback so a slow consumer applies backpressure.
   signal.throwIfAborted();
-  return abortable(new Promise((resolve, reject) => {
-    stream.write(frame, error => error ? reject(error) : resolve());
-  }), signal);
+  return abortable(
+    new Promise((resolve, reject) => {
+      stream.write(frame, error => (error ? reject(error) : resolve()));
+    }),
+    signal
+  );
 }
 
 export function writeFrame(stream, value, limit, signal) {

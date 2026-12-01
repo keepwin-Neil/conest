@@ -19,9 +19,13 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
 const SEATS = ['mom', 'dragon', 'fish'];
 
-const usableRoleId = value => typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/u.test(value);
+const usableRoleId = value =>
+  typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/u.test(value);
 const token = value => typeof value === 'string' && UUID.test(value);
-const localPath = value => typeof value === 'string' && path.isAbsolute(value) && !value.includes('\0') &&
+const localPath = value =>
+  typeof value === 'string' &&
+  path.isAbsolute(value) &&
+  !value.includes('\0') &&
   (process.platform !== 'win32' || (/^[a-z]:[\\/]/iu.test(value) && !value.slice(2).includes(':')));
 
 async function readChosenImage(filename) {
@@ -47,7 +51,9 @@ async function readChosenImage(filename) {
       }
       if (length !== info.size) throw new Error('选择的图片发生变化，请重新选择。');
       return result.subarray(0, length);
-    } finally { await fd.close(); }
+    } finally {
+      await fd.close();
+    }
   } catch (error) {
     if (error.code) throw new Error('这张图片读取失败，请重新选择本地副本。');
     throw error;
@@ -64,8 +70,11 @@ export async function normalizePortrait(bytes) {
     await validateStaticImage(bytes, type);
     // Re-encode pixels; do not copy EXIF, filenames, GPS or other source metadata.
     const scaled = await sharp(bytes, {limitInputPixels: MAX_PIXELS, failOn: 'warning'})
-      .autoOrient().resize(SIZE, SIZE, {fit: 'cover', position: 'centre'})
-      .toColourspace('srgb').webp({quality: 88, alphaQuality: 85}).toBuffer();
+      .autoOrient()
+      .resize(SIZE, SIZE, {fit: 'cover', position: 'centre'})
+      .toColourspace('srgb')
+      .webp({quality: 88, alphaQuality: 85})
+      .toBuffer();
     if (!scaled.length || scaled.length > MAX_RESULT_BYTES) throw new Error('Output limit');
     return scaled.toString('base64');
   } catch {
@@ -103,14 +112,27 @@ export function createPortraitService({studio, dialog, window, now = Date.now}) 
     FROM settings WHERE key GLOB ?`);
   const revisionOf = key => {
     let item;
-    try { item = store.setting(key, null); } catch { return null; }
-    return item?.format === 1 && token(item.revision) && typeof item.webp === 'string' &&
-      item.webp.length > 0 && item.webp.length <= MAX_STORED_CHARS ? item.revision : null;
+    try {
+      item = store.setting(key, null);
+    } catch {
+      return null;
+    }
+    return item?.format === 1 &&
+      token(item.revision) &&
+      typeof item.webp === 'string' &&
+      item.webp.length > 0 &&
+      item.webp.length <= MAX_STORED_CHARS
+      ? item.revision
+      : null;
   };
   function readOnly() {
-    return !!(studio.closed || window?.isDestroyed?.() || store.recoveryStatus()?.isolated ||
+    return !!(
+      studio.closed ||
+      window?.isDestroyed?.() ||
+      store.recoveryStatus()?.isolated ||
       store.setting('safe.mode', null)?.active === true ||
-      (store.setting('offline.profile', null) && !studio.simulation?.active()));
+      (store.setting('offline.profile', null) && !studio.simulation?.active())
+    );
   }
   function assertEditable() {
     if (readOnly()) throw new Error('这份资料当前只供查看。回到日用档后可以更换。');
@@ -124,7 +146,12 @@ export function createPortraitService({studio, dialog, window, now = Date.now}) 
     summary() {
       const roles = [];
       let brand = null;
-      const roleIds = new Set(store.db.prepare('SELECT id FROM roles').all().map(row => row.id));
+      const roleIds = new Set(
+        store.db
+          .prepare('SELECT id FROM roles')
+          .all()
+          .map(row => row.id)
+      );
       for (const {key, revision} of revisions.all(PORTRAIT_PREFIX + '*')) {
         if (!token(revision)) continue;
         if (key === BRAND_KEY) brand = revision;
@@ -133,7 +160,8 @@ export function createPortraitService({studio, dialog, window, now = Date.now}) 
           if (roleIds.has(roleId)) roles.push({roleId, revision});
         }
       }
-      const seats = (studio.family.record()?.members || []).filter(member => roleIds.has(member.id) && SEATS.includes(member.key))
+      const seats = (studio.family.record()?.members || [])
+        .filter(member => roleIds.has(member.id) && SEATS.includes(member.key))
         .map(({id, key}) => ({id, key}));
       return {brand, roles, seats, readOnly: readOnly()};
     },
@@ -143,8 +171,13 @@ export function createPortraitService({studio, dialog, window, now = Date.now}) 
       const record = store.setting(target.key, null);
       if (record.webp.length % 4 || !BASE64.test(record.webp)) return null;
       const bytes = Buffer.from(record.webp, 'base64');
-      if (bytes.length > MAX_RESULT_BYTES || bytes.length < 16 || bytes.toString('ascii', 0, 4) !== 'RIFF' ||
-        bytes.toString('ascii', 8, 12) !== 'WEBP') return null;
+      if (
+        bytes.length > MAX_RESULT_BYTES ||
+        bytes.length < 16 ||
+        bytes.toString('ascii', 0, 4) !== 'RIFF' ||
+        bytes.toString('ascii', 8, 12) !== 'WEBP'
+      )
+        return null;
       return publicImage(record);
     },
     async pick(args) {
@@ -169,7 +202,9 @@ export function createPortraitService({studio, dialog, window, now = Date.now}) 
         const ticket = randomUUID();
         drafts.set(ticket, {key: target.key, webp: normalized, previous: revision, expires: now() + DRAFT_TTL});
         return {ticket, image: IMAGE_PREFIX + normalized};
-      } finally { pickerBusy = false; }
+      } finally {
+        pickerBusy = false;
+      }
     },
     save(args) {
       const target = apiTarget(store, args, ['ticket']);

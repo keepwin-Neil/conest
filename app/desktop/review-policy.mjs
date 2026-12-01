@@ -8,10 +8,9 @@ import {modelBase} from '../core/model.mjs';
 import {createContinuityService, isDraftRevision, PRIVATE_READ_METHODS} from './continuity-service.mjs';
 import {createPortraitService} from './portrait-service.mjs';
 
-const dailyMethods = new Map([
-  ...Object.entries(PRIVATE_READ_METHODS), ['private.draft.put','putDraft'],
-]);
-const originalTrialReads = new Set(`
+const dailyMethods = new Map([...Object.entries(PRIVATE_READ_METHODS), ['private.draft.put', 'putDraft']]);
+const originalTrialReads = new Set(
+  `
   snapshot history family.view family.notes family.note.view family.note.source
   group.list group.view group.participant.ownerInfo group.share.ownerList
   story.view story.homeResume story.draft memory.source memory.candidates memory.candidate.source
@@ -19,32 +18,61 @@ const originalTrialReads = new Set(`
   life.state.view life.memory.view life.days.view
   integration.view pets.status portraits.read model.requests recall.mode recall.basis recall.source
   runtime.status maintenance.status maintenance.withdrawals.status safe.status
-`.trim().split(/\s+/u));
+`
+    .trim()
+    .split(/\s+/u)
+);
 const originalTrialControls = new Set([
-  'home.away.leave', 'home.away.return', 'integration.move', 'pets.native', 'pets.open',
-  'pets.legacy', 'pets.close', 'pets.restore', 'pets.hideMain', 'safe.enter', 'safe.exit',
+  'home.away.leave',
+  'home.away.return',
+  'integration.move',
+  'pets.native',
+  'pets.open',
+  'pets.legacy',
+  'pets.close',
+  'pets.restore',
+  'pets.hideMain',
+  'safe.enter',
+  'safe.exit',
 ]);
 const originalTrialEdits = new Set([
-  'private.draft.put', 'review.turn.submit', 'review.turn.read', 'review.turn.status',
-  'memory.save', 'memory.revise', 'memory.source.retract', 'chat.stop', 'story.control',
-  'life.state.change', 'life.memory.configure', 'life.memory.review', 'life.memory.forget',
+  'private.draft.put',
+  'review.turn.submit',
+  'review.turn.read',
+  'review.turn.status',
+  'memory.save',
+  'memory.revise',
+  'memory.source.retract',
+  'chat.stop',
+  'story.control',
+  'life.state.change',
+  'life.memory.configure',
+  'life.memory.review',
+  'life.memory.forget',
 ]);
 function allowedOriginalTrial(action, args, binding) {
   if (action === 'recall.mode') return empty(args);
   if (originalTrialReads.has(action) || Object.hasOwn(PRIVATE_READ_METHODS, action)) return true;
   if (action === 'integration.move') return args.roleId === binding.roleId;
   if (originalTrialControls.has(action)) return true;
-  if (!originalTrialEdits.has(action) || args.roleId !== binding.roleId ||
-      (args.room !== undefined && args.room !== 'desktop') ||
-      (args.conversationId !== undefined && args.conversationId !== binding.conversationId)) return false;
+  if (
+    !originalTrialEdits.has(action) ||
+    args.roleId !== binding.roleId ||
+    (args.room !== undefined && args.room !== 'desktop') ||
+    (args.conversationId !== undefined && args.conversationId !== binding.conversationId)
+  )
+    return false;
   if (action === 'story.control') return args.storyId === binding.storyId && args.allowMemory !== true;
   return true;
 }
 
-const portraitMethods = new Map(['read','pick','save','restore','discard'].map(method => ['portraits.'+method,method]));
+const portraitMethods = new Map(
+  ['read', 'pick', 'save', 'restore', 'discard'].map(method => ['portraits.' + method, method])
+);
 
 // The renderer can invoke only the owner-facing surfaces present in this build.
-const supported = new Set(`
+const supported = new Set(
+  `
   snapshot history role.save roles.import
   conversation.create conversation.update conversation.persona
   chat.send chat.stop image.choose
@@ -63,15 +91,23 @@ const supported = new Set(`
   runtime.status runtime.stop runtime.resume runtime.budget runtime.review runtime.circuit.reset
   maintenance.status maintenance.backup maintenance.restore maintenance.withdrawals.status
   maintenance.withdrawals.recheck maintenance.turnRepair.status maintenance.turnRepair.preview maintenance.turnRepair.apply
-`.trim().split(/\s+/u));
+`
+    .trim()
+    .split(/\s+/u)
+);
 const lifeMethods = new Map([
-  ['life.state.view', ['state', 'view']], ['life.state.change', ['state', 'change']],
-  ['life.memory.view', ['memory', 'view']], ['life.memory.configure', ['memory', 'configure']],
-  ['life.memory.review', ['memory', 'review']], ['life.memory.forget', ['memory', 'forget']],
+  ['life.state.view', ['state', 'view']],
+  ['life.state.change', ['state', 'change']],
+  ['life.memory.view', ['memory', 'view']],
+  ['life.memory.configure', ['memory', 'configure']],
+  ['life.memory.review', ['memory', 'review']],
+  ['life.memory.forget', ['memory', 'forget']],
   ['life.days.view', ['days', 'view']],
 ]);
 const turnMethods = new Map([
-  ['review.turn.submit', 'submit'], ['review.turn.status', 'status'], ['review.turn.read', 'read']
+  ['review.turn.submit', 'submit'],
+  ['review.turn.status', 'status'],
+  ['review.turn.read', 'read'],
 ]);
 const ok = value => ({ok: true, value});
 const fail = (code, message) => ({ok: false, code, error: message});
@@ -79,10 +115,14 @@ const unlabeled = () => fail('REVIEW_COMMAND', '评审版入口未开放此命�
 const argumentError = () => fail('REVIEW_ARGUMENTS', '请求参数有误，请刷新后再试。');
 
 export function reviewArguments(args) {
-  return args !== null && typeof args === 'object' &&
+  return (
+    args !== null &&
+    typeof args === 'object' &&
     [Object.prototype, null].includes(Object.getPrototypeOf(args)) &&
-    Reflect.ownKeys(args).every(key => typeof key === 'string' &&
-      Object.hasOwn(Object.getOwnPropertyDescriptor(args, key), 'value'));
+    Reflect.ownKeys(args).every(
+      key => typeof key === 'string' && Object.hasOwn(Object.getOwnPropertyDescriptor(args, key), 'value')
+    )
+  );
 }
 
 function empty(args) {
@@ -91,11 +131,17 @@ function empty(args) {
 
 function boundReviewTurn(studio, raw, method, continuity) {
   const {roleId, room, conversationId, ...args} = raw;
-  if (![roleId, room, conversationId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 160)) {
+  if (
+    ![roleId, room, conversationId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 160)
+  ) {
     throw Object.assign(Error('请先打开对应角色的私人对话。'), {code: 'TURN_SCOPE'});
   }
-  const match = studio.db.db.prepare(`SELECT id FROM conversations
-    WHERE id=? AND role_id=? AND room=? AND channel='desktop'`).get(conversationId, roleId, room);
+  const match = studio.db.db
+    .prepare(
+      `SELECT id FROM conversations
+    WHERE id=? AND role_id=? AND room=? AND channel='desktop'`
+    )
+    .get(conversationId, roleId, room);
   if (!match) throw Object.assign(Error('角色或对话已变化，请重新打开。'), {code: 'TURN_SCOPE'});
   let beforeCommit;
   if (Object.hasOwn(args, 'draftRevision')) {
@@ -109,7 +155,23 @@ function boundReviewTurn(studio, raw, method, continuity) {
   return {api: createCoreTurnApi(studio, {roleId, conversationId}, {beforeCommit}), args};
 }
 
-export function createReviewDispatcher({studio, window, dialog, pets, integration, homeAway, registerRestore, openRestore, extensions, friend = false, standalone = false, daily = false, coreEdition = false, dailyPets = null, originalBinding = null}) {
+export function createReviewDispatcher({
+  studio,
+  window,
+  dialog,
+  pets,
+  integration,
+  homeAway,
+  registerRestore,
+  openRestore,
+  extensions,
+  friend = false,
+  standalone = false,
+  daily = false,
+  coreEdition = false,
+  dailyPets = null,
+  originalBinding = null,
+}) {
   const continuity = daily ? createContinuityService(studio) : null;
   const portraits = daily ? createPortraitService({studio, window, dialog}) : null;
   const dispatch = createCommandDispatcher({studio, window, dialog, bili: null, continuity});
@@ -163,23 +225,39 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
       switch (action) {
         case 'snapshot': {
           if (!empty(args)) return argumentError();
-          const value = studio.snapshot(), connected = friend ? extensions?.state() : null;
-          return ok({...value,
+          const value = studio.snapshot(),
+            connected = friend ? extensions?.state() : null;
+          return ok({
+            ...value,
             ...(portraits ? {portraits: portraits.summary()} : {}),
             groups: value.groups.filter(group => group.scene_id !== previewScene()),
-            integration: {review: true, portablePets: true, archive: false,
-                ...(daily ? {daily: true} : {}),
-                ...(coreEdition ? {coreEdition: true} : {}),
-                ...(originalBinding ? {originalTrial:{roleId:originalBinding.roleId, conversationId:originalBinding.conversationId,
-                  storyId:originalBinding.storyId, draftCount:originalBinding.draftCount}} : {}),
-               coreTurn: connected?.shareScope ?? null, coreShare: !!connected?.share,
-               ...(connected ? {extensions: connected} : {}),
-               ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
-                ...(standalone ? {standalone: true} : {}),
-              homeAway: homeAway?.status() ?? null}
+            integration: {
+              review: true,
+              portablePets: true,
+              archive: false,
+              ...(daily ? {daily: true} : {}),
+              ...(coreEdition ? {coreEdition: true} : {}),
+              ...(originalBinding
+                ? {
+                    originalTrial: {
+                      roleId: originalBinding.roleId,
+                      conversationId: originalBinding.conversationId,
+                      storyId: originalBinding.storyId,
+                      draftCount: originalBinding.draftCount,
+                    },
+                  }
+                : {}),
+              coreTurn: connected?.shareScope ?? null,
+              coreShare: !!connected?.share,
+              ...(connected ? {extensions: connected} : {}),
+              ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
+              ...(standalone ? {standalone: true} : {}),
+              homeAway: homeAway?.status() ?? null,
+            },
           });
         }
-        case 'integration.view': return empty(args) ? ok(projection()) : argumentError();
+        case 'integration.view':
+          return empty(args) ? ok(projection()) : argumentError();
         case 'friend.demo.enable':
           if (!friend || Reflect.ownKeys(args).length !== 1 || typeof args.roleId !== 'string') return unlabeled();
           return ok(await studio.saveModel(friendDemoSettings(args.roleId)));
@@ -197,7 +275,10 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
           if (!settings?.baseUrl || isFriendDemoAddress(settings.baseUrl)) {
             return fail('FRIEND_MODEL_LOCAL', '本机示例不读取服务商的模型列表。请先手填模型名并保存新的服务配置。');
           }
-          if (args.baseUrl !== undefined && (typeof args.baseUrl !== 'string' || modelBase(args.baseUrl.trim()) !== modelBase(settings.baseUrl))) {
+          if (
+            args.baseUrl !== undefined &&
+            (typeof args.baseUrl !== 'string' || modelBase(args.baseUrl.trim()) !== modelBase(settings.baseUrl))
+          ) {
             return fail('FRIEND_MODEL_ADDRESS', '请先保存当前服务地址和模型，再读取可用模型。');
           }
           return await dispatch(action, {roleId: args.roleId});
@@ -207,18 +288,30 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
           if (!reviewArguments(settings) || typeof settings.baseUrl !== 'string' || settings.baseUrl.length > 500) {
             return argumentError();
           }
-          if (friend && (isFriendDemoAddress(settings.baseUrl.trim()) || settings.provider === FRIEND_DEMO_ID || settings.model === FRIEND_DEMO_ID)) {
-            return fail('FRIEND_MODEL_LOCAL', '本机示例可通过「切回本机示例」按钮启用。接入服务商时请填写实际地址和模型名。');
+          if (
+            friend &&
+            (isFriendDemoAddress(settings.baseUrl.trim()) ||
+              settings.provider === FRIEND_DEMO_ID ||
+              settings.model === FRIEND_DEMO_ID)
+          ) {
+            return fail(
+              'FRIEND_MODEL_LOCAL',
+              '本机示例可通过「切回本机示例」按钮启用。接入服务商时请填写实际地址和模型名。'
+            );
           }
           return await dispatch(action, args);
         }
         case 'runtime.budget':
           if (args.policy?.automatic !== false) return argumentError();
           break;
-        case 'integration.move': return ok(integration.move(args));
-        case 'integration.appearance': return ok(integration.appearance(args));
-        case 'pets.status': return empty(args) ? ok(daily && dailyPets ? dailyPets.status() : pets.status()) : argumentError();
-        case 'pets.open': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open() : pets.open())) : argumentError();
+        case 'integration.move':
+          return ok(integration.move(args));
+        case 'integration.appearance':
+          return ok(integration.appearance(args));
+        case 'pets.status':
+          return empty(args) ? ok(daily && dailyPets ? dailyPets.status() : pets.status()) : argumentError();
+        case 'pets.open':
+          return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open() : pets.open())) : argumentError();
         case 'pets.legacy':
         case 'pets.native': {
           if (!empty(args)) return argumentError();
@@ -228,17 +321,25 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
           }
           return action === 'pets.legacy' ? ok(await pets.open()) : unlabeled();
         }
-        case 'pets.restore': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open({restore:true}) : pets.restore())) : argumentError();
-        case 'pets.hideMain': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.open({hideMain:true}) : pets.hideMain())) : argumentError();
-        case 'pets.close': return empty(args) ? ok(await (daily && dailyPets ? dailyPets.stop() : pets.close())) : argumentError();
+        case 'pets.restore':
+          return empty(args)
+            ? ok(await (daily && dailyPets ? dailyPets.open({restore: true}) : pets.restore()))
+            : argumentError();
+        case 'pets.hideMain':
+          return empty(args)
+            ? ok(await (daily && dailyPets ? dailyPets.open({hideMain: true}) : pets.hideMain()))
+            : argumentError();
+        case 'pets.close':
+          return empty(args) ? ok(await (daily && dailyPets ? dailyPets.stop() : pets.close())) : argumentError();
         case 'review.backup.open': {
           if (!empty(args)) return argumentError();
           if (openingRestore) return fail('RESTORE_BUSY', '恢复副本选择窗口已打开。');
           openingRestore = true;
           try {
             const selected = await dialog.showOpenDialog(window, {
-              title: '打开本评审版已生成的隔离恢复副本', properties: ['openFile'],
-              filters: [{name: '共栖资料库 life.sqlite', extensions: ['sqlite']}]
+              title: '打开本评审版已生成的隔离恢复副本',
+              properties: ['openFile'],
+              filters: [{name: '共栖资料库 life.sqlite', extensions: ['sqlite']}],
             });
             if (selected.canceled) return ok({cancelled: true});
             const file = selected.filePaths?.[0];
@@ -247,7 +348,9 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
             }
             await openRestore(file);
             return ok({opened: true});
-          } finally { openingRestore = false; }
+          } finally {
+            openingRestore = false;
+          }
         }
       }
 
@@ -259,7 +362,10 @@ export function createReviewDispatcher({studio, window, dialog, pets, integratio
       }
       if (result.ok && action === 'maintenance.restore' && result.value.verified && !result.value.cancelled) {
         if (safeModeStatus(studio.db).active) {
-          return fail('SAFE_MODE', ('隔离副本已生成，但安全模式未登记到当前评审档：' + result.value.directory).slice(0, 260));
+          return fail(
+            'SAFE_MODE',
+            ('隔离副本已生成，但安全模式未登记到当前评审档：' + result.value.directory).slice(0, 260)
+          );
         }
         await registerRestore(result.value.directory);
       }

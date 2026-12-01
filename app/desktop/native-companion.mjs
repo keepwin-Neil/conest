@@ -18,15 +18,18 @@ const activityLabels = new Set(['想接着写', '先放一放', '写完一稿'])
 function installedFile(directory, ...parts) {
   if (!directory || !path.isAbsolute(directory)) return null;
   const file = path.join(directory, ...parts);
-  try { return statSync(file, {throwIfNoEntry:false})?.isFile() ? file : null; }
-  catch { return null; }
+  try {
+    return statSync(file, {throwIfNoEntry: false})?.isFile() ? file : null;
+  } catch {
+    return null;
+  }
 }
 
-const packagedRuntimeError = cause => Object.assign(
-  Error('原生小鲸鱼运行文件缺失或路径已变化，请重新完整解压朋友版，或打开桌面伙伴。', {cause}),
-  {code:'NATIVE_RUNTIME_INVALID'}
-);
-const samePath = (a,b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+const packagedRuntimeError = cause =>
+  Object.assign(Error('原生小鲸鱼运行文件缺失或路径已变化，请重新完整解压朋友版，或打开桌面伙伴。', {cause}), {
+    code: 'NATIVE_RUNTIME_INVALID',
+  });
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 function ordinaryPackageFile(file) {
   const info = lstatSync(file);
@@ -39,8 +42,13 @@ function ordinaryPackageFile(file) {
 // Only call this from the main-process host with a path derived from resourcesPath.
 export function resolvePackagedNativePython(bridgePath, pythonPath) {
   try {
-    if (typeof bridgePath !== 'string' || typeof pythonPath !== 'string' ||
-        !path.isAbsolute(bridgePath) || !path.isAbsolute(pythonPath)) throw Error('原生桌宠运行路径无效。');
+    if (
+      typeof bridgePath !== 'string' ||
+      typeof pythonPath !== 'string' ||
+      !path.isAbsolute(bridgePath) ||
+      !path.isAbsolute(pythonPath)
+    )
+      throw Error('原生桌宠运行路径无效。');
     const bridge = path.normalize(bridgePath);
     const runtime = path.join(path.dirname(bridge), 'runtime');
     const expected = path.join(runtime, 'python.exe');
@@ -48,12 +56,19 @@ export function resolvePackagedNativePython(bridgePath, pythonPath) {
       throw Error('解释器需与桌宠桥位于同一个发布包。');
     }
     ordinaryPackageFile(bridge);
-    const packageFiles = ['python.exe', 'python312.dll', 'python312.zip',
-      'Lib/site-packages/PIL/__init__.py', 'Lib/site-packages/PIL/_imaging.cp312-win_amd64.pyd'];
+    const packageFiles = [
+      'python.exe',
+      'python312.dll',
+      'python312.zip',
+      'Lib/site-packages/PIL/__init__.py',
+      'Lib/site-packages/PIL/_imaging.cp312-win_amd64.pyd',
+    ];
     for (const name of packageFiles) ordinaryPackageFile(path.join(runtime, name));
     const config = path.join(runtime, 'python312._pth');
-    if (ordinaryPackageFile(config).size > 256 ||
-        readFileSync(config, 'utf8').replaceAll('\r\n', '\n') !== 'python312.zip\n.\nLib\\site-packages\n') {
+    if (
+      ordinaryPackageFile(config).size > 256 ||
+      readFileSync(config, 'utf8').replaceAll('\r\n', '\n') !== 'python312.zip\n.\nLib\\site-packages\n'
+    ) {
       throw Error('原生桌宠的包内 Python 搜索路径无效。');
     }
     return expected;
@@ -78,13 +93,20 @@ async function pythonExecutable(env, signal) {
   const preferred = installedFile(local, 'Programs', 'Python', 'Python312', 'python.exe');
   if (preferred) return preferred;
 
-  const launcher = installedFile(local, 'Programs', 'Python', 'Launcher', 'py.exe') ||
+  const launcher =
+    installedFile(local, 'Programs', 'Python', 'Launcher', 'py.exe') ||
     installedFile(env.SystemRoot || env.WINDIR, 'py.exe');
   if (launcher) {
     // Ask the installed launcher for the path only; the window belongs to our direct child.
     const {stdout} = await probe(launcher, ['-0p'], {
-      cwd:path.dirname(launcher), env, signal, windowsHide:true, encoding:'utf8', timeout:3_000, maxBuffer:16_384
-    }).catch(() => ({stdout:''}));
+      cwd: path.dirname(launcher),
+      env,
+      signal,
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 3_000,
+      maxBuffer: 16_384,
+    }).catch(() => ({stdout: ''}));
     signal.throwIfAborted();
     for (const line of stdout.split(/\r?\n/)) {
       const match = line.match(/^\s*-(?:V:(?:PythonCore\/)?)?3\.12(?:-(?:32|64|arm64))?\s+\*?\s*(.+?)\s*$/i);
@@ -101,7 +123,8 @@ async function pythonExecutable(env, signal) {
 const live = child => !!child?.pid && child.exitCode === null && child.signalCode === null;
 const boundFish = home => home?.members.find(member => member.key === 'fish')?.id;
 const sameState = (a, b) => !!b && stateKeys.every(key => a[key] === b[key]);
-const sameRoom = (message, state) => !!state && message.location === state.location && message.revision === state.revision;
+const sameRoom = (message, state) =>
+  !!state && message.location === state.location && message.revision === state.revision;
 const lifetimeError = () => Error('原生桌宠通信已断开，请重新打开。');
 
 export class NativeCompanion {
@@ -131,12 +154,20 @@ export class NativeCompanion {
     const open = !!(run?.applied && !run.stopping && live(run.child));
     const state = open ? run.applied : null;
     return {
-      open, visible:open, mainVisible:!this.#main.isDestroyed() && this.#main.isVisible(),
-      renderMode:'native', pid:open ? run.child.pid : null, hwnd:open ? run.hwnd : null,
-      hz:open ? run.hz : null, roleId:state?.roleId ?? null, location:state?.location ?? null,
-      revision:state?.revision ?? null, busy:state?.busy ?? false, paused:state?.paused ?? false,
-      archive:state?.archive ?? false,
-      ...(this.#studio.coreLife ? {activity:state?.activity ?? null} : {}),
+      open,
+      visible: open,
+      mainVisible: !this.#main.isDestroyed() && this.#main.isVisible(),
+      renderMode: 'native',
+      pid: open ? run.child.pid : null,
+      hwnd: open ? run.hwnd : null,
+      hz: open ? run.hz : null,
+      roleId: state?.roleId ?? null,
+      location: state?.location ?? null,
+      revision: state?.revision ?? null,
+      busy: state?.busy ?? false,
+      paused: state?.paused ?? false,
+      archive: state?.archive ?? false,
+      ...(this.#studio.coreLife ? {activity: state?.activity ?? null} : {}),
     };
   }
 
@@ -162,15 +193,28 @@ export class NativeCompanion {
     const roleId = boundFish(this.#studio.family.record());
     if (typeof roleId !== 'string' || !roleId) throw Error('请先在小屋确认大肥鱼席位的角色绑定。');
     const next = {
-      roleId, controller:new AbortController(), ready:Promise.withResolvers(), done:Promise.withResolvers(),
-      child:null, wanted:null, pending:null, applied:null, hwnd:null, hz:null, stdout:'', stderr:'', stopping:false
+      roleId,
+      controller: new AbortController(),
+      ready: Promise.withResolvers(),
+      done: Promise.withResolvers(),
+      child: null,
+      wanted: null,
+      pending: null,
+      applied: null,
+      hwnd: null,
+      hz: null,
+      stdout: '',
+      stderr: '',
+      stopping: false,
     };
     this.#run = next;
     next.opening = this.#start(next);
     return next.opening;
   }
 
-  restore() { return this.open(); }
+  restore() {
+    return this.open();
+  }
 
   async close() {
     this.#closeVersion++;
@@ -191,15 +235,17 @@ export class NativeCompanion {
   }
 
   #project(roleId) {
-    const projection = projectWhaleDisplay(this.#studio,this.#integration,roleId);
+    const projection = projectWhaleDisplay(this.#studio, this.#integration, roleId);
     let activity = null;
     if (!projection.paused && !projection.archive) {
       try {
         const label = this.#studio.coreLife?.state.petStatus(roleId);
         if (activityLabels.has(label)) activity = label;
-      } catch { /* The house location remains available. */ }
+      } catch {
+        /* The house location remains available. */
+      }
     }
-    return {type:'state', ...projection, activity};
+    return {type: 'state', ...projection, activity};
   }
 
   async #start(run) {
@@ -209,19 +255,29 @@ export class NativeCompanion {
       if (this.#pythonPath !== undefined) {
         python = resolvePackagedNativePython(this.#bridge, this.#pythonPath);
       } else {
-        if (!installedFile(path.dirname(this.#bridge), path.basename(this.#bridge))) throw Error('缺少原生桌宠文件，请检查整合版目录。');
+        if (!installedFile(path.dirname(this.#bridge), path.basename(this.#bridge)))
+          throw Error('缺少原生桌宠文件，请检查整合版目录。');
         python = await pythonExecutable(env, run.controller.signal);
       }
       if (!this.#active(run)) throw run.failure || Error('程序正在退出。');
       run.wanted = this.#project(run.roleId);
       const child = spawn(python, [...PYTHON_FLAGS, this.#bridge], {
-        cwd:path.dirname(this.#bridge), env, shell:false, windowsHide:true, stdio:['pipe', 'pipe', 'pipe']
+        cwd: path.dirname(this.#bridge),
+        env,
+        shell: false,
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
       });
       run.child = child;
       child.once('close', () => this.#reap(run));
-      child.on('error', cause => this.#stop(run, this.#pythonPath === undefined
-        ? Error('Python 3.12 启动失败，请检查安装。', {cause})
-        : packagedRuntimeError(cause)));
+      child.on('error', cause =>
+        this.#stop(
+          run,
+          this.#pythonPath === undefined
+            ? Error('Python 3.12 启动失败，请检查安装。', {cause})
+            : packagedRuntimeError(cause)
+        )
+      );
       child.stdin.on('error', () => this.#stop(run, lifetimeError()));
       child.stdout.setEncoding('utf8').on('data', chunk => this.#receive(run, chunk));
       child.stdout.on('error', () => this.#stop(run, lifetimeError()));
@@ -262,16 +318,25 @@ export class NativeCompanion {
   #flush(run) {
     if (!this.#active(run) || run.pending || sameState(run.wanted, run.applied)) return;
     run.pending = run.wanted;
-    run.ackTimer = setTimeout(() => {
-      this.#stop(run, Error(run.applied ? '原生桌宠状态同步超时，请重新打开。' : '原生桌宠启动超时，请检查 Python 3.12 和 Pillow。'));
-    }, run.applied ? STATE_TIMEOUT : START_TIMEOUT);
+    run.ackTimer = setTimeout(
+      () => {
+        this.#stop(
+          run,
+          Error(run.applied ? '原生桌宠状态同步超时，请重新打开。' : '原生桌宠启动超时，请检查 Python 3.12 和 Pillow。')
+        );
+      },
+      run.applied ? STATE_TIMEOUT : START_TIMEOUT
+    );
     this.#send(run, JSON.stringify(run.pending) + '\n');
   }
 
   #send(run, line) {
     const stdin = run.child.stdin;
     if (stdin.writable) {
-      try { stdin.write(line); return true; } catch {}
+      try {
+        stdin.write(line);
+        return true;
+      } catch {}
     }
     this.#stop(run, lifetimeError());
     return false;
@@ -284,7 +349,11 @@ export class NativeCompanion {
     for (let end; (end = run.stdout.indexOf('\n', offset)) !== -1; offset = end + 1) {
       if (end - offset > LINE_LIMIT) break;
       let message;
-      try { message = JSON.parse(run.stdout.slice(offset, end)); } catch { continue; }
+      try {
+        message = JSON.parse(run.stdout.slice(offset, end));
+      } catch {
+        continue;
+      }
       this.#message(run, message);
       if (!this.#active(run)) return;
     }
@@ -294,14 +363,26 @@ export class NativeCompanion {
 
   #message(run, message) {
     if (message?.roleId !== run.roleId) return;
-    if (message.type === 'ready' && !run.hwnd && sameRoom(message, run.pending) &&
-        message.renderer === 'native-layered' && Number.isSafeInteger(message.hwnd) && message.hwnd > 0 &&
-        Number.isFinite(message.hz) && message.hz > 0) {
+    if (
+      message.type === 'ready' &&
+      !run.hwnd &&
+      sameRoom(message, run.pending) &&
+      message.renderer === 'native-layered' &&
+      Number.isSafeInteger(message.hwnd) &&
+      message.hwnd > 0 &&
+      Number.isFinite(message.hz) &&
+      message.hz > 0
+    ) {
       run.hwnd = message.hwnd;
       run.hz = message.hz;
-    } else if (message.type === 'state' && run.hwnd && sameRoom(message, run.pending) &&
-        message.busy === run.pending.busy && message.paused === run.pending.paused &&
-        (message.activity ?? null) === run.pending.activity) {
+    } else if (
+      message.type === 'state' &&
+      run.hwnd &&
+      sameRoom(message, run.pending) &&
+      message.busy === run.pending.busy &&
+      message.paused === run.pending.paused &&
+      (message.activity ?? null) === run.pending.activity
+    ) {
       clearTimeout(run.ackTimer);
       const first = !run.applied;
       run.applied = run.pending;
@@ -311,11 +392,15 @@ export class NativeCompanion {
         this.#notifyMain();
       }
       this.#flush(run);
-    } else if (message.type === 'action' && run.applied && live(run.child) &&
-        (message.action === 'private' || message.action === 'home')) {
+    } else if (
+      message.type === 'action' &&
+      run.applied &&
+      live(run.child) &&
+      (message.action === 'private' || message.action === 'home')
+    ) {
       try {
         if (boundFish(this.#studio.family.record()) !== run.roleId) return;
-        this.#showMain(message.action === 'private' ? {kind:'private', roleId:run.roleId} : {kind:'home'});
+        this.#showMain(message.action === 'private' ? {kind: 'private', roleId: run.roleId} : {kind: 'home'});
       } catch {}
     }
   }
@@ -331,7 +416,9 @@ export class NativeCompanion {
 
   #notifyMain() {
     if (this.#disposed || this.#main.isDestroyed()) return;
-    try { this.#main.webContents.send('studio:change'); } catch {}
+    try {
+      this.#main.webContents.send('studio:change');
+    } catch {}
   }
 
   #stop(run, failure) {
@@ -345,7 +432,11 @@ export class NativeCompanion {
     }
     const child = run.child;
     if (child.stdin.writable) {
-      try { child.stdin.end(CLOSE); } catch { child.stdin.destroy(); }
+      try {
+        child.stdin.end(CLOSE);
+      } catch {
+        child.stdin.destroy();
+      }
     }
     if (live(child)) {
       run.killTimer = setTimeout(() => {
@@ -359,15 +450,18 @@ export class NativeCompanion {
     clearTimeout(run.ackTimer);
     clearTimeout(run.killTimer);
     if (!run.applied && /^PILLOW_MISSING:/m.test(run.stderr)) {
-      run.failure = this.#pythonPath === undefined
-        ? Error('Python 3.12 缺少 Pillow。请为同一个 Python 安装 Pillow，或打开经典三伙伴。')
-        : packagedRuntimeError();
+      run.failure =
+        this.#pythonPath === undefined
+          ? Error('Python 3.12 缺少 Pillow。请为同一个 Python 安装 Pillow，或打开经典三伙伴。')
+          : packagedRuntimeError();
     }
     run.failure ??= Error('原生桌宠已退出，请检查 Python 3.12 和原生素材。');
     if (this.#run === run) {
       this.#run = null;
       if (run.applied && !this.#disposed && !this.#main.isDestroyed() && !this.#main.isVisible()) {
-        try { this.#showMain(); } catch {}
+        try {
+          this.#showMain();
+        } catch {}
       }
       this.#notifyMain();
     }

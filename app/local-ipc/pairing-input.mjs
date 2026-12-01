@@ -3,7 +3,8 @@ import {TextDecoder} from 'node:util';
 import {LocalError} from './turn-wire.mjs';
 
 const required = () => new LocalError('SHARE_PAIRING_REQUIRED', '请在标准输入首行提供桌面当前显示的临时配对码。');
-const invalid = () => new LocalError('SHARE_PAIRING_INVALID', '临时配对码格式无效，请重新复制桌面当前显示的完整配对码。');
+const invalid = () =>
+  new LocalError('SHARE_PAIRING_INVALID', '临时配对码格式无效，请重新复制桌面当前显示的完整配对码。');
 const inputError = () => new LocalError('SHARE_INPUT', '读取临时配对码失败，请使用终端或 UTF-8 标准输入重试。');
 
 /** Read one hidden terminal entry or one bounded UTF-8 stdin line. */
@@ -32,7 +33,9 @@ export function readPairingCode(input, output, {signal, cancel, limit}) {
         try {
           input.setRawMode(wasRaw);
           output.write('\n');
-        } catch { error ??= inputError(); }
+        } catch {
+          error ??= inputError();
+        }
       }
       if (error) reject(error);
       else resolve(value);
@@ -44,12 +47,20 @@ export function readPairingCode(input, output, {signal, cancel, limit}) {
       let value;
       try {
         value = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes.subarray(0, length));
-      } catch { return finish(invalid()); }
+      } catch {
+        return finish(invalid());
+      }
       finish(null, value);
     }
-    function onEnd() { finish(required()); }
-    function onError() { finish(inputError()); }
-    function onAbort() { finish(signal.reason); }
+    function onEnd() {
+      finish(required());
+    }
+    function onError() {
+      finish(inputError());
+    }
+    function onAbort() {
+      finish(signal.reason);
+    }
     function onData(chunk) {
       const newline = chunk.indexOf(10);
       const end = newline < 0 ? chunk.length : newline;
@@ -98,6 +109,8 @@ export function readPairingCode(input, output, {signal, cancel, limit}) {
         input.on('data', onData);
       }
       input.resume();
-    } catch { onError(); }
+    } catch {
+      onError();
+    }
   });
 }

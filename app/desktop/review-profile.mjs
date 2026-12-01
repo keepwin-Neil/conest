@@ -23,23 +23,40 @@ const libraryKey = 'p1b.libraryIdentity';
 const databaseName = 'life.sqlite';
 const lockName = '.cohabit-executor.sqlite';
 const bundleMarkers = ['BACKUP_BUNDLE.json', 'RESTORE_INCOMPLETE.json', 'INCOMPLETE.json'];
-const foreignSettings = ['p0.restoreIsolation', 'offline.profile', 'friendTrial.profile.v1', 'desktop.integration.sample.version'];
+const foreignSettings = [
+  'p0.restoreIsolation',
+  'offline.profile',
+  'friendTrial.profile.v1',
+  'desktop.integration.sample.version',
+];
 const isUuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value);
 const isIdentity = value => typeof value === 'string' && /^\d+:\d+$/u.test(value);
-const samePath = (a, b) => typeof a === 'string' && (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-const badProfile = () => Object.assign(new Error('评审档只打开自己登记的独立资料。请保留当前文件，程序不会导入或迁移它们。'), {code: 'REVIEW_PROFILE'});
-const noConnector = () => { throw Object.assign(new Error('本次评审未开放 QQ / OneBot 接入。'), {code: 'REVIEW_QQ_DISABLED'}); };
+const samePath = (a, b) =>
+  typeof a === 'string' && (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+const badProfile = () =>
+  Object.assign(new Error('评审档只打开自己登记的独立资料。请保留当前文件，程序不会导入或迁移它们。'), {
+    code: 'REVIEW_PROFILE',
+  });
+const noConnector = () => {
+  throw Object.assign(new Error('本次评审未开放 QQ / OneBot 接入。'), {code: 'REVIEW_QQ_DISABLED'});
+};
 
 function absolute(value) {
   // On Windows a rooted path like \Temp is still relative to the current drive.
-  return typeof value === 'string' && !value.includes('\0') && path.isAbsolute(value) &&
-    (process.platform !== 'win32' || /^[a-z]:[\\/][^:]*$/iu.test(value));
+  return (
+    typeof value === 'string' &&
+    !value.includes('\0') &&
+    path.isAbsolute(value) &&
+    (process.platform !== 'win32' || /^[a-z]:[\\/][^:]*$/iu.test(value))
+  );
 }
 
 function entry(file, {directory = false, paired = false} = {}) {
   const stat = fs.lstatSync(file, {bigint: true, throwIfNoEntry: false});
   if (!stat) return null;
-  const ordinary = directory ? stat.isDirectory() : stat.isFile() && (stat.nlink === 1n || paired && stat.nlink === 2n);
+  const ordinary = directory
+    ? stat.isDirectory()
+    : stat.isFile() && (stat.nlink === 1n || (paired && stat.nlink === 2n));
   if (!ordinary || stat.isSymbolicLink() || !samePath(fs.realpathSync.native(file), file)) throw badProfile();
   return stat;
 }
@@ -47,17 +64,37 @@ function entry(file, {directory = false, paired = false} = {}) {
 function requireDirectory(directory, create) {
   if (!entry(directory, {directory: true})) {
     if (!create) throw badProfile();
-    try { fs.mkdirSync(directory); }
-    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    try {
+      fs.mkdirSync(directory);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
     if (!entry(directory, {directory: true})) throw badProfile();
   }
   return directory;
 }
 
 function pathsAt(localAppData, create, {friend, standalone, daily, coreEdition, originalTrial}) {
-  if (!absolute(localAppData) || standalone && !friend || daily && !standalone || coreEdition && !daily || originalTrial && !coreEdition) throw badProfile();
+  if (
+    !absolute(localAppData) ||
+    (standalone && !friend) ||
+    (daily && !standalone) ||
+    (coreEdition && !daily) ||
+    (originalTrial && !coreEdition)
+  )
+    throw badProfile();
   const base = requireDirectory(path.resolve(localAppData), false);
-  const editionRoot = originalTrial ? originalRootName : coreEdition ? coreRootName : daily ? dailyRootName : standalone ? standaloneRootName : friend ? friendRootName : rootName;
+  const editionRoot = originalTrial
+    ? originalRootName
+    : coreEdition
+      ? coreRootName
+      : daily
+        ? dailyRootName
+        : standalone
+          ? standaloneRootName
+          : friend
+            ? friendRootName
+            : rootName;
   const root = requireDirectory(path.join(base, editionRoot), create);
   const profile = requireDirectory(path.join(root, 'profile'), create);
   const windowData = requireDirectory(path.join(profile, 'window'), create);
@@ -66,7 +103,10 @@ function pathsAt(localAppData, create, {friend, standalone, daily, coreEdition, 
   return {profile, windowData, library};
 }
 
-export function prepareReviewPaths(localAppData, {friend = false, standalone = false, daily = false, coreEdition = false, originalTrial = false} = {}) {
+export function prepareReviewPaths(
+  localAppData,
+  {friend = false, standalone = false, daily = false, coreEdition = false, originalTrial = false} = {}
+) {
   // A pre-existing library directory, even if empty, must not be claimed here.
   return Object.freeze(pathsAt(localAppData, true, {friend, standalone, daily, coreEdition, originalTrial}));
 }
@@ -108,19 +148,31 @@ function readMarker(profile) {
   if (!stat) return null;
   if (stat.size > 1024n) throw badProfile();
   let marker;
-  try { marker = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw badProfile(); }
-  if (marker?.format !== 1 || !isUuid(marker.instanceId) || !['initializing', 'ready'].includes(marker.state) ||
-      Object.keys(marker).some(key => !['format', 'state', 'instanceId', 'database', 'libraryId'].includes(key)) ||
-      (marker.database !== undefined && !isIdentity(marker.database)) ||
-      (marker.state === 'initializing' ? marker.libraryId !== undefined : !marker.database || !isUuid(marker.libraryId))) throw badProfile();
+  try {
+    marker = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw badProfile();
+  }
+  if (
+    marker?.format !== 1 ||
+    !isUuid(marker.instanceId) ||
+    !['initializing', 'ready'].includes(marker.state) ||
+    Object.keys(marker).some(key => !['format', 'state', 'instanceId', 'database', 'libraryId'].includes(key)) ||
+    (marker.database !== undefined && !isIdentity(marker.database)) ||
+    (marker.state === 'initializing' ? marker.libraryId !== undefined : !marker.database || !isUuid(marker.libraryId))
+  )
+    throw badProfile();
   return marker;
 }
 
 function publishMarker(profile, marker) {
   const temporary = path.join(profile, '.conest-review-marker-' + randomUUID());
   fs.writeFileSync(temporary, JSON.stringify(marker) + '\n', {flag: 'wx', mode: 0o600, flush: true});
-  try { fs.renameSync(temporary, path.join(profile, markerName)); }
-  finally { if (entry(temporary)) fs.unlinkSync(temporary); }
+  try {
+    fs.renameSync(temporary, path.join(profile, markerName));
+  } finally {
+    if (entry(temporary)) fs.unlinkSync(temporary);
+  }
 }
 
 function scope({profile, library}, marker) {
@@ -146,11 +198,13 @@ function scope({profile, library}, marker) {
     if (directory || ledgerRoot || witness || sqlite.stat) throw badProfile();
   } else if (sqlite.stat) {
     if (identity(sqlite.stat) !== marker.database || (ledgerRoot && !witness)) throw badProfile();
-    if (allocated && (sqlite.stat.nlink !== 2n || identity(allocated) !== marker.database || sqlite.stat.size !== 0n)) throw badProfile();
+    if (allocated && (sqlite.stat.nlink !== 2n || identity(allocated) !== marker.database || sqlite.stat.size !== 0n))
+      throw badProfile();
     if (sqlite.stat.nlink === 2n && !allocated) throw badProfile();
     if (!initializing && (!ledger || !witness)) throw badProfile();
   } else {
-    if (!initializing || ledgerRoot || witness || (marker.database && identity(allocated) !== marker.database)) throw badProfile();
+    if (!initializing || ledgerRoot || witness || (marker.database && identity(allocated) !== marker.database))
+      throw badProfile();
     if (directory && fs.readdirSync(library).some(name => name !== path.basename(allocation))) throw badProfile();
     if (allocated && (allocated.size !== 0n || allocated.nlink !== 1n)) throw badProfile();
   }
@@ -163,17 +217,28 @@ function blankSchema(db) {
 
 function emptyBeforeSeed(db) {
   const originalSettings = new Set([libraryKey, enrollmentSetting]);
-  const extras = db.prepare('SELECT key,value FROM settings').all().filter(row => !originalSettings.has(row.key));
-  return isUnseededBootResidue(extras) &&
-    Object.keys(TABLE_COLUMNS).every(table => table === 'settings' || table === 'withdrawal_state' ||
-      !db.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get());
+  const extras = db
+    .prepare('SELECT key,value FROM settings')
+    .all()
+    .filter(row => !originalSettings.has(row.key));
+  return (
+    isUnseededBootResidue(extras) &&
+    Object.keys(TABLE_COLUMNS).every(
+      table =>
+        table === 'settings' || table === 'withdrawal_state' || !db.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get()
+    )
+  );
 }
 
 function familyIds(db) {
-  const row = db.prepare(`SELECT h.mom,h.dragon,h.fish,h.preview_scene,h.model_scene FROM family_home h
+  const row = db
+    .prepare(
+      `SELECT h.mom,h.dragon,h.fish,h.preview_scene,h.model_scene FROM family_home h
     JOIN roles m ON m.id=h.mom JOIN roles d ON d.id=h.dragon JOIN roles f ON f.id=h.fish
     JOIN group_spaces p ON p.scene_id=h.preview_scene JOIN group_spaces g ON g.scene_id=h.model_scene
-    WHERE h.id=1`).get();
+    WHERE h.id=1`
+    )
+    .get();
   return row ? [row.mom, row.dragon, row.fish, row.preview_scene, row.model_scene] : [];
 }
 
@@ -197,20 +262,38 @@ function readBinding(library, marker, files) {
     if (foreignSettings.some(key => read.get(key))) throw badProfile();
     const libraryId = JSON.parse(read.get(libraryKey)?.value ?? 'null');
     const enrollment = JSON.parse(read.get(enrollmentSetting)?.value ?? 'null');
-    if (!isUuid(libraryId) || enrollment?.format !== 1 || !isUuid(enrollment.anchorId) ||
-        !['pending', 'bound'].includes(enrollment.state) || enrollment.libraryId !== libraryId ||
-        enrollment.sourceDatabaseIdentity !== marker.database || enrollment.sourceDirectoryIdentity !== identity(directory) ||
-        !samePath(enrollment.sourceDirectory, library)) throw badProfile();
+    if (
+      !isUuid(libraryId) ||
+      enrollment?.format !== 1 ||
+      !isUuid(enrollment.anchorId) ||
+      !['pending', 'bound'].includes(enrollment.state) ||
+      enrollment.libraryId !== libraryId ||
+      enrollment.sourceDatabaseIdentity !== marker.database ||
+      enrollment.sourceDirectoryIdentity !== identity(directory) ||
+      !samePath(enrollment.sourceDirectory, library)
+    )
+      throw badProfile();
     const row = read.get(profileKey);
     if (!row && initializing && emptyBeforeSeed(db)) return null;
     const binding = JSON.parse(row?.value ?? 'null');
     const ids = familyIds(db);
-    if (binding?.format !== 1 || binding.instanceId !== marker.instanceId || binding.libraryId !== libraryId ||
-        (!initializing && marker.libraryId !== libraryId) || enrollment.state !== 'bound' ||
-        ids.length !== 5 || !ids.every(isUuid) || JSON.stringify(binding.familyIds) !== JSON.stringify(ids)) throw badProfile();
+    if (
+      binding?.format !== 1 ||
+      binding.instanceId !== marker.instanceId ||
+      binding.libraryId !== libraryId ||
+      (!initializing && marker.libraryId !== libraryId) ||
+      enrollment.state !== 'bound' ||
+      ids.length !== 5 ||
+      !ids.every(isUuid) ||
+      JSON.stringify(binding.familyIds) !== JSON.stringify(ids)
+    )
+      throw badProfile();
     return binding;
-  } catch { throw badProfile(); }
-  finally { db?.close(); }
+  } catch {
+    throw badProfile();
+  } finally {
+    db?.close();
+  }
 }
 
 function inspect(paths) {
@@ -259,23 +342,44 @@ function seed(studio, instanceId, initialModel) {
       }
     }
     studio.db.setSetting('family.lastMode', 'model');
-    const binding = {format: 1, instanceId, libraryId: studio.db.withdrawals.libraryId,
-      familyIds: [...home.members.map(member => member.id), home.preview, home.model]};
+    const binding = {
+      format: 1,
+      instanceId,
+      libraryId: studio.db.withdrawals.libraryId,
+      familyIds: [...home.members.map(member => member.id), home.preview, home.model],
+    };
     studio.db.setSetting(profileKey, binding);
     return binding;
   });
 }
 
-export function openReviewProfile(paths, {storage, model, friend = false, standalone = false, daily = false, coreEdition = false, initialModel, now} = {}) {
+export function openReviewProfile(
+  paths,
+  {storage, model, friend = false, standalone = false, daily = false, coreEdition = false, initialModel, now} = {}
+) {
   if (friend && (typeof model !== 'function' || typeof initialModel !== 'function')) throw badProfile();
   const checked = checkedPaths(paths, {friend, standalone, daily, coreEdition});
   const {profile, library} = checked;
-  let installLock, lock, studio, closed = false;
+  let installLock,
+    lock,
+    studio,
+    closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
-    try { studio?.shutdown(); }
-    finally { try { studio?.db.close(); } finally { try { lock?.close(); } finally { installLock?.close(); } } }
+    try {
+      studio?.shutdown();
+    } finally {
+      try {
+        studio?.db.close();
+      } finally {
+        try {
+          lock?.close();
+        } finally {
+          installLock?.close();
+        }
+      }
+    }
   };
   try {
     // Check before even creating an executor file, then again with installation
@@ -289,8 +393,15 @@ export function openReviewProfile(paths, {storage, model, friend = false, standa
     if (JSON.stringify(before) !== JSON.stringify(current)) throw badProfile();
     const initializing = marker.state === 'initializing';
     const vault = createProtectedVault(storage, () => studio.db);
-    studio = new Studio({directory: library, executionLock: lock, vault, model, now,
-      autoEnrollNewWithdrawals: initializing, connectorFactory: noConnector});
+    studio = new Studio({
+      directory: library,
+      executionLock: lock,
+      vault,
+      model,
+      now,
+      autoEnrollNewWithdrawals: initializing,
+      connectorFactory: noConnector,
+    });
     if (initializing && !current && studio.db.withdrawals.status().state !== 'active') studio.db.withdrawals.enroll();
     if (studio.db.withdrawals.status().state !== 'active') throw badProfile();
     if (initializing) {

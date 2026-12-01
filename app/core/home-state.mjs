@@ -68,9 +68,18 @@ export class HomeState {
       actor: {roleId, place: 'home', room: 'living', x: 225, y: 520},
       rooms: ROOMS.map(room => ({...room})),
       places: PLACES.map(place => ({...place})),
-      furniture: Object.fromEntries(OBJECTS.map(item => [item.id, {
-        id: item.id, name: item.name, room: item.room, used: false, items: []
-      }])),
+      furniture: Object.fromEntries(
+        OBJECTS.map(item => [
+          item.id,
+          {
+            id: item.id,
+            name: item.name,
+            room: item.room,
+            used: false,
+            items: [],
+          },
+        ])
+      ),
       events: [],
       seq: 0,
       updatedAt: null,
@@ -85,7 +94,8 @@ export class HomeState {
     // 旧状态没有地点字段：补齐为「在小屋」，不改动已记录的房间和事件。
     if (!state.actor || typeof state.actor !== 'object') state.actor = {roleId};
     if (!PLACE_IDS.has(state.actor.place)) state.actor.place = 'home';
-    if (!Array.isArray(state.places) || state.places.length !== PLACES.length) state.places = PLACES.map(place => ({...place}));
+    if (!Array.isArray(state.places) || state.places.length !== PLACES.length)
+      state.places = PLACES.map(place => ({...place}));
     if (!Array.isArray(state.events)) state.events = [];
     if (!Number.isSafeInteger(state.seq)) state.seq = state.events.length;
     return state;
@@ -136,7 +146,11 @@ export class HomeState {
         const text = String(item || '').trim();
         if (!text) throw new Error('请指定要放下的物品');
         target.items.push({text, at: this.now()});
-        event = this.#event(state, 'item.place', `把${text}放在了${target.name}上。`, {object: target.id, item: text, room: target.room});
+        event = this.#event(state, 'item.place', `把${text}放在了${target.name}上。`, {
+          object: target.id,
+          item: text,
+          room: target.room,
+        });
       }
       if (note) event.note = String(note).slice(0, 500);
       if (source) event.source = String(source).slice(0, 80);
@@ -186,8 +200,11 @@ export class HomeState {
       try {
         return memory.withdrawalRead(() => {
           const scope = memory.scope(roleId, 'desktop');
-          return this.dayDigest(roleId, {days, perDay,
-            resolveMemory: event => memory.homeMemory(event, scope, new Map())?.content});
+          return this.dayDigest(roleId, {
+            days,
+            perDay,
+            resolveMemory: event => memory.homeMemory(event, scope, new Map())?.content,
+          });
         });
       } catch (error) {
         if (String(error?.code || '').startsWith('WITHDRAWAL_')) return [];
@@ -202,7 +219,13 @@ export class HomeState {
     const buckets = new Map();
     for (const event of state.events) {
       // 只算已经进过记忆、且没被撤回的事，避免把流水当成回忆。
-      if (!event.memoryId || event.memoryRetracted || !Number.isSafeInteger(event.at) || !Number.isFinite(new Date(event.at + 8 * 3600000).getTime())) continue;
+      if (
+        !event.memoryId ||
+        event.memoryRetracted ||
+        !Number.isSafeInteger(event.at) ||
+        !Number.isFinite(new Date(event.at + 8 * 3600000).getTime())
+      )
+        continue;
       const key = keyOf(event.at);
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(event);
@@ -237,7 +260,9 @@ export class HomeState {
   /** 查哪些家事已经进了记忆，以及它们现在是否还生效。 */
   memoryIndex(roleId, {after = 0, limit = 50} = {}) {
     const state = this.read(roleId);
-    const rows = this.db.db.prepare("SELECT ref_id,status FROM content_sources WHERE kind='home_event' AND role_id=?").all(roleId);
+    const rows = this.db.db
+      .prepare("SELECT ref_id,status FROM content_sources WHERE kind='home_event' AND role_id=?")
+      .all(roleId);
     const status = new Map(rows.map(row => [row.ref_id, row.status]));
     const seq = Number.isSafeInteger(after) && after >= 0 ? after : 0;
     const capped = Math.min(200, Math.max(1, Number(limit) || 50));
@@ -312,11 +337,15 @@ export class HomeState {
     const key = useObject ? event.payload?.object : event.payload?.room;
     if (key === undefined || key === null) return false;
     const window = useObject ? 30 * 60 * 1000 : 24 * 60 * 60 * 1000;
-    return state.events.some(other => other !== event &&
-      other.type === event.type &&
-      (useObject ? other.payload?.object : other.payload?.room) === key &&
-      !!other.memoryText && !other.memoryRetracted &&
-      Math.abs(event.at - other.at) < window);
+    return state.events.some(
+      other =>
+        other !== event &&
+        other.type === event.type &&
+        (useObject ? other.payload?.object : other.payload?.room) === key &&
+        !!other.memoryText &&
+        !other.memoryRetracted &&
+        Math.abs(event.at - other.at) < window
+    );
   }
 
   #memoryText(state, event) {

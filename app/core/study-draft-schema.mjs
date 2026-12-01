@@ -1,8 +1,21 @@
-export const DRAFT_COLUMNS={
-  study_grants:['plan_id','version','plan_version','config_id','enabled','daily_limit'],
-  study_drafts:['task_id','plan_id','grant_version','slot_id','day','read_id','source_id','url','text_hash','body','decision','memory_id']
+export const DRAFT_COLUMNS = {
+  study_grants: ['plan_id', 'version', 'plan_version', 'config_id', 'enabled', 'daily_limit'],
+  study_drafts: [
+    'task_id',
+    'plan_id',
+    'grant_version',
+    'slot_id',
+    'day',
+    'read_id',
+    'source_id',
+    'url',
+    'text_hash',
+    'body',
+    'decision',
+    'memory_id',
+  ],
 };
-export const DRAFT_SQL=`
+export const DRAFT_SQL = `
 CREATE TABLE study_grants(plan_id TEXT PRIMARY KEY NOT NULL REFERENCES reading_plans(id),version INTEGER NOT NULL CHECK(version>0),plan_version INTEGER NOT NULL,config_id TEXT NOT NULL REFERENCES model_configs(id),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 1 AND 6));
 CREATE TRIGGER study_grant_insert BEFORE INSERT ON study_grants WHEN NEW.version<>1 OR EXISTS(SELECT 1 FROM study_grants WHERE plan_id=NEW.plan_id) OR NOT EXISTS(SELECT 1 FROM reading_plans p JOIN model_configs m ON m.role_id=p.role_id WHERE p.id=NEW.plan_id AND p.version=NEW.plan_version AND m.id=NEW.config_id) BEGIN SELECT RAISE(ABORT,'invalid study grant'); END;
 CREATE TRIGGER study_grant_update BEFORE UPDATE ON study_grants WHEN NEW.plan_id<>OLD.plan_id OR NEW.version<>OLD.version+1 OR (NEW.enabled=1 AND NOT EXISTS(SELECT 1 FROM reading_plans p JOIN model_configs m ON m.role_id=p.role_id WHERE p.id=NEW.plan_id AND p.enabled=1 AND p.version=NEW.plan_version AND m.id=NEW.config_id)) BEGIN SELECT RAISE(ABORT,'invalid study grant update'); END;
