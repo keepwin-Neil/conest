@@ -173,42 +173,15 @@ function showPet(mode, {hideMain = false, restore = false} = {}) {
   });
 }
 
-async function boot() {
-  const directory = path.join(profile.directory, 'library');
-  const file = path.join(directory, 'life.sqlite');
-  if (profile.archive && !fs.existsSync(file)) throw Error('未找到已核对的日用资料副本。');
-  fs.mkdirSync(directory, {recursive: true});
-  if (!fileIsLocal(directory) || (fs.existsSync(file) && (!fileIsLocal(file) || !fs.lstatSync(file).isFile())))
-    throw Error('请在整合版自身目录使用资料库。');
-  const checkedShare = withCoreShare ? preflightCoreShareLibrary(directory) : null;
-  const checkedCandidate = profile.candidate ? preflightDailyCandidate(directory) : null;
-  if (!withCoreShare && !profile.candidate && fs.existsSync(file)) {
-    const probe = inspectDatabase(file);
-    if (!probe.canOpen || probe.migrationRequired) throw Error('资料格式需要核对。整合版保持现有文件原样。');
-  }
-  executionLock = acquireExecutionLock(directory);
-  if (withCoreShare && preflightCoreShareLibrary(directory) !== checkedShare)
-    throw Error('共享演练资料在取得执行权时发生变化。');
-  if (profile.candidate && JSON.stringify(preflightDailyCandidate(directory)) !== JSON.stringify(checkedCandidate))
-    throw Error('自用候选在取得执行权时发生变化。');
-  studio = new Studio({
-    directory,
-    vault: profile.candidate ? candidateVault : vault,
-    executionLock,
-    privateCandidate: profile.candidate ? candidateAuthority(directory, checkedCandidate) : undefined,
-    trackBoot: profile.candidate && checkedCandidate?.ready === true,
-    autoEnrollNewWithdrawals: !profile.archive,
-    model: profile.archive
-      ? async () => {
-          throw Error('历史副本仅供查阅。');
-        }
-      : withRecallLab
-        ? recallRehearsalModel
-        : rehearsalModel,
-    connectorFactory: () => {
-      throw Error('整合候选使用本地窗口。');
-    },
-  });
+function buildWindowTitle() {
+  if (profile.candidate) return '共栖 · 整合版 · 自用候选（合成）';
+  if (profile.archive) return '共栖 · 整合版 · 原档副本';
+  if (withCoreShare) return '共栖 · 整合版 · 本机共享演练';
+  if (withRecallLab) return '共栖 · 整合版 · 记忆召回演练';
+  return '共栖 · 整合版 · 本地演练';
+}
+
+async function prepareProfileStudio(checkedShare) {
   let coreTurn = null,
     coreTurnScope = null,
     candidateIdentity = null;
@@ -250,6 +223,212 @@ async function boot() {
   } else {
     await prepareRehearsal(studio);
   }
+  return {coreTurn, coreTurnScope, candidateIdentity};
+}
+
+function handlePetCommand(action) {
+  if (action === 'pets.legacy') return showPet('legacy');
+  if (action === 'pets.coop') return showPet('coop');
+  if (action === 'pets.status') {
+    const active = [nativePet.status(), coopMotion.status(), {...pets.status(), renderMode: 'legacy'}].find(
+      pet => pet.visible
+    );
+    return active
+      ? {open: true, visible: true, mainVisible: window.isVisible(), renderMode: active.renderMode}
+      : {open: false, visible: false, mainVisible: window.isVisible(), renderMode: null};
+  }
+  if (action === 'pets.close') {
+    return queuePetSwitch(async () => {
+      pets.close();
+      coopMotion.close();
+      await nativePet.close();
+      return true;
+    });
+  }
+  if (['pets.open', 'pets.restore', 'pets.hideMain'].includes(action)) {
+    return showPet('native', {restore: action === 'pets.restore', hideMain: action === 'pets.hideMain'});
+  }
+  return undefined;
+}
+
+function createIntegrationSpecialHandlers({coreTurn, coreTurnScope, candidateIdentity}) {
+  return Object.assign(Object.create(null), {
+    'integration.view': () => ok(projection()),
+    'integration.move': args => {
+      integration.move(args);
+      return ok(projection());
+    },
+    'integration.appearance': args => {
+      integration.appearance(args);
+      return ok(projection());
+    },
+    'recall.mode': args =>
+      withRecallLab && studio.recallLab
+        ? ok(studio.recallLab.mode(args.mode))
+        : failed(Error('记忆召回对照可在独立演练档打开。')),
+    'recall.basis': args =>
+      withRecallLab && studio.recallLab
+        ? ok(studio.recallLab.basis(args))
+        : failed(Error('记忆召回对照可在独立演练档打开。')),
+    'recall.source': args =>
+      withRecallLab && studio.recallLab
+        ? ok(studio.recallLab.source(args))
+        : failed(Error('记忆召回对照可在独立演练档打开。')),
+    'core.turn.submit': args => invokeCoreTurn(coreTurn, 'core.turn.submit', args),
+    'core.turn.status': args => invokeCoreTurn(coreTurn, 'core.turn.status', args),
+    'core.turn.read': args => invokeCoreTurn(coreTurn, 'core.turn.read', args),
+    snapshot: () =>
+      ok({
+        ...studio.snapshot(),
+        integration: {
+          archive: profile.archive,
+          recallLab: !!withRecallLab,
+          candidate: candidateIdentity,
+          coreTurn: coreTurnScope,
+          coreShare: !!coreShare,
+          homeAway: homeAway?.status() ?? null,
+        },
+      }),
+  });
+}
+
+async function invokeCoreShare(action, args = {}) {
+  if (!coreShare) return {ok: false, code: 'CORE_SHARE_LAB_ONLY', error: '请从本机共享演练档打开共享。'};
+  if (Reflect.ownKeys(args).length) return {ok: false, code: 'TURN_ARGUMENTS', error: '共享命令不接受外部会话或地址。'};
+  return ok(await coreShare[coreShareMethods[action]]());
+}
+
+function invokeCoreTurn(coreTurn, action, args) {
+  if (!coreTurn) return {ok: false, code: 'CORE_TURN_LAB_ONLY', error: '请从接口演练档打开回合接口。'};
+  return ok(coreTurn[coreTurnMethods[action]](args));
+}
+
+function createIntegrationIpcHandler({dispatch, coreTurn, coreTurnScope, candidateIdentity}) {
+  const specials = createIntegrationSpecialHandlers({coreTurn, coreTurnScope, candidateIdentity});
+  return async (event, action, args) => {
+    if (!ownedFrame(event, window, 'app')) throw Error('请求来源不匹配。');
+    if (
+      typeof action !== 'string' ||
+      !args ||
+      typeof args !== 'object' ||
+      Array.isArray(args) ||
+      JSON.stringify(args).length > 50000
+    )
+      return failed(Error('请求参数无效。'));
+    try {
+      assertSafeModeCommand(studio.db, action, args);
+      if (isHomeAwayCommand(action)) {
+        return homeAway ? ok(homeAway.invoke(action, args)) : failed(Error('小屋日常仅在已接通的本机入口使用。'));
+      }
+      const petResult = handlePetCommand(action);
+      if (petResult !== undefined) return ok(await petResult);
+      if (Object.hasOwn(coreShareMethods, action)) return await invokeCoreShare(action, args);
+      if (action in specials && action !== 'snapshot') return await specials[action](args);
+      if (!allowsCommand(profile, action, args)) return failed(Error('当前入口保留历史查阅和本地功能。'));
+      // Owner lookup of an existing record must not quietly create a new chat.
+      if (profile.archive && ['history', 'story.view'].includes(action)) {
+        const existing = studio.db.db
+          .prepare('SELECT 1 FROM conversations WHERE role_id=? AND room=?')
+          .get(args.roleId, args.room || 'desktop');
+        if (!existing) return failed(Error('这份副本里没有对应的原会话。'));
+      }
+      if (profile.archive && action === 'story.homeResume') return ok(archiveStoryStop(studio, args));
+      if (profile.archive && action === 'story.view') return ok(archiveStoryView(studio, args));
+      if (action === 'persona.revision' && profile.candidate)
+        return ok(studio.db.personaRevision(args.roleId, args.version));
+      if (action === 'snapshot') return specials.snapshot(args);
+      const result = await dispatch(action, args);
+      if (action === 'history' && withRecallLab && result.ok && (!args.room || args.room === 'desktop')) {
+        result.value.recallMessageIds = studio.recallLab.ids(args.roleId, 'desktop', result.value.messages);
+      }
+      return result;
+    } catch (error) {
+      if (Object.hasOwn(coreShareMethods, action) || Object.hasOwn(coreTurnMethods, action))
+        return {...failed(error), code: typeof error.code === 'string' ? error.code : 'CORE_TURN_FAILED'};
+      return {...failed(error), ...(typeof error.code === 'string' ? {code: error.code} : {})};
+    }
+  };
+}
+
+async function runIntegrationWindowCheck(candidateIdentity) {
+  if (candidatePhase) {
+    const {runDailyCandidateWindowCheck} = await import('../../tools/verify-daily-candidate.mjs');
+    await runDailyCandidateWindowCheck({
+      window,
+      studio,
+      nativePet,
+      profile,
+      phase: checkPhase,
+      identity: candidateIdentity,
+    });
+  } else if (coreSharePhase) {
+    const {runCoreShareWindowCheck} = await import('../../tools/verify-core-share-window.mjs');
+    await runCoreShareWindowCheck({window, studio, profile, phase: checkPhase});
+  } else if (coreTurnPhase) {
+    const {runCoreTurnWindowCheck} = await import('../../tools/verify-core-turn-window.mjs');
+    await runCoreTurnWindowCheck({window, studio, profile, phase: checkPhase});
+  } else if (checkPhase.startsWith('recall-lab')) {
+    const {runRecallWindowCheck} = await import('../../tools/verify-recall-window.mjs');
+    await runRecallWindowCheck({window, studio, profile, phase: checkPhase});
+  } else if (checkPhase.startsWith('motion-pet')) {
+    const {runMotionWindowCheck} = await import('../../tools/verify-motion-pet.mjs');
+    await runMotionWindowCheck({
+      window,
+      studio,
+      pets,
+      nativePet,
+      coopMotion,
+      integration,
+      profile,
+      phase: checkPhase,
+    });
+  } else if (checkPhase.startsWith('native-pet')) {
+    const {runNativeWindowCheck} = await import('../../tools/verify-native-pet.mjs');
+    await runNativeWindowCheck({window, studio, pets, nativePet, integration, profile, phase: checkPhase});
+  } else {
+    const {runWindowCheck} = await import('../../tools/verify-window.mjs');
+    await runWindowCheck({app, window, studio, pets, integration, profile, phase: checkPhase});
+  }
+  app.quit();
+}
+
+async function boot() {
+  const directory = path.join(profile.directory, 'library');
+  const file = path.join(directory, 'life.sqlite');
+  if (profile.archive && !fs.existsSync(file)) throw Error('未找到已核对的日用资料副本。');
+  fs.mkdirSync(directory, {recursive: true});
+  if (!fileIsLocal(directory) || (fs.existsSync(file) && (!fileIsLocal(file) || !fs.lstatSync(file).isFile())))
+    throw Error('请在整合版自身目录使用资料库。');
+  const checkedShare = withCoreShare ? preflightCoreShareLibrary(directory) : null;
+  const checkedCandidate = profile.candidate ? preflightDailyCandidate(directory) : null;
+  if (!withCoreShare && !profile.candidate && fs.existsSync(file)) {
+    const probe = inspectDatabase(file);
+    if (!probe.canOpen || probe.migrationRequired) throw Error('资料格式需要核对。整合版保持现有文件原样。');
+  }
+  executionLock = acquireExecutionLock(directory);
+  if (withCoreShare && preflightCoreShareLibrary(directory) !== checkedShare)
+    throw Error('共享演练资料在取得执行权时发生变化。');
+  if (profile.candidate && JSON.stringify(preflightDailyCandidate(directory)) !== JSON.stringify(checkedCandidate))
+    throw Error('自用候选在取得执行权时发生变化。');
+  studio = new Studio({
+    directory,
+    vault: profile.candidate ? candidateVault : vault,
+    executionLock,
+    privateCandidate: profile.candidate ? candidateAuthority(directory, checkedCandidate) : undefined,
+    trackBoot: profile.candidate && checkedCandidate?.ready === true,
+    autoEnrollNewWithdrawals: !profile.archive,
+    model: profile.archive
+      ? async () => {
+          throw Error('历史副本仅供查阅。');
+        }
+      : withRecallLab
+        ? recallRehearsalModel
+        : rehearsalModel,
+    connectorFactory: () => {
+      throw Error('整合候选使用本地窗口。');
+    },
+  });
+  const {coreTurn, coreTurnScope, candidateIdentity} = await prepareProfileStudio(checkedShare);
   integration = new IntegrationState(studio, {coreHome: profile.candidate});
   if (!profile.archive && (profile.candidate || profile.name === 'rehearsal'))
     homeAway = mountHomeAway(studio, integration, {power: powerMonitor});
@@ -263,17 +442,7 @@ async function boot() {
     minHeight: 650,
     show: false,
     backgroundColor: '#f5f3ed',
-    title:
-      '共栖 · 整合版' +
-      (profile.candidate
-        ? ' · 自用候选（合成）'
-        : profile.archive
-          ? ' · 原档副本'
-          : withCoreShare
-            ? ' · 本机共享演练'
-            : withRecallLab
-              ? ' · 记忆召回演练'
-              : ' · 本地演练'),
+    title: buildWindowTitle(),
     autoHideMenuBar: true,
     webPreferences: createWebPreferences(path.join(root, 'desktop', 'preload.cjs')),
   });
@@ -291,151 +460,11 @@ async function boot() {
   });
   // DesktopPets already fans the shared Studio change event out to both windows.
   const dispatch = createCommandDispatcher({studio, dialog, window, bili: null});
-  ipcMain.handle('studio:command', async (event, action, args) => {
-    if (!ownedFrame(event, window, 'app')) throw Error('请求来源不匹配。');
-    if (
-      typeof action !== 'string' ||
-      !args ||
-      typeof args !== 'object' ||
-      Array.isArray(args) ||
-      JSON.stringify(args).length > 50000
-    )
-      return failed(Error('请求参数无效。'));
-    try {
-      assertSafeModeCommand(studio.db, action, args);
-      if (isHomeAwayCommand(action)) {
-        if (!homeAway) return failed(Error('小屋日常仅在已接通的本机入口使用。'));
-        return ok(homeAway.invoke(action, args));
-      }
-      if (action === 'integration.view') return ok(projection());
-      if (action === 'integration.move') {
-        integration.move(args);
-        return ok(projection());
-      }
-      if (action === 'integration.appearance') {
-        integration.appearance(args);
-        return ok(projection());
-      }
-      if (action === 'pets.legacy') return ok(await showPet('legacy'));
-      if (action === 'pets.coop') return ok(await showPet('coop'));
-      if (action === 'pets.status') {
-        const active = [nativePet.status(), coopMotion.status(), {...pets.status(), renderMode: 'legacy'}].find(
-          pet => pet.visible
-        );
-        return ok(
-          active
-            ? {open: true, visible: true, mainVisible: window.isVisible(), renderMode: active.renderMode}
-            : {open: false, visible: false, mainVisible: window.isVisible(), renderMode: null}
-        );
-      }
-      if (action === 'pets.close')
-        return ok(
-          await queuePetSwitch(async () => {
-            pets.close();
-            coopMotion.close();
-            await nativePet.close();
-            return true;
-          })
-        );
-      if (['pets.open', 'pets.restore', 'pets.hideMain'].includes(action)) {
-        return ok(await showPet('native', {restore: action === 'pets.restore', hideMain: action === 'pets.hideMain'}));
-      }
-      if (Object.hasOwn(coreShareMethods, action)) {
-        if (!coreShare) return {ok: false, code: 'CORE_SHARE_LAB_ONLY', error: '请从本机共享演练档打开共享。'};
-        if (Reflect.ownKeys(args).length)
-          return {ok: false, code: 'TURN_ARGUMENTS', error: '共享命令不接受外部会话或地址。'};
-        return ok(await coreShare[coreShareMethods[action]]());
-      }
-      if (Object.hasOwn(coreTurnMethods, action)) {
-        if (!coreTurn) return {ok: false, code: 'CORE_TURN_LAB_ONLY', error: '请从接口演练档打开回合接口。'};
-        return ok(coreTurn[coreTurnMethods[action]](args));
-      }
-      if (['recall.mode', 'recall.basis', 'recall.source'].includes(action)) {
-        const lab = studio.recallLab;
-        if (!withRecallLab || !lab) return failed(Error('记忆召回对照可在独立演练档打开。'));
-        if (action === 'recall.mode') return ok(lab.mode(args.mode));
-        if (action === 'recall.basis') return ok(lab.basis(args));
-        return ok(lab.source(args));
-      }
-      if (!allowsCommand(profile, action, args)) return failed(Error('当前入口保留历史查阅和本地功能。'));
-      // Owner lookup of an existing record must not quietly create a new chat.
-      if (profile.archive && ['history', 'story.view'].includes(action)) {
-        const existing = studio.db.db
-          .prepare('SELECT 1 FROM conversations WHERE role_id=? AND room=?')
-          .get(args.roleId, args.room || 'desktop');
-        if (!existing) return failed(Error('这份副本里没有对应的原会话。'));
-      }
-      if (profile.archive && action === 'story.homeResume') return ok(archiveStoryStop(studio, args));
-      if (profile.archive && action === 'story.view') return ok(archiveStoryView(studio, args));
-      if (action === 'persona.revision' && profile.candidate)
-        return ok(studio.db.personaRevision(args.roleId, args.version));
-      if (action === 'snapshot')
-        return ok({
-          ...studio.snapshot(),
-          integration: {
-            archive: profile.archive,
-            recallLab: !!withRecallLab,
-            candidate: candidateIdentity,
-            coreTurn: coreTurnScope,
-            coreShare: !!coreShare,
-            homeAway: homeAway?.status() ?? null,
-          },
-        });
-      const result = await dispatch(action, args);
-      if (action === 'history' && withRecallLab && result.ok && (!args.room || args.room === 'desktop')) {
-        result.value.recallMessageIds = studio.recallLab.ids(args.roleId, 'desktop', result.value.messages);
-      }
-      return result;
-    } catch (error) {
-      if (Object.hasOwn(coreShareMethods, action) || Object.hasOwn(coreTurnMethods, action))
-        return {...failed(error), code: typeof error.code === 'string' ? error.code : 'CORE_TURN_FAILED'};
-      return {...failed(error), ...(typeof error.code === 'string' ? {code: error.code} : {})};
-    }
-  });
+  ipcMain.handle('studio:command', createIntegrationIpcHandler({dispatch, coreTurn, coreTurnScope, candidateIdentity}));
   window.on('closed', () => app.quit());
   await window.loadURL('cohabit://app/#family');
   window.show();
-  if (checkPhase) {
-    if (candidatePhase) {
-      const {runDailyCandidateWindowCheck} = await import('../../tools/verify-daily-candidate.mjs');
-      await runDailyCandidateWindowCheck({
-        window,
-        studio,
-        nativePet,
-        profile,
-        phase: checkPhase,
-        identity: candidateIdentity,
-      });
-    } else if (coreSharePhase) {
-      const {runCoreShareWindowCheck} = await import('../../tools/verify-core-share-window.mjs');
-      await runCoreShareWindowCheck({window, studio, profile, phase: checkPhase});
-    } else if (coreTurnPhase) {
-      const {runCoreTurnWindowCheck} = await import('../../tools/verify-core-turn-window.mjs');
-      await runCoreTurnWindowCheck({window, studio, profile, phase: checkPhase});
-    } else if (checkPhase.startsWith('recall-lab')) {
-      const {runRecallWindowCheck} = await import('../../tools/verify-recall-window.mjs');
-      await runRecallWindowCheck({window, studio, profile, phase: checkPhase});
-    } else if (checkPhase.startsWith('motion-pet')) {
-      const {runMotionWindowCheck} = await import('../../tools/verify-motion-pet.mjs');
-      await runMotionWindowCheck({
-        window,
-        studio,
-        pets,
-        nativePet,
-        coopMotion,
-        integration,
-        profile,
-        phase: checkPhase,
-      });
-    } else if (checkPhase.startsWith('native-pet')) {
-      const {runNativeWindowCheck} = await import('../../tools/verify-native-pet.mjs');
-      await runNativeWindowCheck({window, studio, pets, nativePet, integration, profile, phase: checkPhase});
-    } else {
-      const {runWindowCheck} = await import('../../tools/verify-window.mjs');
-      await runWindowCheck({app, window, studio, pets, integration, profile, phase: checkPhase});
-    }
-    app.quit();
-  }
+  if (checkPhase) await runIntegrationWindowCheck(candidateIdentity);
 }
 
 app.on('before-quit', shutdown);

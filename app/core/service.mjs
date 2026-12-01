@@ -773,17 +773,7 @@ export class Studio extends EventEmitter {
     throw Object.assign(new Error(message), {code: e.code || errorCode});
   }
 
-  async generate({
-    roleId,
-    room = 'desktop',
-    content,
-    images = [],
-    source = 'desktop',
-    existingId = null,
-    route = null,
-    returnEnvelope = false,
-    [EXECUTION_TASK]: execution,
-  }) {
+  _assertGeneratePreconditions({roleId, room, content, images, source, existingId, route, execution}) {
     if (this.closed) throw new Error('程序已经关闭');
     this.db.executionLock.assert();
     this.db.assertExternalAllowed();
@@ -798,13 +788,13 @@ export class Studio extends EventEmitter {
       throw new Error('任务与当前生成范围不匹配');
     }
     if (images.length && this.db.setting('offline.profile', null)) throw new Error('离线演练不执行媒体处理');
-    images = images.slice(0, 3).map(image => ({...image, buffer: Buffer.from(image.buffer)}));
+    const clonedImages = images.slice(0, 3).map(image => ({...image, buffer: Buffer.from(image.buffer)}));
     this.db.role(roleId);
     const key = roleId + '|' + room;
     if (this.jobs.has(key) && this.jobs.get(key) !== execution.controller) {
       throw new Error('上一条还在回复，可以先停止它');
     }
-    if (!text(content) && !images.length) throw new Error('先说点什么或选择一张图片');
+    if (!text(content) && !clonedImages.length) throw new Error('先说点什么或选择一张图片');
     const conversation = this.db.memory.conversation(roleId, room);
     if (
       (source === 'desktop' && !['desktop', 'desktop-group'].includes(conversation.channel)) ||
@@ -822,8 +812,203 @@ export class Studio extends EventEmitter {
         code: 'CIRCUIT_PAUSED',
       });
     }
-    const config = binding.settings;
-    const controller = execution.controller;
+    return {
+      task,
+      conversation,
+      binding,
+      config: binding.settings,
+      circuitKey,
+      images: clonedImages,
+      key,
+      controller: execution.controller,
+    };
+  }
+
+  async _prepareTurnInputs({task, roleId, room, content, images, source, existingId, conversation, controller}) {
+    if (existingId) {
+      const input = this.db.db
+        .prepare('SELECT * FROM messages WHERE id=? AND role_id=? AND room=?')
+        .get(existingId, roleId, room);
+      if (!input || text(input.content, 10000) !== text(content, 10000)) throw new Error('输入与来源消息不一致');
+    }
+    const inputRecord = JSON.parse(task.input_json);
+    const automaticDraft = inputRecord.action === 'web_auto_draft';
+    const contact = inputRecord.action === 'contact_proposal';
+    const story = inputRecord.action === 'story_turn';
+    const memoryCandidate = inputRecord.action === 'chat_memory_candidate';
+    const clip = inputRecord.action === 'bili_feedback' ? inputRecord.clip : null;
+    if (clip) await this.biliFeedback.verify(task);
+    if (automaticDraft) this.studyDrafts.guard(task);
+    if (contact) this.contacts.guard(task);
+    if (memoryCandidate) this.memoryCandidates.guard(task);
+    const inputId =
+      automaticDraft || contact
+        ? null
+        : existingId ||
+          this.db.addMessage(
+            roleId,
+            room,
+            'user',
+            text(content, 10000) + (images.length ? '\n[本轮附图 ' + images.length + ' 张]' : ''),
+            source
+          );
+    const study =
+      automaticDraft || inputRecord.action === 'web_summary'
+        ? this.webStudy.current(roleId, room, inputRecord.readId, inputRecord.sourceHash)
+        : null;
+    if (study && study.row.id !== inputRecord.sourceId) throw Error('网页快照身份不一致');
+    const storyContext = story ? this.story.context(task) : null;
+    const passiveStory = !story ? this.story.passiveContext(task) : null;
+    if (passiveStory) controller.storyId = passiveStory.storyId;
+    const markRecall = source === 'desktop' && room === 'desktop' && !inputRecord.action;
+    const recallLab =
+      this.recallLab && markRecall && !images.length && conversation.channel === 'desktop'
+        ? await this.recallLab.options(roleId, room, inputId, controller.signal)
+        : null;
+    if (recallLab) {
+      controller.signal.throwIfAborted();
+      this.db.runtime.assertTask(task.id);
+    }
+    const lifeScope = {roleId, conversationId: conversation.id};
+    const lifeCue =
+      source === 'desktop' &&
+      room === 'desktop' &&
+      conversation.channel === 'desktop' &&
+      !inputRecord.family &&
+      (!inputRecord.action || story)
+        ? this.coreLife?.state.cue(lifeScope)
+        : null;
+    const checkLifeCue = () => {
+      if (lifeCue && this.coreLife.state.cue(lifeScope)?.token !== lifeCue.token) {
+        throw Object.assign(Error('本轮使用的生活状态已变化，请重新打开原私聊。'), {code: 'LIFE_SCOPE_CHANGED'});
+      }
+    };
+    return {
+      inputRecord,
+      automaticDraft,
+      contact,
+      story,
+      memoryCandidate,
+      clip,
+      inputId,
+      study,
+      storyContext,
+      passiveStory,
+      markRecall,
+      recallLab,
+      lifeCue,
+      checkLifeCue,
+    };
+  }
+
+  _makeBeforeSubmitGuard({
+    task,
+    roleId,
+    room,
+    route,
+    context,
+    attemptId,
+    requestId,
+    reservation,
+    execution,
+    controller,
+    automaticDraft,
+    contact,
+    story,
+    memoryCandidate,
+    passiveStory,
+    checkLifeCue,
+    clip,
+  }) {
+    return () => {
+      controller.signal.throwIfAborted();
+      this.db.runtime.assertTask(task.id);
+      this.db.runtime.budget.assertSubmission(attemptId);
+      this.db.memory.assertContext(context.id, {roleId, room, route});
+      this.runner.validateTicket(task, execution.ticket);
+      if (automaticDraft) this.studyDrafts.guard(task, {submitting: true});
+      if (contact) this.contacts.guard(task);
+      if (story) this.story.guard(task);
+      if (memoryCandidate) this.memoryCandidates.guard(task);
+      this.story.guardPassive(passiveStory);
+      checkLifeCue();
+      if (clip) this.biliFeedback.assert(task);
+      if (this.db.runtime.attempt(attemptId).state === 'prepared') {
+        this.db.runtime.submitAttempt(attemptId);
+        this.db.submitModelRequest(requestId, reservation);
+      }
+      return true;
+    };
+  }
+
+  async _validateTurnResponse({
+    result,
+    task,
+    roleId,
+    room,
+    route,
+    context,
+    attemptId,
+    credential,
+    controller,
+    automaticDraft,
+    contact,
+    clip,
+    passiveStory,
+    checkLifeCue,
+    inputRecord,
+    study,
+  }) {
+    controller.signal.throwIfAborted();
+    this.db.runtime.assertTask(task.id);
+    this.db.memory.assertContext(context.id, {roleId, room, route});
+    if (credential && String(result.answer).includes(credential)) {
+      throw new Error('模型响应包含凭证，已阻止显示和发送');
+    }
+    if (automaticDraft) this.studyDrafts.guard(task);
+    if (contact) this.contacts.guard(task);
+    if (clip) {
+      await this.biliFeedback.verify(task);
+      controller.signal.throwIfAborted();
+      this.db.runtime.assertTask(task.id);
+      this.db.memory.assertContext(context.id, {roleId, room, route});
+      if (this.db.runtime.attempt(attemptId).state !== 'submitted') throw Error('模型适配器缺少提交回执。');
+      result.answer = checkedClipFeedback(result.answer, clip);
+    }
+    this.story.guardPassive(passiveStory);
+    checkLifeCue();
+    if (inputRecord.family) result.answer = this.family.interpret(task, result.answer);
+    if (study) checkedSummary(result.answer, study.record.paragraphs);
+    return credential
+      ? String(result.reportedModel || '')
+          .split(credential)
+          .join('[凭证已隐藏]')
+      : result.reportedModel || null;
+  }
+
+  async generate({
+    roleId,
+    room = 'desktop',
+    content,
+    images = [],
+    source = 'desktop',
+    existingId = null,
+    route = null,
+    returnEnvelope = false,
+    [EXECUTION_TASK]: execution,
+  }) {
+    const pre = this._assertGeneratePreconditions({
+      roleId,
+      room,
+      content,
+      images,
+      source,
+      existingId,
+      route,
+      execution,
+    });
+    const {task, conversation, binding, config, circuitKey, key, controller} = pre;
+    images = pre.images;
     this.jobs.set(key, controller);
     this.update();
     let reservation = null,
@@ -837,64 +1022,33 @@ export class Studio extends EventEmitter {
       requestId = this.db.startModelRequest(roleId, binding, room, source, images.length > 0);
       credential = await this._resolveTurnCredential(binding);
       controller.signal.throwIfAborted();
-      if (existingId) {
-        const input = this.db.db
-          .prepare('SELECT * FROM messages WHERE id=? AND role_id=? AND room=?')
-          .get(existingId, roleId, room);
-        if (!input || text(input.content, 10000) !== text(content, 10000)) throw new Error('输入与来源消息不一致');
-      }
-      const inputRecord = JSON.parse(task.input_json);
-      const automaticDraft = inputRecord.action === 'web_auto_draft';
-      const contact = inputRecord.action === 'contact_proposal';
-      const story = inputRecord.action === 'story_turn';
-      const memoryCandidate = inputRecord.action === 'chat_memory_candidate';
-      const clip = inputRecord.action === 'bili_feedback' ? inputRecord.clip : null;
-      if (clip) await this.biliFeedback.verify(task);
-      if (automaticDraft) this.studyDrafts.guard(task);
-      if (contact) this.contacts.guard(task);
-      if (memoryCandidate) this.memoryCandidates.guard(task);
-      const inputId =
-        automaticDraft || contact
-          ? null
-          : existingId ||
-            this.db.addMessage(
-              roleId,
-              room,
-              'user',
-              text(content, 10000) + (images.length ? '\n[本轮附图 ' + images.length + ' 张]' : ''),
-              source
-            );
-      const study =
-        automaticDraft || inputRecord.action === 'web_summary'
-          ? this.webStudy.current(roleId, room, inputRecord.readId, inputRecord.sourceHash)
-          : null;
-      if (study && study.row.id !== inputRecord.sourceId) throw Error('网页快照身份不一致');
-      const storyContext = story ? this.story.context(task) : null;
-      const passiveStory = !story ? this.story.passiveContext(task) : null;
-      if (passiveStory) controller.storyId = passiveStory.storyId;
-      const markRecall = source === 'desktop' && room === 'desktop' && !inputRecord.action;
-      const recallLab =
-        this.recallLab && markRecall && !images.length && conversation.channel === 'desktop'
-          ? await this.recallLab.options(roleId, room, inputId, controller.signal)
-          : null;
-      if (recallLab) {
-        controller.signal.throwIfAborted();
-        this.db.runtime.assertTask(task.id);
-      }
-      const lifeScope = {roleId, conversationId: conversation.id};
-      const lifeCue =
-        source === 'desktop' &&
-        room === 'desktop' &&
-        conversation.channel === 'desktop' &&
-        !inputRecord.family &&
-        (!inputRecord.action || story)
-          ? this.coreLife?.state.cue(lifeScope)
-          : null;
-      const checkLifeCue = () => {
-        if (lifeCue && this.coreLife.state.cue(lifeScope)?.token !== lifeCue.token) {
-          throw Object.assign(Error('本轮使用的生活状态已变化，请重新打开原私聊。'), {code: 'LIFE_SCOPE_CHANGED'});
-        }
-      };
+      const inputs = await this._prepareTurnInputs({
+        task,
+        roleId,
+        room,
+        content,
+        images,
+        source,
+        existingId,
+        conversation,
+        controller,
+      });
+      const {
+        inputRecord,
+        automaticDraft,
+        contact,
+        story,
+        memoryCandidate,
+        clip,
+        inputId,
+        study,
+        storyContext,
+        passiveStory,
+        markRecall,
+        recallLab,
+        lifeCue,
+        checkLifeCue,
+      } = inputs;
       context = this.db.memory.buildContext(roleId, room, {
         inputId,
         requestId,
@@ -958,25 +1112,25 @@ export class Studio extends EventEmitter {
       attemptId = attempt.id;
       const budget = this.db.runtime.budget.reserve(attemptId, {tokens: estimated, images: images.length});
       reservation = budget.usageId;
-      const beforeSubmit = () => {
-        controller.signal.throwIfAborted();
-        this.db.runtime.assertTask(task.id);
-        this.db.runtime.budget.assertSubmission(attemptId);
-        this.db.memory.assertContext(context.id, {roleId, room, route});
-        this.runner.validateTicket(task, execution.ticket);
-        if (automaticDraft) this.studyDrafts.guard(task, {submitting: true});
-        if (contact) this.contacts.guard(task);
-        if (story) this.story.guard(task);
-        if (memoryCandidate) this.memoryCandidates.guard(task);
-        this.story.guardPassive(passiveStory);
-        checkLifeCue();
-        if (clip) this.biliFeedback.assert(task);
-        if (this.db.runtime.attempt(attemptId).state === 'prepared') {
-          this.db.runtime.submitAttempt(attemptId);
-          this.db.submitModelRequest(requestId, reservation);
-        }
-        return true;
-      };
+      const beforeSubmit = this._makeBeforeSubmitGuard({
+        task,
+        roleId,
+        room,
+        route,
+        context,
+        attemptId,
+        requestId,
+        reservation,
+        execution,
+        controller,
+        automaticDraft,
+        contact,
+        story,
+        memoryCandidate,
+        passiveStory,
+        checkLifeCue,
+        clip,
+      });
       if (!clip) beforeSubmit();
       else await this.biliFeedback.verify(task);
       dispatched = true;
@@ -1005,31 +1159,24 @@ export class Studio extends EventEmitter {
       responseReceived = true;
       this.db.settle(reservation, result.usage);
       reservation = null;
-      controller.signal.throwIfAborted();
-      this.db.runtime.assertTask(task.id);
-      this.db.memory.assertContext(context.id, {roleId, room, route});
-      if (credential && String(result.answer).includes(credential)) {
-        throw new Error('模型响应包含凭证，已阻止显示和发送');
-      }
-      if (automaticDraft) this.studyDrafts.guard(task);
-      if (contact) this.contacts.guard(task);
-      if (clip) {
-        await this.biliFeedback.verify(task);
-        controller.signal.throwIfAborted();
-        this.db.runtime.assertTask(task.id);
-        this.db.memory.assertContext(context.id, {roleId, room, route});
-        if (this.db.runtime.attempt(attemptId).state !== 'submitted') throw Error('模型适配器缺少提交回执。');
-        result.answer = checkedClipFeedback(result.answer, clip);
-      }
-      this.story.guardPassive(passiveStory);
-      checkLifeCue();
-      if (inputRecord.family) result.answer = this.family.interpret(task, result.answer);
-      if (study) checkedSummary(result.answer, study.record.paragraphs);
-      const reportedModel = credential
-        ? String(result.reportedModel || '')
-            .split(credential)
-            .join('[凭证已隐藏]')
-        : result.reportedModel || null;
+      const reportedModel = await this._validateTurnResponse({
+        result,
+        task,
+        roleId,
+        room,
+        route,
+        context,
+        attemptId,
+        credential,
+        controller,
+        automaticDraft,
+        contact,
+        clip,
+        passiveStory,
+        checkLifeCue,
+        inputRecord,
+        study,
+      });
       this._commitTurnSuccess({
         task,
         roleId,
