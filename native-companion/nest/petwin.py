@@ -1247,112 +1247,147 @@ class NativePet:
             0, 0, 200, 200, None, None, hinstance, None,
         )
 
-    def _handle(self, hwnd, message, wparam, lparam):
-        if self._whale:
-            from .pet_whale_native import CANCEL_MODE, CAPTURE_CHANGED, FRAME
-            live=self._whale
-            if message==FRAME:
-                if live.pump and live.pump.consume(wparam) and not self._hidden:self._tick()
-                return 0
-            if message==WM_LBUTTONDOWN:
-                live.down(self._cursor(),time.monotonic())
-                user32.SetCapture(hwnd);self._whale_capture=True
-                return 0
-            if message==WM_MOUSEMOVE and live.press:
-                live.motion(self._cursor(),time.monotonic(),self._move_existing_window)
-                return 0
-            if message==WM_LBUTTONUP:
-                live.up(self._cursor(),time.monotonic(),self._move_existing_window)
-                if self._whale_capture:
-                    self._whale_capture=False;user32.ReleaseCapture()
-                return 0
-            if message in (CAPTURE_CHANGED,CANCEL_MODE) and self._whale_capture:
-                self._whale_capture=False
-                live.up(self._cursor(),time.monotonic(),self._move_existing_window,cancel=True)
-                if message==CANCEL_MODE:user32.ReleaseCapture()
-                return 0
-            if message==WM_LBUTTONDBLCLK:
-                if live.resting:live.tap(time.monotonic());return 0
-                self._speak();live.play('speak');self._paint();return 0
-        if message == WM_TIMER:
-            if wparam == 1:
+    def _handle_whale_message(self, hwnd, message, wparam):
+        from .pet_whale_native import CANCEL_MODE, CAPTURE_CHANGED, FRAME
+
+        live = self._whale
+        if message == FRAME:
+            if live.pump and live.pump.consume(wparam) and not self._hidden:
                 self._tick()
-            elif wparam == 2:
-                self.refresh()
-            elif wparam == 3:
-                user32.SetWindowPos(
-                    hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
-                )
             return 0
         if message == WM_LBUTTONDOWN:
-            self._drag_origin = self._cursor()
-            rect = wintypes.RECT()
-            user32.GetWindowRect(hwnd, ctypes.byref(rect))
-            self._window_origin = (rect.left, rect.top)
-            if self.body is not None:
-                self.body.lift()          # 被拎起来了，重力先停
-            self._drag_sample = (time.monotonic(), self._drag_origin)
-            self._drag_velocity = (0.0, 0.0)
+            live.down(self._cursor(), time.monotonic())
             user32.SetCapture(hwnd)
+            self._whale_capture = True
             return 0
-        if message == WM_MOUSEMOVE:
-            if not self._tracking:
-                # 只发一次：之后鼠标离开会收到 WM_MOUSELEAVE。
-                track = TRACKMOUSEEVENT()
-                track.cbSize = ctypes.sizeof(TRACKMOUSEEVENT)
-                track.dwFlags = TME_LEAVE
-                track.hwndTrack = hwnd
-                if user32.TrackMouseEvent(ctypes.byref(track)):
-                    self._tracking = True
-            if not self._hover:
-                self._hover = True
-                self._paint()       # 悬停时冒出状态栏
-            if not self._drag_origin:
+        if message == WM_MOUSEMOVE and live.press:
+            live.motion(self._cursor(), time.monotonic(), self._move_existing_window)
+            return 0
+        if message == WM_LBUTTONUP:
+            live.up(self._cursor(), time.monotonic(), self._move_existing_window)
+            if self._whale_capture:
+                self._whale_capture = False
+                user32.ReleaseCapture()
+            return 0
+        if message in (CAPTURE_CHANGED, CANCEL_MODE) and self._whale_capture:
+            self._whale_capture = False
+            live.up(self._cursor(), time.monotonic(), self._move_existing_window, cancel=True)
+            if message == CANCEL_MODE:
+                user32.ReleaseCapture()
+            return 0
+        if message == WM_LBUTTONDBLCLK:
+            if live.resting:
+                live.tap(time.monotonic())
                 return 0
+            self._speak()
+            live.play("speak")
+            self._paint()
+            return 0
+        return None
+
+    def _handle_timer(self, hwnd, wparam):
+        if wparam == 1:
+            self._tick()
+        elif wparam == 2:
+            self.refresh()
+        elif wparam == 3:
+            user32.SetWindowPos(
+                hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+            )
+        return 0
+
+    def _handle_drag_start(self, hwnd):
+        self._drag_origin = self._cursor()
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        self._window_origin = (rect.left, rect.top)
+        if self.body is not None:
+            self.body.lift()  # 被拎起来了，重力先停
+        self._drag_sample = (time.monotonic(), self._drag_origin)
+        self._drag_velocity = (0.0, 0.0)
+        user32.SetCapture(hwnd)
+        return 0
+
+    def _handle_mouse_move(self, hwnd):
+        if not self._tracking:
+            # 只发一次：之后鼠标离开会收到 WM_MOUSELEAVE。
+            track = TRACKMOUSEEVENT()
+            track.cbSize = ctypes.sizeof(TRACKMOUSEEVENT)
+            track.dwFlags = TME_LEAVE
+            track.hwndTrack = hwnd
+            if user32.TrackMouseEvent(ctypes.byref(track)):
+                self._tracking = True
+        if not self._hover:
+            self._hover = True
+            self._paint()  # 悬停时冒出状态栏
+        if not self._drag_origin:
+            return 0
+        point = self._cursor()
+        dx = point[0] - self._drag_origin[0]
+        dy = point[1] - self._drag_origin[1]
+        user32.SetWindowPos(
+            hwnd, HWND_TOPMOST,
+            self._window_origin[0] + dx, self._window_origin[1] + dy,
+            0, 0, SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+        if self.body is not None:
+            self.body.x = float(self._window_origin[0] + dx)
+            self.body.y = float(self._window_origin[1] + dy)
+        # 记下松手那一刻的速度：甩出去多快，就飞多远。
+        if self._drag_sample:
+            last_time, last_point = self._drag_sample
+            elapsed = max(0.008, time.monotonic() - last_time)
+            self._drag_velocity = (
+                (point[0] - last_point[0]) / elapsed,
+                (point[1] - last_point[1]) / elapsed,
+            )
+            self._drag_sample = (time.monotonic(), point)
+        return 0
+
+    def _handle_drag_end(self):
+        self._drag_origin = None
+        user32.ReleaseCapture()
+        if self.body is not None:
+            vx, vy = self._drag_velocity
+            # 甩得不够快就只是放下，不至于把好好站着的人扔出去。
+            if abs(vx) > 120 or abs(vy) > 120:
+                self.body.release(vx, vy)
+                self.play("expression")
+            else:
+                self.body.mode = "idle"
+                self.body.vy = 0.0
+                self.body.y = self.body.floor()
+        return 0
+
+    def _handle_tray_event(self, lparam):
+        event = lparam & 0xFFFF
+        if event == WM_RBUTTONUP:
+            self._tray_menu()
+        elif event in (WM_LBUTTONDBLCLK, WM_LBUTTONUP):
+            self._toggle_visible()
+        return 0
+
+    def _handle(self, hwnd, message, wparam, lparam):
+        if self._whale:
+            handled = self._handle_whale_message(hwnd, message, wparam)
+            if handled is not None:
+                return handled
+        if message == WM_TIMER:
+            return self._handle_timer(hwnd, wparam)
+        if message == WM_LBUTTONDOWN:
+            return self._handle_drag_start(hwnd)
+        if message == WM_MOUSEMOVE:
+            return self._handle_mouse_move(hwnd)
         if message == WM_MOUSELEAVE:
             self._hover = False
             self._tracking = False
             self._paint()
             return 0
-        if message == WM_MOUSEMOVE and self._drag_origin:
-            point = self._cursor()
-            dx = point[0] - self._drag_origin[0]
-            dy = point[1] - self._drag_origin[1]
-            user32.SetWindowPos(
-                hwnd, HWND_TOPMOST,
-                self._window_origin[0] + dx, self._window_origin[1] + dy,
-                0, 0, SWP_NOSIZE | SWP_NOACTIVATE,
-            )
-            if self.body is not None:
-                self.body.x = float(self._window_origin[0] + dx)
-                self.body.y = float(self._window_origin[1] + dy)
-            # 记下松手那一刻的速度：甩出去多快，就飞多远。
-            if self._drag_sample:
-                last_time, last_point = self._drag_sample
-                elapsed = max(0.008, time.monotonic() - last_time)
-                self._drag_velocity = (
-                    (point[0] - last_point[0]) / elapsed,
-                    (point[1] - last_point[1]) / elapsed,
-                )
-                self._drag_sample = (time.monotonic(), point)
-            return 0
         if message == WM_LBUTTONUP:
-            self._drag_origin = None
-            user32.ReleaseCapture()
-            if self.body is not None:
-                vx, vy = self._drag_velocity
-                # 甩得不够快就只是放下，不至于把好好站着的人扔出去。
-                if abs(vx) > 120 or abs(vy) > 120:
-                    self.body.release(vx, vy)
-                    self.play("expression")
-                else:
-                    self.body.mode = "idle"
-                    self.body.vy = 0.0
-                    self.body.y = self.body.floor()
-            return 0
+            return self._handle_drag_end()
         if message == WM_LBUTTONDBLCLK:
-            self._speak()      # 双击 = 说句话（之前只是刷新，等于没反应）
+            self._speak()  # 双击 = 说句话（之前只是刷新，等于没反应）
             return 0
         if message == WM_RBUTTONUP:
             self._menu()
@@ -1365,14 +1400,10 @@ class NativePet:
             self._place()
             return 0
         if message == WM_APP + 1:
-            event = lparam & 0xFFFF
-            if event == WM_RBUTTONUP:
-                self._tray_menu()
-            elif event in (WM_LBUTTONDBLCLK, WM_LBUTTONUP):
-                self._toggle_visible()
-            return 0
+            return self._handle_tray_event(lparam)
         if message == WM_DESTROY:
-            if self._whale:self._whale.close()
+            if self._whale:
+                self._whale.close()
             self._remove_tray()
             user32.PostQuitMessage(0)
             return 0
