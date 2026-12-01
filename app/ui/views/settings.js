@@ -113,26 +113,7 @@ export function createSettingsView(appCtx) {
     );
   }
 
-  async function drawSettings(content, context) {
-    if (originalTrial()) {
-      content.append(el('article', 'card', '原档试接固定使用本机示例。可在原私聊核对回复和续稿。'));
-      return;
-    }
-    if (!role()) {
-      content.append(el('div', 'empty', '先创建一个角色，再为它连接模型。'));
-      return;
-    }
-    selectRole(content);
-    const r = role(),
-      binding = r.modelConfig,
-      c = binding?.settings || {},
-      grid = el('div', 'settings-grid'),
-      form = el('form', 'card'),
-      guide = el('article', 'card');
-    const friend = isFriend(),
-      savedDemo = isFriendDemo(binding),
-      presets = savedDemo ? [FRIEND_DEMO, ...modelPresets] : modelPresets;
-    const initialPreset = savedDemo ? FRIEND_DEMO : modelPresetFor(c.baseUrl);
+  function buildSettingsFields(form, {r, binding, c, friend, savedDemo, presets, initialPreset}) {
     form.append(
       el('h2', '', r.name + '的模型设置'),
       el(
@@ -307,6 +288,30 @@ export function createSettingsView(appCtx) {
       advanced.append(fields);
       form.append(advanced);
     }
+    return {
+      preset,
+      provider,
+      base,
+      model,
+      vision,
+      modelChoices,
+      modelPick,
+      modelPickRow,
+      fillModelChoices,
+      auth,
+      key,
+      output,
+      history,
+      timeout,
+      temperature,
+      temperaturePreset,
+      ffmpeg,
+    };
+  }
+
+  function wireModelListController({r, binding, c, friend, savedDemo, presets, fields, form, context}) {
+    const {preset, provider, base, model, vision, modelChoices, modelPick, modelPickRow, fillModelChoices, auth, key} =
+      fields;
     const updateAuth = () => {
       key.disabled = auth.value === 'none';
       if (key.disabled) key.value = '';
@@ -479,81 +484,34 @@ export function createSettingsView(appCtx) {
           el('p', 'muted', '选中服务商并填写密钥后会自动读取可用模型；也可以点按钮重试。模型名会随服务商更新。')
         );
     }
-    const save = markReview(el('button', 'primary', '保存 ' + r.name + ' 的设置'), 'model-save');
-    save.type = 'submit';
-    if (reviewWritable()) {
-      const back = appState.reviewModelReturn?.roleId === r.id ? appState.reviewModelReturn.room : 'desktop';
-      const actions = el('div', 'card-footer');
-      actions.append(
-        save,
-        markReview(
-          button(
-            '回到私聊',
-            () => {
-              choose(r.id);
-              appState.room = back;
-              if (isStandalone() && back === 'desktop')
-                appState.homeInputIntent = {roleId: r.id, selection: appState.selectionGeneration};
-              void friendPage('chat', {focusHeading: !isStandalone() || back !== 'desktop'});
-            },
-            'quiet'
-          ),
-          'model-return'
-        )
-      );
-      form.append(actions);
-    } else form.append(save);
-    form.onsubmit = e => {
-      e.preventDefault();
-      safe(async () => {
+    return {
+      prepareSave: () => {
         forgetKeyOnEndpointChange();
         dropDemoFields();
         clearTimeout(autoTimer);
         modelFetch++;
-        if (friend && isDemoEndpoint(base.value)) {
-          if (
-            savedDemo &&
-            provider.value.trim() === FRIEND_DEMO.id &&
-            model.value.trim() === FRIEND_DEMO.model &&
-            auth.value === 'none' &&
-            !key.value
-          ) {
-            notify('当前已在使用本机示例。选择服务商或填写新地址可切换模型。');
-            return;
-          }
-          throw Error('本机示例用固定配置。要切回，请使用「切回本机示例」；要使用服务商，请填写它的地址。');
-        }
-        if (friend && (!base.value.trim() || !model.value.trim())) throw Error('请填写要使用的服务地址和模型名。');
-        save.disabled = true;
-        try {
-          const result = await call('model.save', {
-            roleId: r.id,
-            expectedConfigId: binding?.id || null,
-            provider: provider.value,
-            baseUrl: base.value,
-            model: model.value,
-            visionModel: vision.value,
-            authMode: auth.value,
-            key: key.value,
-            ffmpeg: ffmpeg.value,
-            maxOutputTokens: Number(output.value),
-            maxHistoryChars: Number(history.value),
-            timeoutMs: Number(timeout.value) * 1000,
-            temperature: temperature.value === '' ? null : Number(temperature.value),
-            ...(temperaturePreset ? {temperaturePreset: temperaturePreset.value} : {}),
-          });
-          key.value = '';
-          if (await refresh(context.current()))
-            notify(
-              r.name +
-                '的模型配置已保存' +
-                (reviewWritable() && result?.status === 'needs_credentials' ? '，还需要填写 API 密钥。' : '')
-            );
-        } finally {
-          save.disabled = false;
-        }
-      }, context.current);
+      },
     };
+  }
+
+  function formatModelRequestStatus(q) {
+    const ext = q.outcome?.externalOutcome;
+    if (ext === 'unknown') return '外部结果未知';
+    if (ext === 'not_submitted') return '尚未提交外部请求';
+    if (ext === 'rejected') return '服务明确拒绝';
+    if (ext === 'response_received' && q.status !== 'completed') return '已收到响应，但本地未采用';
+    const labels = {
+      completed: '已完成',
+      failed: '失败',
+      cancelled: '已停止',
+      interrupted: '中断待核对',
+      preparing: '准备中',
+      submitted: '已提交',
+    };
+    return labels[q.status] || q.status;
+  }
+
+  function buildSettingsGuide(guide, {r, friend, savedDemo, requests, context}) {
     guide.append(
       el('h2', '', '各自独立，也能沿用模板'),
       el(
@@ -620,38 +578,12 @@ export function createSettingsView(appCtx) {
       ),
       button('重新载入已保存设置', () => safe(() => refresh(), context.current))
     );
-    const requests = await call('model.requests', {roleId: r.id});
-    if (!context.current()) return;
     const log = el('div', 'wide-note');
     log.append(el('h3', '', '当前角色最近的模型调用'));
     if (!requests.length) log.append(el('p', 'muted', '还没有调用记录。模型配置保存成功不代表服务商已经验证通过。'));
     for (const q of requests.slice(0, 8)) {
       log.append(
-        el(
-          'p',
-          'muted',
-          'v' +
-            q.config_version +
-            ' · ' +
-            q.requested_model +
-            ' · ' +
-            (q.outcome?.externalOutcome === 'unknown'
-              ? '外部结果未知'
-              : q.outcome?.externalOutcome === 'not_submitted'
-                ? '尚未提交外部请求'
-                : q.outcome?.externalOutcome === 'rejected'
-                  ? '服务明确拒绝'
-                  : q.outcome?.externalOutcome === 'response_received' && q.status !== 'completed'
-                    ? '已收到响应，但本地未采用'
-                    : {
-                        completed: '已完成',
-                        failed: '失败',
-                        cancelled: '已停止',
-                        interrupted: '中断待核对',
-                        preparing: '准备中',
-                        submitted: '已提交',
-                      }[q.status] || q.status)
-        )
+        el('p', 'muted', 'v' + q.config_version + ' · ' + q.requested_model + ' · ' + formatModelRequestStatus(q))
       );
       if (q.id && ['completed', 'failed', 'cancelled', 'interrupted'].includes(q.status))
         log.append(
@@ -670,6 +602,107 @@ export function createSettingsView(appCtx) {
       log,
       el('div', 'wide-note', '每日额度按角色分别记录。token用量不等于服务商扣费金额；未知请求仍保留额度。')
     );
+  }
+
+  async function drawSettings(content, context) {
+    if (originalTrial()) {
+      content.append(el('article', 'card', '原档试接固定使用本机示例。可在原私聊核对回复和续稿。'));
+      return;
+    }
+    if (!role()) {
+      content.append(el('div', 'empty', '先创建一个角色，再为它连接模型。'));
+      return;
+    }
+    selectRole(content);
+    const r = role(),
+      binding = r.modelConfig,
+      c = binding?.settings || {},
+      grid = el('div', 'settings-grid'),
+      form = el('form', 'card'),
+      guide = el('article', 'card');
+    const friend = isFriend(),
+      savedDemo = isFriendDemo(binding),
+      presets = savedDemo ? [FRIEND_DEMO, ...modelPresets] : modelPresets;
+    const initialPreset = savedDemo ? FRIEND_DEMO : modelPresetFor(c.baseUrl);
+    const fields = buildSettingsFields(form, {r, binding, c, friend, savedDemo, presets, initialPreset});
+    const {prepareSave} = wireModelListController({r, binding, c, friend, savedDemo, presets, fields, form, context});
+    const {provider, base, model, vision, auth, key, output, history, timeout, temperature, temperaturePreset, ffmpeg} =
+      fields;
+    const save = markReview(el('button', 'primary', '保存 ' + r.name + ' 的设置'), 'model-save');
+    save.type = 'submit';
+    if (reviewWritable()) {
+      const back = appState.reviewModelReturn?.roleId === r.id ? appState.reviewModelReturn.room : 'desktop';
+      const actions = el('div', 'card-footer');
+      actions.append(
+        save,
+        markReview(
+          button(
+            '回到私聊',
+            () => {
+              choose(r.id);
+              appState.room = back;
+              if (isStandalone() && back === 'desktop')
+                appState.homeInputIntent = {roleId: r.id, selection: appState.selectionGeneration};
+              void friendPage('chat', {focusHeading: !isStandalone() || back !== 'desktop'});
+            },
+            'quiet'
+          ),
+          'model-return'
+        )
+      );
+      form.append(actions);
+    } else form.append(save);
+    form.onsubmit = e => {
+      e.preventDefault();
+      safe(async () => {
+        prepareSave();
+        if (friend && isDemoEndpoint(base.value)) {
+          if (
+            savedDemo &&
+            provider.value.trim() === FRIEND_DEMO.id &&
+            model.value.trim() === FRIEND_DEMO.model &&
+            auth.value === 'none' &&
+            !key.value
+          ) {
+            notify('当前已在使用本机示例。选择服务商或填写新地址可切换模型。');
+            return;
+          }
+          throw Error('本机示例用固定配置。要切回，请使用「切回本机示例」；要使用服务商，请填写它的地址。');
+        }
+        if (friend && (!base.value.trim() || !model.value.trim())) throw Error('请填写要使用的服务地址和模型名。');
+        save.disabled = true;
+        try {
+          const result = await call('model.save', {
+            roleId: r.id,
+            expectedConfigId: binding?.id || null,
+            provider: provider.value,
+            baseUrl: base.value,
+            model: model.value,
+            visionModel: vision.value,
+            authMode: auth.value,
+            key: key.value,
+            ffmpeg: ffmpeg.value,
+            maxOutputTokens: Number(output.value),
+            maxHistoryChars: Number(history.value),
+            timeoutMs: Number(timeout.value) * 1000,
+            temperature: temperature.value === '' ? null : Number(temperature.value),
+            ...(temperaturePreset ? {temperaturePreset: temperaturePreset.value} : {}),
+          });
+          key.value = '';
+          if (await refresh(context.current()))
+            notify(
+              r.name +
+                '的模型配置已保存' +
+                (reviewWritable() && result?.status === 'needs_credentials' ? '，还需要填写 API 密钥。' : '')
+            );
+        } finally {
+          save.disabled = false;
+        }
+      }, context.current);
+    };
+    const requests = await call('model.requests', {roleId: r.id});
+    if (!context.current()) return;
+    buildSettingsGuide(guide, {r, friend, savedDemo, requests, context});
     if (friend) {
       grid.classList.add('friend-settings-grid');
       const tools = friendDisclosure('模板、凭据与调用记录', 'model-tools:' + r.id, 'friend-model-advanced');

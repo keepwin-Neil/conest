@@ -307,6 +307,59 @@ function choose(id) {
   homeInputIntent = null;
 }
 
+function defaultModelStatusText(config, ready) {
+  if (view === 'family') return '软件内小屋 · 无需 QQ';
+  if (snapshot.withdrawals?.blocked) return '停用记录待核对 · 自动调用关闭';
+  if (snapshot.offline?.profile) return snapshot.offline.active ? '离线演练 · 合成回复' : '离线资料 · 外部调用关闭';
+  if (snapshot.integrity?.externalBlocked) return '旧资料待核对 · 外部调用关闭';
+  if (snapshot.recovery?.isolated) return '恢复副本 · 外部调用关闭';
+  if (view === 'groups') return '共同空间 · 各自的模型';
+  if (ready) return role().name + ' · 模型 v' + config.version;
+  return config?.status === 'needs_credentials' ? '当前角色缺少凭证' : '当前角色尚未配置模型';
+}
+
+function reviewProfileLabel() {
+  if (originalTrial()) return '原档试接 · 本机示例';
+  if (isCoreEdition() && !reviewArchive()) return '核心初版 · 独立本机资料';
+  if (isDailyConvergence() && !reviewArchive()) return '日用合流候选 · 独立本机资料';
+  if (isStandalone() && !reviewArchive()) return '独立版 · 本机资料';
+  if (isFriend()) return reviewArchive() ? '共栖朋友版 · 隔离恢复副本' : '共栖朋友版 · 独立本机资料';
+  return reviewArchive() ? '评审版 · 恢复副本' : '独立评审档';
+}
+
+function applyReviewTopbarStatus(status, stop, config) {
+  if (isFriend() && onHomeLanding()) status.removeAttribute('data-review-model-status');
+  else markReview(status, 'model-status');
+  if (reviewArchive()) status.textContent = '恢复副本 · 隔离查阅';
+  else if (isFriend()) {
+    if (snapshot.safe?.active || snapshot.withdrawals?.blocked || snapshot.integrity?.externalBlocked)
+      status.textContent = '当前只读 · 模型调用关闭';
+    else if (isFriendDemo(config)) status.textContent = role().name + ' · 本机示例';
+    else if (config?.status === 'configured') status.textContent = role().name + ' · 自设模型';
+    else status.textContent = config?.status === 'needs_credentials' ? '当前角色缺少模型凭据' : '当前角色尚未配置模型';
+  } else if (view === 'family') {
+    status.textContent =
+      snapshot.withdrawals?.blocked || snapshot.integrity?.externalBlocked
+        ? '资料待核对 · 模型调用关闭'
+        : '家庭客厅 · 角色模型';
+  }
+  $('#integration-profile').textContent = reviewProfileLabel();
+  stop.hidden = reviewArchive() || (isFriend() && view !== 'runtime');
+  const pets = $('#open-pets');
+  pets.hidden = isFriend() || !portablePets();
+  if (isFriend()) pets.removeAttribute('data-review-pets-open');
+  else if (portablePets()) {
+    pets.textContent = '桌面伙伴';
+    pets.title = '打开桌面伙伴，选中伙伴后点「单独聊聊」回到原私聊';
+    markReview(pets, 'pets-open');
+  }
+  $('#open-motion-pet').hidden = true;
+  const create = $('#new-role');
+  create.hidden = reviewArchive() || (isFriend() && view !== 'roles');
+  markReview(create, 'new-role');
+  markReview(stop, 'global-stop');
+}
+
 function updateModelStatus() {
   const config = role()?.modelConfig;
   const ready =
@@ -319,72 +372,10 @@ function updateModelStatus() {
     !snapshot.integrity?.externalBlocked;
   const status = $('#model-status'),
     stop = $('#global-stop');
-  status.textContent =
-    view === 'family'
-      ? '软件内小屋 · 无需 QQ'
-      : snapshot.withdrawals?.blocked
-        ? '停用记录待核对 · 自动调用关闭'
-        : snapshot.offline?.profile
-          ? snapshot.offline.active
-            ? '离线演练 · 合成回复'
-            : '离线资料 · 外部调用关闭'
-          : snapshot.integrity?.externalBlocked
-            ? '旧资料待核对 · 外部调用关闭'
-            : snapshot.recovery?.isolated
-              ? '恢复副本 · 外部调用关闭'
-              : view === 'groups'
-                ? '共同空间 · 各自的模型'
-                : ready
-                  ? role().name + ' · 模型 v' + config.version
-                  : config?.status === 'needs_credentials'
-                    ? '当前角色缺少凭证'
-                    : '当前角色尚未配置模型';
+  status.textContent = defaultModelStatusText(config, ready);
   status.classList.toggle('ready', ready);
   if (isReview()) {
-    if (isFriend() && onHomeLanding()) status.removeAttribute('data-review-model-status');
-    else markReview(status, 'model-status');
-    if (reviewArchive()) status.textContent = '恢复副本 · 隔离查阅';
-    else if (isFriend()) {
-      if (snapshot.safe?.active || snapshot.withdrawals?.blocked || snapshot.integrity?.externalBlocked)
-        status.textContent = '当前只读 · 模型调用关闭';
-      else if (isFriendDemo(config)) status.textContent = role().name + ' · 本机示例';
-      else if (config?.status === 'configured') status.textContent = role().name + ' · 自设模型';
-      else
-        status.textContent = config?.status === 'needs_credentials' ? '当前角色缺少模型凭据' : '当前角色尚未配置模型';
-    } else if (view === 'family')
-      status.textContent =
-        snapshot.withdrawals?.blocked || snapshot.integrity?.externalBlocked
-          ? '资料待核对 · 模型调用关闭'
-          : '家庭客厅 · 角色模型';
-    $('#integration-profile').textContent = originalTrial()
-      ? '原档试接 · 本机示例'
-      : isCoreEdition() && !reviewArchive()
-        ? '核心初版 · 独立本机资料'
-        : isDailyConvergence() && !reviewArchive()
-          ? '日用合流候选 · 独立本机资料'
-          : isStandalone() && !reviewArchive()
-            ? '独立版 · 本机资料'
-            : isFriend()
-              ? reviewArchive()
-                ? '共栖朋友版 · 隔离恢复副本'
-                : '共栖朋友版 · 独立本机资料'
-              : reviewArchive()
-                ? '评审版 · 恢复副本'
-                : '独立评审档';
-    stop.hidden = reviewArchive() || (isFriend() && view !== 'runtime');
-    const pets = $('#open-pets');
-    pets.hidden = isFriend() || !portablePets();
-    if (isFriend()) pets.removeAttribute('data-review-pets-open');
-    else if (portablePets()) {
-      pets.textContent = '桌面伙伴';
-      pets.title = '打开桌面伙伴，选中伙伴后点「单独聊聊」回到原私聊';
-      markReview(pets, 'pets-open');
-    }
-    $('#open-motion-pet').hidden = true;
-    const create = $('#new-role');
-    create.hidden = reviewArchive() || (isFriend() && view !== 'roles');
-    markReview(create, 'new-role');
-    markReview(stop, 'global-stop');
+    applyReviewTopbarStatus(status, stop, config);
   } else if (snapshot.integration) {
     status.textContent = isDailyCandidate()
       ? '自用候选 · 本机合成回复'

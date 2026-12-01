@@ -263,27 +263,65 @@ export function createRuntimeView(appCtx) {
     return task.route.kind === 'desktop' ? '本机私聊' : null;
   }
 
-  async function drawRuntime(content, context) {
-    const bar = el('div', 'toolbar');
-    if (appState.snapshot.roles.length) {
-      const select = el('select');
-      select.setAttribute('aria-label', '运行管理角色');
-      markReview(select, 'role-select');
-      for (const r of appState.snapshot.roles) {
-        const o = el('option', '', r.name);
-        o.value = r.id;
-        select.append(o);
-      }
-      select.value = appState.selected || appState.snapshot.roles[0].id;
-      select.onchange = () => {
-        choose(select.value);
-        draw();
-      };
-      bar.append(select);
+  const actionKindLabels = {
+    web_read: '网页读取',
+    web_summary: '网页摘要',
+    web_auto_draft: '自动整理草稿',
+    bili_feedback: '视频片段反馈',
+    bili_public_write: 'B 站公开互动',
+  };
+  const sourceKindLabels = {
+    observe: '仅观察',
+    desktop: '本机对话',
+    retry_send: '人工新尝试',
+  };
+  const modelStateLabels = {
+    pending: '尚未开始',
+    preparing: '准备中',
+    submitted: '已提交',
+    completed: '得到可用回复',
+    failed: '本地未完成',
+    unknown: '结果未知',
+    cancelled: '已停止',
+    not_requested: '未调用',
+  };
+  const sendStateLabels = {
+    not_requested: '未请求',
+    pending: '未开始',
+    ready: '待提交',
+    submitted: '等待回执',
+    confirmed: '已收到回执',
+    unknown: '结果未知',
+    cancelled: '已停止',
+  };
+  const attemptKindLabels = {model: '模型', send: '发送', media: '图片读取', qq_read: 'QQ读取'};
+  const attemptStateLabels = {
+    prepared: '准备中',
+    submitted: '已提交',
+    succeeded: '已收到响应',
+    rejected: '明确拒绝',
+    unknown: '外部结果未知',
+    not_submitted: '明确未提交',
+    cancelled: '已取消',
+  };
+
+  function describeTaskKind(task) {
+    if (isReview()) {
+      const kind = reviewTaskKind(task);
+      if (kind) return kind;
     }
-    content.append(bar);
-    const data = await call('runtime.status', {roleId: context.roleId || null});
-    if (!context.current()) return;
+    if (actionKindLabels[task.input.action]) return actionKindLabels[task.input.action];
+    if (task.route.kind === 'onebot-simulation') return '离线群模拟';
+    return sourceKindLabels[task.source] || 'QQ消息';
+  }
+
+  function describeTaskTarget(task) {
+    if (task.route.kind === 'onebot-simulation') return '模拟群 ' + task.route.groupId;
+    if (task.route.userId) return '目标QQ ' + task.route.userId;
+    return task.route.kind === 'desktop-group' && isReview() ? '本机共同空间' : '本机私人会话';
+  }
+
+  function appendRuntimeOverview(content, bar, data, context) {
     const budget = data.budget,
       hero = el('section', 'intro'),
       copy = el('div');
@@ -380,6 +418,104 @@ export function createRuntimeView(appCtx) {
         }
         content.append(card);
       }
+  }
+
+  function buildRuntimeTaskCard(task, data, context) {
+    const card = markReview(el('article', 'card runtime-task'), 'runtime-task', task.id);
+    card.append(
+      el('h3', '', describeTaskKind(task) + ' · ' + (taskLabels[task.state] || task.state)),
+      el('p', 'muted', new Date(task.created).toLocaleString('zh-CN') + ' · ' + describeTaskTarget(task))
+    );
+    if (task.input.text) card.append(el('p', 'task-preview', task.input.text.slice(0, 240)));
+    card.append(
+      el(
+        'p',
+        'muted',
+        '模型：' +
+          (modelStateLabels[task.model_state] || task.model_state) +
+          ' · 发送：' +
+          (sendStateLabels[task.send_state] || task.send_state)
+      )
+    );
+    const actions = el('div', 'card-footer');
+    if (['queued', 'running', 'ready', 'sending'].includes(task.state))
+      actions.append(
+        button('暂停这个会话', () =>
+          safe(async () => {
+            await call('runtime.stop', {scope: {type: 'scene', id: task.scene_id}});
+            await refresh(context.current());
+          }, context.current)
+        )
+      );
+    const paused = data.controls.some(c => c.scope_type === 'scene' && c.scope_id === task.scene_id && c.paused);
+    if (paused)
+      actions.append(
+        button('恢复这个会话', () =>
+          safe(async () => {
+            await call('runtime.resume', {scope: {type: 'scene', id: task.scene_id}});
+            await refresh(context.current());
+          }, context.current)
+        )
+      );
+    if (task.parts.length && ['unknown', 'failed', 'cancelled', 'completed'].includes(task.state))
+      actions.append(button('查看内容与核对', () => inspectTask(task, context)));
+    if (
+      !isReview() &&
+      task.parts.length &&
+      ['unknown', 'failed', 'cancelled'].includes(task.state) &&
+      task.deadline > data.now
+    )
+      actions.append(button('建立新的发送尝试', () => retryTask(task)));
+    if (task.deadline <= data.now && ['unknown', 'failed', 'cancelled', 'expired'].includes(task.state))
+      card.append(el('p', 'muted', '原触发已结束，不再从这里重新发送；可以重新提问。'));
+    if (task.reviews.length)
+      card.append(el('p', 'muted', '已有 ' + task.reviews.length + ' 条人工核对记录（不替代平台回执）'));
+    card.append(actions);
+    const details = el('details', 'runtime-details');
+    details.append(
+      el('summary', '', '查看关联与依据'),
+      el(
+        'p',
+        'muted',
+        '触发 ' +
+          task.root_id +
+          ' · 模型配置 ' +
+          task.config_id +
+          (task.parent_id ? ' · 关联前次 ' + task.parent_id : '')
+      )
+    );
+    for (const a of task.attempts) {
+      const kindLabel =
+        JSON.parse(a.transport_json || '{}').action === 'web_read' ? '网页读取' : attemptKindLabels[a.kind] || a.kind;
+      details.append(el('p', 'muted', kindLabel + ' · ' + (attemptStateLabels[a.state] || a.state)));
+    }
+    if (task.reason) details.append(el('p', 'muted', '记录原因：' + task.reason));
+    card.append(details);
+    return card;
+  }
+
+  async function drawRuntime(content, context) {
+    const bar = el('div', 'toolbar');
+    if (appState.snapshot.roles.length) {
+      const select = el('select');
+      select.setAttribute('aria-label', '运行管理角色');
+      markReview(select, 'role-select');
+      for (const r of appState.snapshot.roles) {
+        const o = el('option', '', r.name);
+        o.value = r.id;
+        select.append(o);
+      }
+      select.value = appState.selected || appState.snapshot.roles[0].id;
+      select.onchange = () => {
+        choose(select.value);
+        draw();
+      };
+      bar.append(select);
+    }
+    content.append(bar);
+    const data = await call('runtime.status', {roleId: context.roleId || null});
+    if (!context.current()) return;
+    appendRuntimeOverview(content, bar, data, context);
     sectionHead(
       content,
       '最近的处理记录',
@@ -398,149 +534,7 @@ export function createRuntimeView(appCtx) {
     );
     if (!tasks.length)
       content.append(el('div', 'empty', '还没有处理记录。发起对话后，可以在这里查看排队、用量和发送结果。'));
-    for (const task of tasks) {
-      const card = markReview(el('article', 'card runtime-task'), 'runtime-task', task.id);
-      const kind = isReview() ? reviewTaskKind(task) : null;
-      card.append(
-        el(
-          'h3',
-          '',
-          (kind ||
-            (task.input.action === 'web_read'
-              ? '网页读取'
-              : task.input.action === 'web_summary'
-                ? '网页摘要'
-                : task.input.action === 'web_auto_draft'
-                  ? '自动整理草稿'
-                  : task.input.action === 'bili_feedback'
-                    ? '视频片段反馈'
-                    : task.input.action === 'bili_public_write'
-                      ? 'B 站公开互动'
-                      : task.route.kind === 'onebot-simulation'
-                        ? '离线群模拟'
-                        : task.source === 'observe'
-                          ? '仅观察'
-                          : task.source === 'desktop'
-                            ? '本机对话'
-                            : task.source === 'retry_send'
-                              ? '人工新尝试'
-                              : 'QQ消息')) +
-            ' · ' +
-            (taskLabels[task.state] || task.state)
-        ),
-        el(
-          'p',
-          'muted',
-          new Date(task.created).toLocaleString('zh-CN') +
-            ' · ' +
-            (task.route.kind === 'onebot-simulation'
-              ? '模拟群 ' + task.route.groupId
-              : task.route.userId
-                ? '目标QQ ' + task.route.userId
-                : task.route.kind === 'desktop-group' && isReview()
-                  ? '本机共同空间'
-                  : '本机私人会话')
-        )
-      );
-      if (task.input.text) card.append(el('p', 'task-preview', task.input.text.slice(0, 240)));
-      card.append(
-        el(
-          'p',
-          'muted',
-          '模型：' +
-            ({
-              pending: '尚未开始',
-              preparing: '准备中',
-              submitted: '已提交',
-              completed: '得到可用回复',
-              failed: '本地未完成',
-              unknown: '结果未知',
-              cancelled: '已停止',
-              not_requested: '未调用',
-            }[task.model_state] || task.model_state) +
-            ' · 发送：' +
-            ({
-              not_requested: '未请求',
-              pending: '未开始',
-              ready: '待提交',
-              submitted: '等待回执',
-              confirmed: '已收到回执',
-              unknown: '结果未知',
-              cancelled: '已停止',
-            }[task.send_state] || task.send_state)
-        )
-      );
-      const actions = el('div', 'card-footer');
-      if (['queued', 'running', 'ready', 'sending'].includes(task.state))
-        actions.append(
-          button('暂停这个会话', () =>
-            safe(async () => {
-              await call('runtime.stop', {scope: {type: 'scene', id: task.scene_id}});
-              await refresh(context.current());
-            }, context.current)
-          )
-        );
-      const paused = data.controls.some(c => c.scope_type === 'scene' && c.scope_id === task.scene_id && c.paused);
-      if (paused)
-        actions.append(
-          button('恢复这个会话', () =>
-            safe(async () => {
-              await call('runtime.resume', {scope: {type: 'scene', id: task.scene_id}});
-              await refresh(context.current());
-            }, context.current)
-          )
-        );
-      if (task.parts.length && ['unknown', 'failed', 'cancelled', 'completed'].includes(task.state))
-        actions.append(button('查看内容与核对', () => inspectTask(task, context)));
-      if (
-        !isReview() &&
-        task.parts.length &&
-        ['unknown', 'failed', 'cancelled'].includes(task.state) &&
-        task.deadline > data.now
-      )
-        actions.append(button('建立新的发送尝试', () => retryTask(task)));
-      if (task.deadline <= data.now && ['unknown', 'failed', 'cancelled', 'expired'].includes(task.state))
-        card.append(el('p', 'muted', '原触发已结束，不再从这里重新发送；可以重新提问。'));
-      if (task.reviews.length)
-        card.append(el('p', 'muted', '已有 ' + task.reviews.length + ' 条人工核对记录（不替代平台回执）'));
-      card.append(actions);
-      const details = el('details', 'runtime-details');
-      details.append(el('summary', '', '查看关联与依据'));
-      details.append(
-        el(
-          'p',
-          'muted',
-          '触发 ' +
-            task.root_id +
-            ' · 模型配置 ' +
-            task.config_id +
-            (task.parent_id ? ' · 关联前次 ' + task.parent_id : '')
-        )
-      );
-      for (const a of task.attempts)
-        details.append(
-          el(
-            'p',
-            'muted',
-            (JSON.parse(a.transport_json || '{}').action === 'web_read'
-              ? '网页读取'
-              : {model: '模型', send: '发送', media: '图片读取', qq_read: 'QQ读取'}[a.kind] || a.kind) +
-              ' · ' +
-              ({
-                prepared: '准备中',
-                submitted: '已提交',
-                succeeded: '已收到响应',
-                rejected: '明确拒绝',
-                unknown: '外部结果未知',
-                not_submitted: '明确未提交',
-                cancelled: '已取消',
-              }[a.state] || a.state)
-          )
-        );
-      if (task.reason) details.append(el('p', 'muted', '记录原因：' + task.reason));
-      card.append(details);
-      content.append(card);
-    }
+    for (const task of tasks) content.append(buildRuntimeTaskCard(task, data, context));
   }
 
   return {drawRuntime};
