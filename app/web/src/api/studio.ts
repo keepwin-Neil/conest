@@ -5,6 +5,7 @@ import type {
   StudioIpcValue,
   StudioNavigateEvent,
   StudioResult,
+  StudioTurnStreamEvent,
 } from '../../../desktop/ipc/studio-api';
 
 export class StudioClientError extends Error {
@@ -61,4 +62,9 @@ export function subscribeStudioNavigate(callback: (target: StudioNavigateEvent) 
 export function subscribeStudioDraftClose(callback: (nonce: string) => void): () => void {
   if (!hasStudioBridge() || typeof window.studio.onDraftClose !== 'function') return () => {};
   return window.studio.onDraftClose(callback);
+}
+
+export function subscribeTurnEvent(callback: (event: StudioTurnStreamEvent) => void): () => void {
+  if (!hasStudioBridge() || typeof window.studio.onTurnEvent !== 'function') return () => {};
+  return window.studio.onTurnEvent(callback);
 }

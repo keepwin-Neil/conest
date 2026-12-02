@@ -38,6 +38,11 @@ export const IPC_EVENT_CHANNELS = Object.freeze([
     channel: 'studio:change',
     callbackType: '() => void',
   }),
+  Object.freeze({
+    method: 'onTurnEvent',
+    channel: 'studio:turn-event',
+    callbackType: '(event: StudioTurnStreamEvent) => void',
+  }),
 ]);
 
 // Tuple layout: [action, access, safeMode, argsType, resultType]
@@ -111,7 +116,7 @@ const DOMAIN_SPECS = {
       ['family.note.view', R, S_READ, 'OptionalIdArgs', 'IpcRecord'],
       ['family.note.source', R, S_READ, 'IdArgs', 'IpcRecord'],
       ['family.note.save', W, S_BLOCK, 'IpcRecord', 'IpcRecord'],
-      ['family.note.remove', W, S_BLOCK, 'IdArgs', 'IpcRecord'],
+      ['family.note.remove', W, S_BLOCK, 'FamilyNoteRemoveArgs', 'IpcRecord'],
     ],
     host: [
       ['integration.view', R, S_READ, 'EmptyArgs', 'IpcRecord'],

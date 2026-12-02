@@ -266,6 +266,14 @@ export interface FamilyModeArgs {
 export interface FamilySendArgs {
   mode?: string;
   content: string;
+  targetRoleId?: string | null;
+  limit?: number;
+  requestId?: string;
+  expectedModels?: IpcRecord;
+}
+
+export interface FamilyNoteRemoveArgs extends IdArgs {
+  expectedVersionId?: string;
 }
 
 export interface IntegrationMoveArgs extends RoleScopeArgs {
@@ -816,7 +824,7 @@ export interface StudioIpcActionMap {
     safeMode: 'blocked';
   };
   'family.note.remove': {
-    args: IdArgs;
+    args: FamilyNoteRemoveArgs;
     result: IpcRecord;
     domain: 'family';
     surface: 'core';
@@ -2018,6 +2026,7 @@ export interface StudioApi {
   onDraftClose(callback: (nonce: string) => void): StudioUnsubscribe;
   onNavigate(callback: (target: StudioNavigateEvent) => void): StudioUnsubscribe;
   onChange(callback: () => void): StudioUnsubscribe;
+  onTurnEvent(callback: (event: StudioTurnStreamEvent) => void): StudioUnsubscribe;
 }
 
 declare global {

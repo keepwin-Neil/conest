@@ -16,4 +16,9 @@ contextBridge.exposeInMainWorld('studio', {
     ipcRenderer.on('studio:change', listener);
     return () => ipcRenderer.removeListener('studio:change', listener);
   },
+  onTurnEvent: callback => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('studio:turn-event', listener);
+    return () => ipcRenderer.removeListener('studio:turn-event', listener);
+  },
 });

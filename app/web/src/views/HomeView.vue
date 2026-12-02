@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue';
 import {useRouter} from 'vue-router';
+import FamilyLivingRoom from '@/components/FamilyLivingRoom.vue';
 import type {RoleRecord} from '@/types/models';
 import {useStudioStore} from '@/stores/studio';
 import {formatNumber} from '@/utils/format';
@@ -62,6 +63,8 @@ function openModelSettings(role: RoleRecord) {
         </div>
       </div>
     </section>
+
+    <FamilyLivingRoom />
 
     <section class="stack-md">
       <div class="row-between">

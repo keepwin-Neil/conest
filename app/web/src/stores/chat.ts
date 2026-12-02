@@ -1,6 +1,7 @@
 import {computed, ref} from 'vue';
 import {defineStore} from 'pinia';
-import {hasStudioBridge, invokeStudio} from '@/api/studio';
+import {hasStudioBridge, invokeStudio, subscribeTurnEvent} from '@/api/studio';
+import type {StudioTurnStreamEvent} from '../../../desktop/ipc/studio-api';
 import type {
   ChatMessage,
   ConversationDetail,
@@ -16,6 +17,21 @@ export interface PendingAttachment {
   name: string;
 }
 
+export interface MemoryCandidateItem {
+  id: string;
+  content: string;
+  status: string;
+  proposedBy?: string;
+  created?: number;
+}
+
+interface ActiveStream {
+  turnId: string;
+  roleId: string;
+  room: string;
+  text: string;
+}
+
 export const useChatStore = defineStore('chat', () => {
   const studio = useStudioStore();
 
@@ -24,19 +40,107 @@ export const useChatStore = defineStore('chat', () => {
   const messages = ref<ChatMessage[]>([]);
   const rooms = ref<ConversationRoom[]>([]);
   const memories = ref<MemoryRecord[]>([]);
+  const candidates = ref<MemoryCandidateItem[]>([]);
   const conversation = ref<ConversationDetail | null>(null);
   const draft = ref('');
   const attachments = ref<PendingAttachment[]>([]);
   const requestMemoryCandidate = ref(false);
+  const activeStream = ref<ActiveStream | null>(null);
 
   let loadSeq = 0;
+  let unsubTurn: (() => void) | null = null;
 
   const isBusy = computed(() => {
     const roleId = studio.selectedRole?.id;
     if (!roleId) return sending.value;
     const key = `${roleId}|${studio.selectedRoom}`;
-    return sending.value || studio.snapshot.busy.includes(key);
+    const streamingHere =
+      activeStream.value?.roleId === roleId && activeStream.value?.room === studio.selectedRoom;
+    return sending.value || streamingHere || studio.snapshot.busy.includes(key);
   });
+
+  const streamingText = computed(() => {
+    const roleId = studio.selectedRole?.id;
+    if (!roleId || !activeStream.value) return null;
+    if (activeStream.value.roleId !== roleId || activeStream.value.room !== studio.selectedRoom) {
+      return null;
+    }
+    return activeStream.value.text;
+  });
+
+  function handleTurnEvent(event: StudioTurnStreamEvent) {
+    if (event.type === 'turn:start') {
+      activeStream.value = {
+        turnId: event.turnId,
+        roleId: event.roleId,
+        room: event.room,
+        text: '',
+      };
+      return;
+    }
+    if (event.type === 'turn:delta') {
+      if (activeStream.value && activeStream.value.turnId === event.turnId) {
+        activeStream.value = {
+          ...activeStream.value,
+          text: activeStream.value.text + event.text,
+        };
+      }
+      return;
+    }
+    if (event.type === 'turn:done' || event.type === 'turn:error') {
+      if (activeStream.value?.turnId === event.turnId) {
+        const {roleId, room} = activeStream.value;
+        activeStream.value = null;
+        if (roleId === studio.selectedRole?.id && room === studio.selectedRoom) {
+          void loadHistory(roleId, room);
+        }
+      }
+    }
+  }
+
+  function bindTurnEvents() {
+    disposeTurnEvents();
+    unsubTurn = subscribeTurnEvent(handleTurnEvent);
+  }
+
+  function disposeTurnEvents() {
+    unsubTurn?.();
+    unsubTurn = null;
+  }
+
+  async function loadCandidates(roleId: string, room: string) {
+    if (!hasStudioBridge() || room !== 'desktop') {
+      candidates.value = [];
+      return;
+    }
+    try {
+      const res = (await invokeStudio('memory.candidates', {roleId, room})) as {
+        items?: MemoryCandidateItem[];
+        pending?: MemoryCandidateItem[];
+      };
+      const raw = Array.isArray(res?.pending) ? res.pending : Array.isArray(res?.items) ? res.items : [];
+      candidates.value = raw.filter(item => item && item.status === 'pending');
+    } catch {
+      candidates.value = [];
+    }
+  }
+
+  async function reviewCandidate(candidateId: string, decision: 'accepted' | 'rejected') {
+    const role = studio.selectedRole;
+    if (!role) return;
+    try {
+      await invokeStudio('memory.candidate.review', {
+        roleId: role.id,
+        room: studio.selectedRoom,
+        candidateId,
+        decision,
+      });
+      studio.pushToast(decision === 'accepted' ? '已采纳并写入记忆书架' : '已婉拒这条记忆候选', 'success');
+      await loadHistory(role.id, studio.selectedRoom);
+    } catch (error) {
+      studio.pushToast(errorMessage(error, '处理记忆候选失败'), 'error');
+    }
+  }
 
   async function loadHistory(roleId?: string, room?: string) {
     const targetRole = roleId ?? studio.selectedRole?.id;
@@ -45,6 +149,7 @@ export const useChatStore = defineStore('chat', () => {
       messages.value = [];
       rooms.value = [];
       memories.value = [];
+      candidates.value = [];
       conversation.value = null;
       return;
     }
@@ -60,6 +165,7 @@ export const useChatStore = defineStore('chat', () => {
       rooms.value = Array.isArray(payload.rooms) ? payload.rooms : [];
       memories.value = Array.isArray(payload.memories) ? payload.memories : [];
       conversation.value = payload.conversation ?? null;
+      void loadCandidates(targetRole, targetRoom);
     } catch (error) {
       if (seq === loadSeq) {
         studio.pushToast(errorMessage(error, '加载会话历史失败'), 'error');
@@ -88,6 +194,7 @@ export const useChatStore = defineStore('chat', () => {
       await Promise.all([loadHistory(role.id, studio.selectedRoom), studio.refresh(true)]);
       return true;
     } catch (error) {
+      activeStream.value = null;
       studio.pushToast(errorMessage(error, '发送失败'), 'error');
       await loadHistory(role.id, studio.selectedRoom);
       return false;
@@ -186,14 +293,21 @@ export const useChatStore = defineStore('chat', () => {
     loading,
     sending,
     isBusy,
+    streamingText,
+    activeStream,
     messages,
     rooms,
     memories,
+    candidates,
     conversation,
     draft,
     attachments,
     requestMemoryCandidate,
+    handleTurnEvent,
+    bindTurnEvents,
+    disposeTurnEvents,
     loadHistory,
+    reviewCandidate,
     sendMessage,
     stopGeneration,
     chooseAttachment,

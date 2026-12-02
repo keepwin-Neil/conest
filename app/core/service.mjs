@@ -601,6 +601,7 @@ export class Studio extends EventEmitter {
       );
     };
     const commitCtx = {...turnState, context, result, requestId, attemptId, reportedModel};
+    let savedMessageId = null;
     transaction(this.db.db, () => {
       this.db.finishModelRequest(requestId, {status: 'completed', reportedModel});
       this.db.runtime.finishAttempt(attemptId, 'succeeded', {external: 'response_received', local: 'adopted'});
@@ -621,6 +622,7 @@ export class Studio extends EventEmitter {
             task.id
           );
           if (!messageId) throw new Error('本地回复未保存。');
+          savedMessageId = messageId;
           this.recallLab?.record({roleId, room, messageId, context});
           this.db.runtime.finishTask(task.id, 'completed', null, {modelState: 'completed', contextId: context.id});
         }
@@ -635,6 +637,29 @@ export class Studio extends EventEmitter {
     if (!localReply) recordSuccess();
     if (source === 'desktop' && room === 'desktop') this.coreLife?.afterTurn(task.id);
     this.features.runTurnHookSync('afterTurn', commitCtx);
+    return {messageId: savedMessageId};
+  }
+
+  _beginTurnStream({task, roleId, room, source, conversation, turnState, controller, credential}) {
+    if (
+      source !== 'desktop' ||
+      conversation.channel !== 'desktop' ||
+      turnState.skipLocalReply ||
+      this.closed ||
+      this.listenerCount('turn:event') === 0
+    ) {
+      return null;
+    }
+    const turnId = task.id;
+    this.emit('turn:event', {type: 'turn:start', turnId, roleId, room});
+    return {
+      turnId,
+      onDelta: chunk => {
+        if (this.closed || controller.signal.aborted || typeof chunk !== 'string' || !chunk) return;
+        const safeText = credential ? chunk.split(credential).join('[凭证已隐藏]') : chunk;
+        this.emit('turn:event', {type: 'turn:delta', turnId, text: safeText});
+      },
+    };
   }
 
   _handleTurnFailure({
@@ -649,6 +674,7 @@ export class Studio extends EventEmitter {
     controller,
     dispatched,
     responseReceived,
+    streamTurnId = null,
   }) {
     if (this.closed) throw new Error('程序已经关闭，未确认的请求保留待核对');
     const errorCode = !dispatched
@@ -723,6 +749,9 @@ export class Studio extends EventEmitter {
           ? '本轮已停止'
           : '本轮请求未完成，详情仅在当前操作中显示'
     );
+    if (streamTurnId && !this.closed) {
+      this.emit('turn:event', {type: 'turn:error', turnId: streamTurnId, code: e.code || errorCode, error: message});
+    }
     throw Object.assign(new Error(message), {code: e.code || errorCode});
   }
 
@@ -937,7 +966,8 @@ export class Studio extends EventEmitter {
       context = null,
       dispatched = false,
       responseReceived = false,
-      attemptId = null;
+      attemptId = null,
+      stream = null;
     try {
       requestId = this.db.startModelRequest(roleId, binding, room, source, images.length > 0);
       credential = await this._resolveTurnCredential(binding);
@@ -1030,6 +1060,7 @@ export class Studio extends EventEmitter {
       if (!turnState.deferBeforeSubmit) beforeSubmit();
       else if (turnState.beforeSerialize) await turnState.beforeSerialize();
       const beforeSerialize = turnState.beforeSerialize || undefined;
+      stream = this._beginTurnStream({task, roleId, room, source, conversation, turnState, controller, credential});
       dispatched = true;
       const pendingResult = this.model({
         config,
@@ -1038,6 +1069,7 @@ export class Studio extends EventEmitter {
         signal: controller.signal,
         beforeSubmit,
         beforeSerialize,
+        ...(stream ? {onDelta: stream.onDelta} : {}),
         ...(context.recall?.lab ? {recallCue: context.recall.lab} : {}),
         requestContext: {
           roleId,
@@ -1069,7 +1101,7 @@ export class Studio extends EventEmitter {
         checkLifeCue,
         turnState,
       });
-      this._commitTurnSuccess({
+      const committed = this._commitTurnSuccess({
         task,
         roleId,
         room,
@@ -1083,6 +1115,13 @@ export class Studio extends EventEmitter {
         images,
         turnState,
       });
+      if (stream && !this.closed) {
+        this.emit('turn:event', {
+          type: 'turn:done',
+          turnId: stream.turnId,
+          message: {id: committed.messageId, roleId, room, content: result.answer},
+        });
+      }
       return returnEnvelope
         ? {answer: result.answer, contextId: context.id, roleId, room, route: context.route}
         : result.answer;
@@ -1099,6 +1138,7 @@ export class Studio extends EventEmitter {
         controller,
         dispatched,
         responseReceived,
+        streamTurnId: stream?.turnId ?? null,
       });
     } finally {
       this.update();

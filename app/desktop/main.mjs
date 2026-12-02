@@ -463,6 +463,9 @@ async function boot() {
     switchNative: () => showPet('native'),
   });
   // DesktopPets already fans the shared Studio change event out to both windows.
+  studio.on('turn:event', payload => {
+    if (window && !window.isDestroyed()) window.webContents.send('studio:turn-event', payload);
+  });
   const dispatch = createCommandDispatcher({studio, dialog, window, bili: null});
   ipcMain.handle(
     'studio:command',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, nextTick, ref, watch} from 'vue';
+import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue';
 import {useRouter} from 'vue-router';
 import {useChatStore} from '@/stores/chat';
 import {useStudioStore} from '@/stores/studio';
@@ -16,6 +16,14 @@ const newRoomKind = ref<'private' | 'fiction'>('private');
 
 const canWrite = computed(() => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated);
 
+onMounted(() => {
+  chat.bindTurnEvents();
+});
+
+onUnmounted(() => {
+  chat.disposeTurnEvents();
+});
+
 watch(
   () => [studio.selectedRole?.id, studio.selectedRoom] as const,
   ([roleId, room]) => {
@@ -25,7 +33,7 @@ watch(
 );
 
 watch(
-  () => chat.messages.length,
+  () => [chat.messages.length, chat.streamingText] as const,
   async () => {
     await nextTick();
     if (messageListEl.value) {
@@ -150,6 +158,18 @@ async function handleKeydown(event: KeyboardEvent) {
             <p class="bubble-text">{{ msg.content }}</p>
           </div>
         </article>
+
+        <article v-if="chat.streamingText !== null" class="bubble-row is-assistant">
+          <div class="bubble bubble-streaming">
+            <div class="bubble-meta">
+              <strong>{{ studio.selectedRole.name }}</strong>
+              <small>正在回复（落盘核对后固定）</small>
+            </div>
+            <p class="bubble-text">
+              {{ chat.streamingText }}<span class="stream-cursor" aria-hidden="true">▍</span>
+            </p>
+          </div>
+        </article>
       </div>
 
       <footer class="composer stack-sm">
@@ -198,8 +218,23 @@ async function handleKeydown(event: KeyboardEvent) {
       </footer>
     </section>
 
-    <!-- Right column: scoped memory preview -->
+    <!-- Right column: scoped memory preview & pending candidates -->
     <aside class="card chat-context stack-md">
+      <section v-if="chat.candidates.length" class="stack-sm">
+        <div class="row-between">
+          <strong class="section-title">待确认记忆提案（{{ chat.candidates.length }}）</strong>
+        </div>
+        <div v-for="cand in chat.candidates" :key="cand.id" class="cand-card stack-sm">
+          <p class="mem-mini-text">{{ cand.content }}</p>
+          <div v-if="canWrite" class="row">
+            <button type="button" class="btn-primary mini-btn" @click="chat.reviewCandidate(cand.id, 'accepted')">
+              采纳
+            </button>
+            <button type="button" class="mini-btn" @click="chat.reviewCandidate(cand.id, 'rejected')">婉拒</button>
+          </div>
+        </div>
+      </section>
+
       <div class="row-between">
         <strong class="section-title">本会话记忆（{{ chat.memories.length }}）</strong>
         <button type="button" class="btn-quiet mini-btn" @click="router.push('/memory')">管理书架</button>
@@ -300,6 +335,31 @@ async function handleKeydown(event: KeyboardEvent) {
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 13.5px;
+}
+
+.bubble-streaming {
+  border-color: var(--accent-pine);
+  background: #f9fbf9;
+}
+
+.stream-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--accent-pine);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0;
+  }
+}
+
+.cand-card {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-amber-soft);
+  border: 1px solid #e5cb9a;
 }
 
 .composer {

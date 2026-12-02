@@ -15,6 +15,14 @@ export interface FamilyModeArgs {
 export interface FamilySendArgs {
   mode?: string;
   content: string;
+  targetRoleId?: string | null;
+  limit?: number;
+  requestId?: string;
+  expectedModels?: IpcRecord;
+}
+
+export interface FamilyNoteRemoveArgs extends IdArgs {
+  expectedVersionId?: string;
 }
 
 export interface IntegrationMoveArgs extends RoleScopeArgs {

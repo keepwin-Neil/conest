@@ -20,14 +20,15 @@ const coreNav: NavItem[] = [
   {id: 'roles', label: '伙伴们', icon: '◉', to: '/roles'},
   {id: 'chat', label: '单独聊天', icon: '☷', to: '/chat'},
   {id: 'memory', label: '记忆书架', icon: '⌘', to: '/memory'},
+  {id: 'story', label: '故事工坊', icon: '◇', to: '/story'},
 ];
 
 const optionalNav: NavItem[] = [
-  {id: 'groups', label: '共同空间', icon: '◎', to: '/slice/groups', capability: 'groups'},
-  {id: 'web-study', label: '网页阅读', icon: '▤', to: '/slice/web-study', capability: 'web-study'},
-  {id: 'bili', label: 'B 站窗口', icon: '▷', to: '/slice/bili', capability: 'bili'},
-  {id: 'proactive-contact', label: '主动联系', icon: '◴', to: '/slice/proactive-contact', capability: 'proactive-contact'},
-  {id: 'qq-onebot', label: 'QQ 接入', icon: '⌁', to: '/slice/qq-onebot', capability: 'qq-onebot'},
+  {id: 'groups', label: '共同空间', icon: '◎', to: '/groups', capability: 'groups'},
+  {id: 'web-study', label: '网页阅读', icon: '▤', to: '/study', capability: 'web-study'},
+  {id: 'bili', label: 'B 站窗口', icon: '▷', to: '/bili', capability: 'bili'},
+  {id: 'proactive-contact', label: '主动联系', icon: '◴', to: '/contacts', capability: 'proactive-contact'},
+  {id: 'qq-onebot', label: 'QQ 接入', icon: '⌁', to: '/accounts', capability: 'qq-onebot'},
 ];
 
 const systemNav: NavItem[] = [
