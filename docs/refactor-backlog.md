@@ -57,12 +57,15 @@
     - 彻底切断 `service.mjs`、`schema.mjs`（同步转为声明式 V1–V12 迁移循环与顺序无关 `TABLE_COLUMNS` Proxy）、`task-runner.mjs` 与 `backup.mjs` 对可选业务的静态依赖。
   - **验收标准**：`npm run arch:check` 报告 **0 条 `core-kernel-no-optional-feature-leak`**（总警告 23 → 9）；规则在 `app/.dependency-cruiser.cjs` 升级为 `severity: 'error'` 并覆盖 `^core/features/`；`service.mjs` 直接本地依赖由 29 降至 **10**；新增 `app/test/kernel-isolation.test.mjs` 验证洁净进程零可选业务加载与纯微内核可运行。
 
-- [ ] **ARCH-03：拆分巨石核心模块 `memory-store.mjs` 与消除 `schema.mjs` 重复迁移块**
+- [x] **ARCH-03：拆分巨石核心模块 `memory-store.mjs` 与消除 `schema.mjs` 重复迁移块**
   - **现状问题**：
-    1. `app/core/memory-store.mjs` 达 2,075 行，职责涵盖作用域解析、来源核对、记忆核对、上下文装配与诊断。
-    2. `app/core/schema.mjs`（455 行）含 V1–V11 大量重复的表列校验模板代码。
-  - **落地动作**：将 `memory-store.mjs` 按内聚职责拆为 `memory/` 子模块（保留原导出门面）；将 `schema.mjs` 的 V1–V11 列校验提炼为声明式表定义 + 通用校验器。
-  - **验收标准**：单文件 ≤ 500 行、单函数 CC ≤ 25、记忆/撤回/迁移全套测试 100% 通过。
+    1. `app/core/memory-store.mjs` 达 2,074 行，含 6 处 CC > 25 热点（最高 CC=40），职责涵盖作用域解析、设定历史、来源/记忆溯源核对、记录写入/撤回、召回与上下文装配验证。
+    2. `app/core/schema.mjs`（原 455 行）含 V1–V11 大量重复的表列校验模板代码。
+  - **落地动作**：
+    - 将 `app/core/memory-store.mjs` 拆分为 `app/core/memory/` 下 9 个高内聚单向模块（`shared.mjs` 45 行、`scope.mjs` 185 行、`persona.mjs` 293 行、`provenance.mjs` 393 行、`record-writes.mjs` 301 行、`record-lifecycle.mjs` 225 行、`recall.mjs` 276 行、`context-build.mjs` 329 行、`context-verify.mjs` 179 行），`memory-store.mjs` 保留 36 行 `MemoryStore` 兼容门面（非枚举原型绑定 + 重复方法防御），并将全部 6 处 CC > 25 热点降至 max CC = 20；
+    - `app/core/schema.mjs`（406 行，max CC = 21）已收敛为声明式 V1–V12 迁移循环与通用表列校验器；
+    - 同步更新 `tools/package-friend-trial.py` 的 `CORE` 白名单。
+  - **验收标准**：全部拆分文件 ≤ 400 行（`schema.mjs` 406 行 ≤ 500 行）、全部函数 CC ≤ 25（`memory/` max CC = 20、`schema.mjs` max CC = 21）、零循环依赖与零新增死导出、记忆/撤回/迁移全套测试 100% 通过。
 
 ---
 

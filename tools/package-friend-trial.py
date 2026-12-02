@@ -63,7 +63,11 @@ CORE = """
     features/proactive-contact/index.mjs features/qq-onebot/index.mjs features/web-study/index.mjs
     group-policy.mjs group-schema.mjs group-simulation.mjs group-simulation-schema.mjs
     group-store.mjs kernel/builtin-features.mjs kernel/feature-registry.mjs
-    kernel/index.mjs kernel/kernel-hooks.mjs media.mjs memory-candidate-evidence.mjs memory-candidate-policy.mjs
+    kernel/index.mjs kernel/kernel-hooks.mjs media.mjs
+    memory/context-build.mjs memory/context-verify.mjs memory/persona.mjs
+    memory/provenance.mjs memory/recall.mjs memory/record-lifecycle.mjs
+    memory/record-writes.mjs memory/scope.mjs memory/shared.mjs
+    memory-candidate-evidence.mjs memory-candidate-policy.mjs
     memory-candidates.mjs memory-policy.mjs memory-recall.mjs memory-schema.mjs
     memory-store.mjs model.mjs model-outcome.mjs offline-environment.mjs onebot.mjs
     owner-memory-decisions.mjs proactive-contact.mjs reading-plan-schema.mjs
