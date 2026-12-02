@@ -39,11 +39,11 @@ const pillId = `seg-${useId()}`;
           v-if="opt.value === modelValue"
           :layout-id="pillId"
           class="seg-indicator"
-          :transition="{type: 'spring', stiffness: 500, damping: 35, mass: 0.85}"
+          :transition="{type: 'spring', stiffness: 480, damping: 34, mass: 0.85}"
           aria-hidden="true"
         />
         <span class="seg-label">{{ opt.label }}</span>
-        <span v-if="opt.count !== undefined" class="seg-count">{{ opt.count }}</span>
+        <span v-if="opt.count !== undefined" class="seg-count mono">{{ opt.count }}</span>
       </button>
     </div>
   </LayoutGroup>
@@ -55,22 +55,22 @@ const pillId = `seg-${useId()}`;
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--glass-recessed);
   border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 2px rgba(26, 25, 23, 0.04);
+  box-shadow: inset 0 1px 2px rgba(15, 25, 38, 0.06);
 }
 
 .seg-btn {
   position: relative;
   min-height: 28px;
-  padding: 0 11px;
+  padding: 0 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 12.5px;
-  font-weight: 520;
+  font-size: 12px;
+  font-weight: 530;
   box-shadow: none;
 }
 
@@ -82,16 +82,18 @@ const pillId = `seg-${useId()}`;
 
 .seg-btn.active {
   color: var(--ink-primary);
-  font-weight: 580;
+  font-weight: 600;
 }
 
 .seg-indicator {
   position: absolute;
   inset: 0;
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-xs);
+  border-radius: var(--radius-pill);
+  background: var(--glass-elevated);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 2px 8px rgba(15, 28, 44, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
   z-index: 0;
 }
 
@@ -102,10 +104,10 @@ const pillId = `seg-${useId()}`;
 }
 
 .seg-count {
-  font-size: 11px;
+  font-size: 10.5px;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  background: var(--bg-subtle);
+  background: var(--glass-recessed);
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }

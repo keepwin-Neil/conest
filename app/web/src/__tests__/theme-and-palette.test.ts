@@ -137,4 +137,25 @@ describe('Sanctuary theme store, UI primitives, and command palette', () => {
     expect(chat.candidates).toHaveLength(0);
     expect(chat.memories.length).toBe(initialMemCount + 1);
   });
+
+  it('switches Liquid Glass atmospheres and fused spatial modules cleanly', async () => {
+    const theme = useThemeStore();
+    expect(theme.atmosphere).toBe('sunlit');
+    expect(theme.activeModule).toBeNull();
+
+    theme.setAtmosphere('abyss');
+    await flushPromises();
+    expect(theme.mode).toBe('dark');
+    expect(document.documentElement.dataset.atmosphere).toBe('abyss');
+
+    theme.toggleCenterModule('bili');
+    expect(theme.activeModule).toBe('bili');
+    theme.toggleCenterModule('bili');
+    expect(theme.activeModule).toBeNull();
+
+    theme.openRightTab('studio', 'runtime');
+    expect(theme.rightWingOpen).toBe(true);
+    expect(theme.rightTab).toBe('studio');
+    expect(theme.studioSection).toBe('runtime');
+  });
 });

@@ -262,14 +262,17 @@ onUnmounted(() => {
   width: 100%;
   min-height: 100vh;
   padding: 12px 14px 10px;
-  border-radius: 16px;
-  background: rgba(253, 252, 249, 0.94);
-  backdrop-filter: blur(18px) saturate(130%);
-  -webkit-backdrop-filter: blur(18px) saturate(130%);
-  border: 1px solid rgba(26, 25, 23, 0.14);
-  box-shadow: 0 14px 36px rgba(26, 25, 23, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  color: #1a1917;
-  font-family: 'PingFang SC', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 18px 44px rgba(16, 32, 52, 0.18),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.9),
+    inset 0 -1px 1px rgba(16, 32, 52, 0.06);
+  color: #101720;
+  font-family: 'SF Pro Text', 'PingFang SC', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -286,7 +289,7 @@ onUnmounted(() => {
 .drag-handle {
   font-size: 13px;
   font-weight: 650;
-  color: #1a1917;
+  color: #101720;
   letter-spacing: -0.01em;
   cursor: grab;
   padding: 2px 4px;
@@ -303,24 +306,25 @@ onUnmounted(() => {
 
 button {
   min-height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(26, 25, 23, 0.13);
-  background: #fdfcf9;
-  color: #1a1917;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.72);
+  color: #101720;
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 530;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+  box-shadow: 0 2px 6px rgba(16, 32, 52, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
 }
 
 button:hover:not(:disabled) {
-  background: #ebe7de;
-  border-color: rgba(190, 85, 54, 0.34);
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(0, 113, 227, 0.36);
 }
 
 button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 button:disabled {
@@ -336,7 +340,7 @@ button:disabled {
 .mode-bar {
   margin: 0;
   font-size: 11.5px;
-  color: #56524b;
+  color: #3f4d5c;
 }
 
 .members-grid {
@@ -351,19 +355,19 @@ button:disabled {
   align-items: center;
   padding: 9px 6px;
   min-height: 112px;
-  border-radius: 12px;
-  background: #f4f1ea;
-  border: 1.5px solid transparent;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.48);
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
 }
 
 .pet-card.selected {
-  background: rgba(190, 85, 54, 0.09);
-  border-color: #be5536;
-  box-shadow: 0 2px 8px rgba(190, 85, 54, 0.14);
+  background: rgba(0, 113, 227, 0.12);
+  border-color: #0071e3;
+  box-shadow: 0 4px 12px rgba(0, 113, 227, 0.16);
 }
 
 .pet-card[data-state='speaking'] {
-  box-shadow: 0 0 0 2px rgba(190, 85, 54, 0.28);
+  box-shadow: 0 0 0 2.5px rgba(0, 113, 227, 0.28);
 }
 
 .pet-name {
@@ -373,12 +377,12 @@ button:disabled {
 
 .pet-status {
   font-size: 11px;
-  color: #56524b;
+  color: #3f4d5c;
 }
 
 .pet-location {
   font-size: 10.5px;
-  color: #a16b28;
+  color: #c96a2b;
 }
 
 .pet-empty {
@@ -386,7 +390,7 @@ button:disabled {
   text-align: center;
   padding: 18px 8px;
   font-size: 12px;
-  color: #847e74;
+  color: #667586;
 }
 
 .pet-actions {
@@ -396,21 +400,21 @@ button:disabled {
 }
 
 .action-primary {
-  background: linear-gradient(180deg, #272522 0%, #191816 100%);
+  background: linear-gradient(180deg, #1b222c 0%, #0f141b 100%);
   border-color: transparent;
-  color: #faf8f4;
-  font-weight: 560;
+  color: #ffffff;
+  font-weight: 570;
 }
 
 .action-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #322f2b 0%, #22201d 100%);
+  background: linear-gradient(180deg, #27313f 0%, #171e28 100%);
   border-color: transparent;
 }
 
 .action-warn {
-  background: rgba(186, 51, 62, 0.09);
-  border-color: rgba(186, 51, 62, 0.24);
-  color: #ba333e;
+  background: rgba(207, 46, 61, 0.11);
+  border-color: rgba(207, 46, 61, 0.28);
+  color: #cf2e3d;
 }
 
 .pet-footer {
@@ -419,7 +423,7 @@ button:disabled {
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
-  color: #847e74;
+  color: #667586;
 }
 
 .quit-btn {
@@ -430,6 +434,6 @@ button:disabled {
 .pet-notice {
   margin: 0;
   font-size: 11.5px;
-  color: #ba333e;
+  color: #cf2e3d;
 }
 </style>

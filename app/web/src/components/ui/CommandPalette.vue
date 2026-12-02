@@ -1,30 +1,26 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, onUnmounted, ref, watch, type Component} from 'vue';
-import {useRouter} from 'vue-router';
 import {AnimatePresence, motion} from 'motion-v';
 import {vAutoAnimate} from '@formkit/auto-animate/vue';
 import {
   Activity,
-  Bell,
   BookMarked,
   BookOpen,
   Cpu,
   Feather,
-  Globe,
-  Home,
+  FlaskConical,
   MessageCircle,
   Moon,
-  Plus,
   Search,
+  Sofa,
   Sparkles,
   Sun,
   Tv,
   UserPlus,
-  Users,
   UsersRound,
 } from 'lucide-vue-next';
 import {useStudioStore} from '@/stores/studio';
-import {useThemeStore} from '@/stores/theme';
+import {ATMOSPHERES, useThemeStore} from '@/stores/theme';
 
 interface PaletteAction {
   id: string;
@@ -40,7 +36,6 @@ const emit = defineEmits<{
   (e: 'create-role'): void;
 }>();
 
-const router = useRouter();
 const studio = useStudioStore();
 const theme = useThemeStore();
 
@@ -49,48 +44,136 @@ const activeIndex = ref(0);
 const inputEl = ref<HTMLInputElement | null>(null);
 
 const allActions = computed<PaletteAction[]>(() => {
-  const nav: PaletteAction[] = [
-    {id: 'nav-home', group: '前往页面', label: '家庭客厅', hint: 'Home', icon: Home, keywords: 'home family 客厅', run: () => void router.push('/home')},
-    {id: 'nav-chat', group: '前往页面', label: '单独聊天', hint: 'Chat', icon: MessageCircle, keywords: 'chat 私聊 对话', run: () => void router.push('/chat')},
-    {id: 'nav-roles', group: '前往页面', label: '伙伴们', hint: 'Companions', icon: Users, keywords: 'roles 角色 设定', run: () => void router.push('/roles')},
-    {id: 'nav-memory', group: '前往页面', label: '记忆书架', hint: 'Memory', icon: BookMarked, keywords: 'memory 溯源 记忆', run: () => void router.push('/memory')},
-    {id: 'nav-story', group: '前往页面', label: '故事工坊', hint: 'Story', icon: Feather, keywords: 'story 创作 稿件', run: () => void router.push('/story')},
-    {id: 'nav-groups', group: '前往页面', label: '共同空间', hint: 'Spaces', icon: UsersRound, keywords: 'groups 群 空间', run: () => void router.push('/groups')},
-    {id: 'nav-study', group: '前往页面', label: '网页阅读', hint: 'Study', icon: BookOpen, keywords: 'study web 阅读', run: () => void router.push('/study')},
-    {id: 'nav-bili', group: '前往页面', label: 'B 站窗口', hint: 'Bilibili', icon: Tv, keywords: 'bili 视频 观影', run: () => void router.push('/bili')},
-    {id: 'nav-contacts', group: '前往页面', label: '主动联系', hint: 'Contact', icon: Bell, keywords: 'contact 联系 勿扰', run: () => void router.push('/contacts')},
-    {id: 'nav-accounts', group: '前往页面', label: 'QQ 接入', hint: 'OneBot', icon: Globe, keywords: 'qq onebot 渠道', run: () => void router.push('/accounts')},
-    {id: 'nav-settings', group: '前往页面', label: '模型与能力', hint: 'Settings', icon: Cpu, keywords: 'settings model api 密钥', run: () => void router.push('/settings')},
-    {id: 'nav-runtime', group: '前往页面', label: '运行与安全维护', hint: 'Safety', icon: Activity, keywords: 'runtime backup safe 安全 备份', run: () => void router.push('/runtime')},
+  const stages: PaletteAction[] = [
+    {
+      id: 'stage-private',
+      group: '中心主舞台',
+      label: '进入一对一私聊生态舞台',
+      hint: 'Private',
+      icon: MessageCircle,
+      keywords: 'chat private 私聊 对话',
+      run: () => {
+        theme.stageMode = 'private';
+      },
+    },
+    {
+      id: 'stage-living',
+      group: '中心主舞台',
+      label: '切换到家庭客厅生态环绕',
+      hint: 'Living',
+      icon: Sofa,
+      keywords: 'home family living 客厅 家庭',
+      run: () => {
+        theme.stageMode = 'living';
+      },
+    },
+    {
+      id: 'stage-groups',
+      group: '中心主舞台',
+      label: '切换到共同空间多伙伴协作',
+      hint: 'Spaces',
+      icon: UsersRound,
+      keywords: 'groups spaces 共同空间 群聊',
+      run: () => {
+        theme.stageMode = 'groups';
+      },
+    },
+    {
+      id: 'mod-bili',
+      group: '融合空间模块',
+      label: theme.activeModule === 'bili' ? '收起主舞台 B 站共看影院' : '在主舞台展开 B 站共看影院',
+      hint: 'Bilibili',
+      icon: Tv,
+      keywords: 'bili video watch 哔哩 观影 共看',
+      run: () => theme.toggleCenterModule('bili'),
+    },
+    {
+      id: 'mod-study',
+      group: '融合空间模块',
+      label: theme.activeModule === 'study' ? '收起主舞台网页共读浮卡' : '在主舞台展开网页共读浮卡',
+      hint: 'Study',
+      icon: BookOpen,
+      keywords: 'web study url 网页 阅读 摘录',
+      run: () => theme.toggleCenterModule('study'),
+    },
+    {
+      id: 'mod-story',
+      group: '融合空间模块',
+      label: theme.activeModule === 'story' ? '收起主舞台故事共创浮台' : '在主舞台展开故事共创浮台',
+      hint: 'Story',
+      icon: Feather,
+      keywords: 'story draft 故事 续写 手稿',
+      run: () => theme.toggleCenterModule('story'),
+    },
+  ];
+
+  const rightPanels: PaletteAction[] = [
+    {
+      id: 'wing-memory',
+      group: '右侧玻璃翼栏',
+      label: '打开记忆书架与原文溯源',
+      hint: 'Memory',
+      icon: BookMarked,
+      keywords: 'memory source 记忆 书架 溯源',
+      run: () => theme.openRightTab('memory'),
+    },
+    {
+      id: 'wing-models',
+      group: '右侧玻璃翼栏',
+      label: '打开模型配置与本机适配器',
+      hint: 'Models',
+      icon: Cpu,
+      keywords: 'settings model api key 模型 适配器',
+      run: () => theme.openRightTab('studio', 'models'),
+    },
+    {
+      id: 'wing-runtime',
+      group: '右侧玻璃翼栏',
+      label: '打开安全模式、备份与微内核',
+      hint: 'Safety',
+      icon: Activity,
+      keywords: 'runtime safe backup 安全 备份 恢复',
+      run: () => theme.openRightTab('studio', 'runtime'),
+    },
   ];
 
   const roleSwitches: PaletteAction[] = studio.roles.map(role => ({
     id: `role-${role.id}`,
     group: '切换当前伙伴',
-    label: `切换到「${role.name}」并进入私聊`,
-    hint: role.modelConfig?.status === 'configured' ? role.modelConfig.settings?.model || '就绪' : '未配置模型',
+    label: `召唤「${role.name}」到主舞台`,
+    hint: role.modelConfig?.status === 'configured' ? role.modelConfig.settings?.model || '就绪' : '待配置',
     icon: Sparkles,
-    keywords: `${role.name} role switch`,
+    keywords: `${role.name} role companion 伙伴`,
     run: () => {
       studio.selectRole(role.id, 'desktop');
-      void router.push('/chat');
+      theme.stageMode = 'private';
     },
   }));
 
-  const quick: PaletteAction[] = [
+  const envSwitches: PaletteAction[] = [
     {
       id: 'act-theme',
-      group: '快捷操作',
-      label: theme.mode === 'dark' ? '切换为和纸浅色主题' : '切换为炭黑深色主题',
+      group: '光影与液态玻璃',
+      label: theme.mode === 'dark' ? '切换为晨雾浅色液态玻璃' : '切换为深海深色液态玻璃',
       hint: 'Theme',
       icon: theme.mode === 'dark' ? Sun : Moon,
-      keywords: 'theme dark light 主题 深色 浅色 炭黑 和纸',
+      keywords: 'theme dark light 主题 深色 浅色',
       run: () => theme.toggleTheme(),
     },
+    ...ATMOSPHERES.map(env => ({
+      id: `env-${env.id}`,
+      group: '光影与液态玻璃',
+      label: `切换环境光场：${env.label}`,
+      hint: env.mode === 'dark' ? '深色' : '浅色',
+      icon: env.mode === 'dark' ? Moon : Sun,
+      keywords: `atmosphere wallpaper 光影 ${env.label} ${env.id}`,
+      run: () => theme.setAtmosphere(env.id),
+    })),
   ];
 
-  if (studio.hostConnected && !studio.safeModeActive && !studio.isArchive) {
-    quick.unshift({
+  const quick: PaletteAction[] = [];
+  if ((studio.hostConnected || studio.previewDemo) && !studio.safeModeActive && !studio.isArchive) {
+    quick.push({
       id: 'act-new-role',
       group: '快捷操作',
       label: '新建一位伙伴',
@@ -100,12 +183,11 @@ const allActions = computed<PaletteAction[]>(() => {
       run: () => emit('create-role'),
     });
   }
-
   if (studio.hostConnected) {
     quick.push({
       id: 'act-pets',
       group: '快捷操作',
-      label: '打开轻量透明桌面伙伴',
+      label: '打开透明桌面伙伴浮窗',
       hint: 'Pet',
       icon: Sparkles,
       keywords: 'pet 桌宠 桌面伙伴',
@@ -117,13 +199,13 @@ const allActions = computed<PaletteAction[]>(() => {
       group: '快捷操作',
       label: studio.previewDemo ? '退出互动示例沙箱' : '开启互动示例沙箱',
       hint: 'Sandbox',
-      icon: Plus,
-      keywords: 'demo preview sandbox 示例 预览 互动',
+      icon: FlaskConical,
+      keywords: 'demo preview sandbox 示例 沙箱',
       run: () => studio.togglePreviewDemo(),
     });
   }
 
-  return [...quick, ...roleSwitches, ...nav];
+  return [...quick, ...roleSwitches, ...stages, ...rightPanels, ...envSwitches];
 });
 
 const filtered = computed(() => {
@@ -196,7 +278,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
       :initial="{opacity: 0}"
       :animate="{opacity: 1}"
       :exit="{opacity: 0}"
-      :transition="{duration: 0.15}"
+      :transition="{duration: 0.16}"
       @click.self="theme.closeCommandPalette()"
     >
       <motion.div
@@ -204,9 +286,9 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
         role="dialog"
         aria-modal="true"
         aria-label="快速命令面板"
-        :initial="{opacity: 0, y: -14, scale: 0.96}"
+        :initial="{opacity: 0, y: -16, scale: 0.95}"
         :animate="{opacity: 1, y: 0, scale: 1}"
-        :exit="{opacity: 0, y: -8, scale: 0.97}"
+        :exit="{opacity: 0, y: -10, scale: 0.96}"
         :transition="{type: 'spring', stiffness: 460, damping: 32}"
       >
         <div class="palette-input-row">
@@ -216,7 +298,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
             v-model="query"
             type="text"
             class="palette-input"
-            placeholder="搜索页面、切换伙伴、切换主题或执行快捷操作..."
+            placeholder="召唤伙伴、展开 B 站共看、切换环境光影或检索记忆..."
           />
           <span class="kbd">ESC</span>
         </div>
@@ -264,9 +346,9 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: var(--bg-backdrop);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--glass-backdrop);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -274,11 +356,13 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 }
 
 .palette-panel {
-  width: min(560px, 100%);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  width: min(580px, 100%);
+  background: var(--glass-elevated);
+  backdrop-filter: blur(36px) saturate(210%);
+  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow-float);
   overflow: hidden;
 }
 
@@ -286,7 +370,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 15px 18px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -299,7 +383,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 }
 
 .palette-list {
-  max-height: 350px;
+  max-height: 360px;
   overflow-y: auto;
   padding: 8px;
   display: flex;
@@ -321,11 +405,11 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
   border: none;
   box-shadow: none;
   background: transparent;
-  padding: 8px 11px;
-  min-height: 39px;
-  border-radius: 8px;
+  padding: 8px 12px;
+  min-height: 40px;
+  border-radius: var(--radius-sm);
   color: var(--ink-primary);
-  font-weight: 480;
+  font-weight: 490;
 }
 
 .palette-item:hover:not(:disabled) {
@@ -340,8 +424,8 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 .palette-active-bg {
   position: absolute;
   inset: 0;
-  border-radius: 8px;
-  background: var(--bg-active);
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary-soft);
   border: 1px solid var(--accent-primary-border);
   z-index: 0;
 }
@@ -356,12 +440,12 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 }
 
 .palette-icon {
-  opacity: 0.85;
+  opacity: 0.88;
   flex: none;
 }
 
 .palette-group {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--ink-muted);
 }
 
@@ -369,9 +453,9 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 8px 16px;
+  padding: 8px 18px;
   border-top: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
-  font-size: 11.5px;
+  background: var(--glass-recessed);
+  font-size: 11px;
 }
 </style>
