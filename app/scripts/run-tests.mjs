@@ -37,11 +37,12 @@ console.log(
   `[tests] mode=${mode} files=${selected.length} parallel=${parallelFiles.length} serial=${serialFiles.length} legacy=${mode === 'all' ? 0 : legacy.size}`
 );
 
-const first = spawnSync(process.execPath, ['--test', ...parallelFiles], {stdio: 'inherit', env});
+const preload = ['--import', './core/features/index.mjs'];
+const first = spawnSync(process.execPath, [...preload, '--test', ...parallelFiles], {stdio: 'inherit', env});
 if ((first.status ?? 1) !== 0) process.exit(first.status ?? 1);
 
 if (serialFiles.length > 0) {
-  const second = spawnSync(process.execPath, ['--test', ...serialFiles], {stdio: 'inherit', env});
+  const second = spawnSync(process.execPath, [...preload, '--test', ...serialFiles], {stdio: 'inherit', env});
   process.exit(second.status ?? 1);
 }
 process.exit(0);

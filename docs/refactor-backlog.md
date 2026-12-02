@@ -45,14 +45,17 @@
   - **落地动作**：在 `app/core/kernel/feature-registry.mjs` 定义标准 `FeatureModule` 契约（`migrations` / `backupTables` / `onRestoreSanitize` / `serviceBindings` / `createService` / `taskHandlers` / `turnHooks` / `commands` / `onSnapshot` / `onShutdown`）与 `FeatureRegistry`；在 `Studio` 接入 `this.features` 与 7 个回合生命周期钩子（`onUserActivity` / `beforeTurn` / `buildContext` / `beforeSubmit` / `validateResponse` / `commitTurn` / `afterTurn`），保持既有实例属性完全兼容。
   - **验收标准**：`app/test/feature-registry.test.mjs` 覆盖契约校验、同步钩子防误用、逆序关闭隔离与 `Studio` 端到端回合钩子链路，全量测试零回归。
 
-- [ ] **ARCH-02：将 5 个可选业务功能剥离为独立垂直切片（清零 14 条内核泄漏警告）**
+- [x] **ARCH-02：将 5 个可选业务功能剥离为独立垂直切片（清零 14 条内核泄漏警告）**
   - **现状问题**：`depcruise` 报告 14 条 `core-kernel-no-optional-feature-leak`：
     - `core/service.mjs` → `bili-storyboard`, `bili-feedback`, `web-study`, `study-drafts`, `reading-plans`, `onebot`, `group-simulation`, `proactive-contact`, `contact-answer`（9 条）
     - `core/schema.mjs` → `study-draft-schema`, `reading-plan-schema`, `group-simulation-schema`（3 条）
     - `core/task-runner.mjs` → `onebot`（1 条）
     - `core/backup.mjs` → `reading-plan-schema`（1 条）
-  - **落地动作**：按切片逐一迁移至 `app/core/features/{bili,web-study,qq-onebot,groups,proactive-contact}/` 并通过 `FeatureRegistry` 注册；由装配入口注入启用集合。
-  - **验收标准**：`npm run arch:check` 报告 **0 条 `core-kernel-no-optional-feature-leak`**；将该规则在 `app/.dependency-cruiser.cjs` 升级为 `severity: 'error'`；`service.mjs` 直接依赖降至 ≤ 10。
+  - **落地动作**：
+    - 建立纯内核 IoC 扩展槽 `app/core/kernel/kernel-hooks.mjs` 与内置核心切片 `app/core/kernel/builtin-features.mjs`；
+    - 剥离 5 个可选业务至 `app/core/features/{bili,web-study,qq-onebot,groups,proactive-contact}/index.mjs`，统一由组合根 `app/core/features/index.mjs` 装配注册；
+    - 彻底切断 `service.mjs`、`schema.mjs`（同步转为声明式 V1–V12 迁移循环与顺序无关 `TABLE_COLUMNS` Proxy）、`task-runner.mjs` 与 `backup.mjs` 对可选业务的静态依赖。
+  - **验收标准**：`npm run arch:check` 报告 **0 条 `core-kernel-no-optional-feature-leak`**（总警告 23 → 9）；规则在 `app/.dependency-cruiser.cjs` 升级为 `severity: 'error'` 并覆盖 `^core/features/`；`service.mjs` 直接本地依赖由 29 降至 **10**；新增 `app/test/kernel-isolation.test.mjs` 验证洁净进程零可选业务加载与纯微内核可运行。
 
 - [ ] **ARCH-03：拆分巨石核心模块 `memory-store.mjs` 与消除 `schema.mjs` 重复迁移块**
   - **现状问题**：

@@ -2,6 +2,7 @@ import {app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, safeStorage
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import '../core/features/index.mjs';
 import {DesktopPets} from './pets.mjs';
 import {ownedFrame} from './pet-policy.mjs';
 import {IntegrationState} from './integration-state.mjs';

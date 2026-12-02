@@ -2,6 +2,7 @@ import {app, BrowserWindow, ipcMain, dialog, protocol, net, powerMonitor, sessio
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import '../core/features/index.mjs';
 import {Studio} from '../core/service.mjs';
 import {createCoreTurnApi} from '../core/core-turn-api.mjs';
 import {inspectDatabase} from '../core/schema.mjs';

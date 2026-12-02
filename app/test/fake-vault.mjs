@@ -1,3 +1,4 @@
+import '../core/features/index.mjs';
 // Synthetic reversible encoding for tests only, never used by the application.
 export function fakeVault(){let store;const encode=value=>'synthetic-sealed:'+Buffer.from(value).toString('base64');return{
   bind(value){store=value;},async encrypt(value){return encode(value);},

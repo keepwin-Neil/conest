@@ -3,6 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
+import '../core/features/index.mjs';
 import {Studio} from '../core/service.mjs';
 import {beginBoot, autoSafeModeIfNeeded, isUnseededBootResidue} from '../core/safe-mode.mjs';
 import {databaseVersion, SCHEMA_VERSION, TABLE_COLUMNS, validateSchema} from '../core/schema.mjs';

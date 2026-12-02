@@ -1,3 +1,4 @@
+import '../core/features/index.mjs';
 import fs from 'node:fs';import {restoreBackup} from '../core/backup.mjs';
 const [mode,backup,target]=process.argv.slice(2);
 if(mode==='before-rename'){

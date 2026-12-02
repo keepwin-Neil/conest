@@ -1,7 +1,7 @@
 import {allocateOwnerMemoryDecisions} from './owner-memory-decisions.mjs';
 import {transaction, roleModelVersion} from './role-models.mjs';
 import {runtimeError, fingerprint, reliableEventId} from './runtime-state.mjs';
-import {parseSegments, expandForward, forwardNodes} from './onebot.mjs';
+import {getTaskAdapter} from './kernel/kernel-hooks.mjs';
 import {qqImage, prepareImage} from './media.mjs';
 import {storeInputImages, loadInputImages} from './runtime-files.mjs';
 export const EXECUTION_TASK = Symbol('internal-execution-task');
@@ -21,6 +21,11 @@ export class TaskRunner {
   assertOpen() {
     if (this.studio.closed) throw runtimeError('STUDIO_CLOSED', '程序已关闭');
     this.runtime.assertOwner();
+  }
+  _onebotAdapter() {
+    const adapter = this.studio.features?.getTaskHandler('onebot') || getTaskAdapter('onebot');
+    if (!adapter) throw runtimeError('ONEBOT_DISABLED', 'QQ OneBot 接入模块未启用');
+    return adapter;
   }
   sourceProof(messageId) {
     const row = this.store.db
@@ -336,6 +341,7 @@ export class TaskRunner {
     if (controlled.has(peer) || event.sender?.is_bot === true) return;
     const binding = this.runtime.registerBinding(a.id, identity.selfId);
     this.studio.cancelInvalidated();
+    const {parseSegments} = this._onebotAdapter();
     const parsed = parseSegments(structuredClone(event.message)),
       packet = {text: parsed.text, media: parsed.media, forwards: parsed.forwards, reply: parsed.reply};
     let task = null,
@@ -486,6 +492,7 @@ export class TaskRunner {
       notes = [];
     for (const [index, id] of forwards.slice(0, 2).entries()) {
       try {
+        const {expandForward, forwardNodes} = this._onebotAdapter();
         const expanded = await expandForward(forwardNodes(await forward({id})), {
           forwardIndex: index + 1,
           fetchNested: async nested => forwardNodes(await forward({id: nested})),

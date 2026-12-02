@@ -119,6 +119,7 @@ test('a fresh Node process never inherits an adjacent-looking heartbeat from the
   f.close();
   const script = `
     import assert from 'node:assert/strict';
+    import ${JSON.stringify(new URL('../core/features/index.mjs', import.meta.url).href)};
     import {Studio} from ${JSON.stringify(new URL('../core/service.mjs', import.meta.url).href)};
     import {createHomeAway} from ${JSON.stringify(new URL('../core/home-away.mjs', import.meta.url).href)};
     const [directory, wall, mono, visitId] = process.argv.slice(1);

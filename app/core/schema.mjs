@@ -1,23 +1,17 @@
-import {FAMILY_COLUMNS, FAMILY_SQL, migrateFamilyRegistry} from './family-schema.mjs';
-import {DRAFT_SQL, DRAFT_COLUMNS} from './study-draft-schema.mjs';
-import {PLAN_SQL, PLAN_COLUMNS} from './reading-plan-schema.mjs';
-import {WITHDRAWAL_SCHEMA_SQL, WITHDRAWAL_TABLE_COLUMNS, migrateWithdrawalRegistry} from './withdrawal-schema.mjs';
-import {requireWithdrawalEnrollment} from './withdrawal-ledger.mjs';
-import {REPAIR_SCHEMA_SQL, REPAIR_TABLE_COLUMNS, migrateTurnRepairRegistry} from './turn-repair-state.mjs';
-import {
-  SIMULATION_SCHEMA_SQL,
-  SIMULATION_TABLE_COLUMNS,
-  migrateSimulationRegistry,
-} from './group-simulation-schema.mjs';
-import {GROUP_SCHEMA_SQL, GROUP_TABLE_COLUMNS, migrateGroupRegistry} from './group-schema.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {FAMILY_COLUMNS, FAMILY_SQL, migrateFamilyRegistry} from './family-schema.mjs';
+import {WITHDRAWAL_SCHEMA_SQL, WITHDRAWAL_TABLE_COLUMNS, migrateWithdrawalRegistry} from './withdrawal-schema.mjs';
+import {requireWithdrawalEnrollment} from './withdrawal-ledger.mjs';
+import {REPAIR_SCHEMA_SQL, REPAIR_TABLE_COLUMNS, migrateTurnRepairRegistry} from './turn-repair-state.mjs';
+import {GROUP_SCHEMA_SQL, GROUP_TABLE_COLUMNS, migrateGroupRegistry} from './group-schema.mjs';
 import {MODEL_TABLE_COLUMNS, MODEL_SCHEMA_SQL, migrateRoleModels} from './role-models.mjs';
 import {MEMORY_SCHEMA_SQL, MEMORY_TABLE_COLUMNS, migrateMemoryRegistry} from './memory-schema.mjs';
 import {acquireExecutionLock, bindExecutionLock} from './executor-lock.mjs';
 import {RUNTIME_SCHEMA_SQL, RUNTIME_TABLE_COLUMNS, migrateRuntimeRegistry} from './runtime-schema.mjs';
 import {TURN_SCHEMA_SQL, TURN_TABLE_COLUMNS, migrateTurnOrder, turnOrderStatus} from './turn-order.mjs';
+import {getSchemaExtension, schemaExtensionEpoch} from './kernel/kernel-hooks.mjs';
 
 export const SCHEMA_VERSION = 12;
 export const APP_VERSION = '0.27.0';
@@ -32,17 +26,6 @@ const V1_TABLE_COLUMNS = Object.freeze({
   settings: ['key', 'value'],
   outgoing: ['id', 'account_id', 'room', 'content', 'state', 'receipt', 'created'],
 });
-const V2_TABLE_COLUMNS = Object.freeze({...V1_TABLE_COLUMNS, ...MODEL_TABLE_COLUMNS});
-const V3_TABLE_COLUMNS = Object.freeze({...V2_TABLE_COLUMNS, ...MEMORY_TABLE_COLUMNS});
-const V4_TABLE_COLUMNS = Object.freeze({...V3_TABLE_COLUMNS, ...RUNTIME_TABLE_COLUMNS});
-const V5_TABLE_COLUMNS = Object.freeze({...V4_TABLE_COLUMNS, ...TURN_TABLE_COLUMNS});
-const V6_TABLE_COLUMNS = Object.freeze({...V5_TABLE_COLUMNS, ...GROUP_TABLE_COLUMNS});
-const V7_TABLE_COLUMNS = Object.freeze({...V6_TABLE_COLUMNS, ...SIMULATION_TABLE_COLUMNS});
-const V8_TABLE_COLUMNS = Object.freeze({...V7_TABLE_COLUMNS, ...REPAIR_TABLE_COLUMNS});
-const V9_TABLE_COLUMNS = Object.freeze({...V8_TABLE_COLUMNS, ...WITHDRAWAL_TABLE_COLUMNS});
-const V10_TABLE_COLUMNS = Object.freeze({...V9_TABLE_COLUMNS, ...PLAN_COLUMNS});
-const V11_TABLE_COLUMNS = Object.freeze({...V10_TABLE_COLUMNS, ...DRAFT_COLUMNS});
-export const TABLE_COLUMNS = Object.freeze({...V11_TABLE_COLUMNS, ...FAMILY_COLUMNS});
 export const INITIAL_SCHEMA = `
 CREATE TABLE roles(id TEXT PRIMARY KEY,name TEXT NOT NULL,persona TEXT NOT NULL,color TEXT NOT NULL,daily_limit INTEGER NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE messages(id TEXT PRIMARY KEY,role_id TEXT NOT NULL REFERENCES roles(id),room TEXT NOT NULL,speaker TEXT NOT NULL,content TEXT NOT NULL,source TEXT NOT NULL,external_id TEXT,created INTEGER NOT NULL);
@@ -54,56 +37,124 @@ CREATE TABLE accounts(id TEXT PRIMARY KEY,role_id TEXT NOT NULL REFERENCES roles
 CREATE TABLE events(id TEXT PRIMARY KEY,role_id TEXT,kind TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE outgoing(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,room TEXT NOT NULL,content TEXT NOT NULL,state TEXT NOT NULL,receipt TEXT,created INTEGER NOT NULL);`;
-const V3_SQL = INITIAL_SCHEMA + '\n' + MODEL_SCHEMA_SQL + '\n' + MEMORY_SCHEMA_SQL;
-const V4_SQL = V3_SQL + '\n' + RUNTIME_SCHEMA_SQL;
-const SUPPORTED_SCHEMAS = {
-  1: {sql: INITIAL_SCHEMA, columns: V1_TABLE_COLUMNS},
-  2: {sql: INITIAL_SCHEMA + '\n' + MODEL_SCHEMA_SQL, columns: V2_TABLE_COLUMNS},
-  3: {sql: V3_SQL, columns: V3_TABLE_COLUMNS},
-  4: {sql: V4_SQL, columns: V4_TABLE_COLUMNS},
-  5: {sql: V4_SQL + '\n' + TURN_SCHEMA_SQL, columns: V5_TABLE_COLUMNS},
-  6: {sql: V4_SQL + '\n' + TURN_SCHEMA_SQL + '\n' + GROUP_SCHEMA_SQL, columns: V6_TABLE_COLUMNS},
-  7: {
-    sql: V4_SQL + '\n' + TURN_SCHEMA_SQL + '\n' + GROUP_SCHEMA_SQL + '\n' + SIMULATION_SCHEMA_SQL,
-    columns: V7_TABLE_COLUMNS,
+
+const CORE_SCHEMA_STEPS = Object.freeze({
+  2: {
+    sql: MODEL_SCHEMA_SQL,
+    columns: MODEL_TABLE_COLUMNS,
+    stepName: '1→2:independent-role-models',
+    migrate: migrateRoleModels,
+  },
+  3: {
+    sql: MEMORY_SCHEMA_SQL,
+    columns: MEMORY_TABLE_COLUMNS,
+    stepName: '2→3:scoped-memory-provenance',
+    migrate: migrateMemoryRegistry,
+  },
+  4: {
+    sql: RUNTIME_SCHEMA_SQL,
+    columns: RUNTIME_TABLE_COLUMNS,
+    stepName: '3→4:durable-runtime-and-budgets',
+    migrate: migrateRuntimeRegistry,
+  },
+  5: {
+    sql: TURN_SCHEMA_SQL,
+    columns: TURN_TABLE_COLUMNS,
+    stepName: '4→5:persistent-turn-order',
+    migrate: migrateTurnOrder,
+  },
+  6: {
+    sql: GROUP_SCHEMA_SQL,
+    columns: GROUP_TABLE_COLUMNS,
+    stepName: '5→6:controlled-group-and-share-records',
+    migrate: migrateGroupRegistry,
   },
   8: {
-    sql:
-      V4_SQL +
-      '\n' +
-      TURN_SCHEMA_SQL +
-      '\n' +
-      GROUP_SCHEMA_SQL +
-      '\n' +
-      SIMULATION_SCHEMA_SQL +
-      '\n' +
-      REPAIR_SCHEMA_SQL,
-    columns: V8_TABLE_COLUMNS,
+    sql: REPAIR_SCHEMA_SQL,
+    columns: REPAIR_TABLE_COLUMNS,
+    stepName: '7→8:auditable-turn-input-corrections',
+    migrate: migrateTurnRepairRegistry,
   },
   9: {
-    sql:
-      V4_SQL +
-      '\n' +
-      TURN_SCHEMA_SQL +
-      '\n' +
-      GROUP_SCHEMA_SQL +
-      '\n' +
-      SIMULATION_SCHEMA_SQL +
-      '\n' +
-      REPAIR_SCHEMA_SQL +
-      '\n' +
-      WITHDRAWAL_SCHEMA_SQL,
-    columns: V9_TABLE_COLUMNS,
+    sql: WITHDRAWAL_SCHEMA_SQL,
+    columns: WITHDRAWAL_TABLE_COLUMNS,
+    stepName: '8→9:independent-withdrawal-coverage',
+    migrate: migrateWithdrawalRegistry,
   },
-};
-SUPPORTED_SCHEMAS[10] = {sql: SUPPORTED_SCHEMAS[9].sql + '\n' + PLAN_SQL, columns: V10_TABLE_COLUMNS};
-SUPPORTED_SCHEMAS[11] = {sql: SUPPORTED_SCHEMAS[10].sql + '\n' + DRAFT_SQL, columns: V11_TABLE_COLUMNS};
-SUPPORTED_SCHEMAS[12] = {sql: SUPPORTED_SCHEMAS[11].sql + '\n' + FAMILY_SQL, columns: TABLE_COLUMNS};
-export function tableColumnsFor(version) {
-  const schema = SUPPORTED_SCHEMAS[version === 0 ? 1 : version];
-  if (!schema) throw databaseError('DATABASE_VERSION_INVALID', '没有登记这一结构版本。');
-  return schema.columns;
+  12: {
+    sql: FAMILY_SQL,
+    columns: FAMILY_COLUMNS,
+    stepName: '11→12:local-family-room',
+    migrate: migrateFamilyRegistry,
+  },
+});
+
+let cachedEpoch = -1;
+let cachedSchemas = new Map();
+const supportedSignatures = new Map();
+
+function syncSchemaCache() {
+  const epoch = schemaExtensionEpoch();
+  if (epoch !== cachedEpoch) {
+    cachedEpoch = epoch;
+    cachedSchemas = new Map([[1, {sql: INITIAL_SCHEMA, columns: V1_TABLE_COLUMNS}]]);
+    supportedSignatures.clear();
+  }
 }
+
+function schemaStepFor(version) {
+  if (Object.hasOwn(CORE_SCHEMA_STEPS, version)) return CORE_SCHEMA_STEPS[version];
+  const ext = getSchemaExtension(version);
+  if (!ext) {
+    throw databaseError(
+      'DATABASE_FEATURE_SCHEMA_MISSING',
+      `资料库结构扩展 V${version} 尚未注册，请先加载默认功能切片。`
+    );
+  }
+  return ext;
+}
+
+function schemaFor(version) {
+  if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) {
+    throw databaseError('DATABASE_VERSION_INVALID', '没有登记这一结构版本。');
+  }
+  syncSchemaCache();
+  if (cachedSchemas.has(version)) return cachedSchemas.get(version);
+  let sql = cachedSchemas.get(1).sql;
+  let columns = cachedSchemas.get(1).columns;
+  for (let v = 2; v <= version; v++) {
+    if (cachedSchemas.has(v)) {
+      ({sql, columns} = cachedSchemas.get(v));
+      continue;
+    }
+    const step = schemaStepFor(v);
+    sql = sql + '\n' + step.sql;
+    columns = Object.freeze({...columns, ...step.columns});
+    cachedSchemas.set(v, {sql, columns});
+  }
+  return cachedSchemas.get(version);
+}
+
+export function tableColumnsFor(version) {
+  return schemaFor(version === 0 ? 1 : version).columns;
+}
+
+export const TABLE_COLUMNS = new Proxy(
+  {},
+  {
+    get: (_t, prop) => tableColumnsFor(SCHEMA_VERSION)[prop],
+    has: (_t, prop) => Object.hasOwn(tableColumnsFor(SCHEMA_VERSION), prop),
+    ownKeys: () => Reflect.ownKeys(tableColumnsFor(SCHEMA_VERSION)),
+    getOwnPropertyDescriptor: (_t, prop) => {
+      const cols = tableColumnsFor(SCHEMA_VERSION);
+      return Object.hasOwn(cols, prop)
+        ? {value: cols[prop], writable: false, enumerable: true, configurable: true}
+        : undefined;
+    },
+    set: () => false,
+    deleteProperty: () => false,
+  }
+);
 
 export function databaseError(code, message) {
   return Object.assign(new Error(message), {code});
@@ -163,12 +214,12 @@ function schemaSignature(db, version) {
     };
   return {definitions, tables};
 }
-const supportedSignatures = new Map();
 function expectedSignature(version) {
+  syncSchemaCache();
   if (!supportedSignatures.has(version)) {
     const reference = new DatabaseSync(':memory:');
     try {
-      reference.exec(SUPPORTED_SCHEMAS[version].sql);
+      reference.exec(schemaFor(version).sql);
       supportedSignatures.set(version, schemaSignature(reference, version));
     } finally {
       reference.close();
@@ -189,7 +240,7 @@ function checkVersion(db) {
 /** Reject unknown layouts before repair, recovery updates, or journal-mode changes. */
 export function validateSchema(db, {allowUnversioned = false} = {}) {
   const version = checkVersion(db);
-  if (!SUPPORTED_SCHEMAS[version] && !(allowUnversioned && version === 0))
+  if (version === 0 && !allowUnversioned)
     throw databaseError('DATABASE_MIGRATION_REQUIRED', '资料库需要通过明确的迁移入口初始化。');
   const structureVersion = version === 0 ? 1 : version,
     columnsByTable = tableColumnsFor(structureVersion);
@@ -254,115 +305,16 @@ export function initializeDatabase(
       steps.push(empty ? '0→1:initialize-empty' : '0→1:stamp-recognized-schema');
       version = 1;
     }
-    if (version === 1) {
+    for (let next = version + 1; next <= SCHEMA_VERSION; next++) {
+      const step = schemaStepFor(next);
       validateSchema(db);
-      checkpoint('before-step:1-2', db);
-      db.exec(MODEL_SCHEMA_SQL);
-      effects.push(migrateRoleModels(db));
-      db.exec('PRAGMA user_version=2');
-      steps.push('1→2:independent-role-models');
-      version = 2;
-      checkpoint('after-step:1-2', db);
-    }
-    if (version === 2) {
-      validateSchema(db);
-      checkpoint('before-step:2-3', db);
-      db.exec(MEMORY_SCHEMA_SQL);
-      effects.push(migrateMemoryRegistry(db));
-      db.exec('PRAGMA user_version=3');
-      steps.push('2→3:scoped-memory-provenance');
-      version = 3;
-      checkpoint('after-step:2-3', db);
-    }
-    if (version === 3) {
-      validateSchema(db);
-      checkpoint('before-step:3-4', db);
-      db.exec(RUNTIME_SCHEMA_SQL);
-      effects.push(migrateRuntimeRegistry(db));
-      db.exec('PRAGMA user_version=4');
-      steps.push('3→4:durable-runtime-and-budgets');
-      version = 4;
-      checkpoint('after-step:3-4', db);
-    }
-    if (version === 4) {
-      validateSchema(db);
-      checkpoint('before-step:4-5', db);
-      db.exec(TURN_SCHEMA_SQL);
-      effects.push(migrateTurnOrder(db));
-      db.exec('PRAGMA user_version=5');
-      steps.push('4→5:persistent-turn-order');
-      version = 5;
-      checkpoint('after-step:4-5', db);
-    }
-    if (version === 5) {
-      validateSchema(db);
-      checkpoint('before-step:5-6', db);
-      db.exec(GROUP_SCHEMA_SQL);
-      effects.push(migrateGroupRegistry(db));
-      db.exec('PRAGMA user_version=6');
-      steps.push('5→6:controlled-group-and-share-records');
-      version = 6;
-      checkpoint('after-step:5-6', db);
-    }
-    if (version === 6) {
-      validateSchema(db);
-      checkpoint('before-step:6-7', db);
-      db.exec(SIMULATION_SCHEMA_SQL);
-      effects.push(migrateSimulationRegistry(db));
-      db.exec('PRAGMA user_version=7');
-      steps.push('6→7:offline-group-ingress');
-      version = 7;
-      checkpoint('after-step:6-7', db);
-    }
-    if (version === 7) {
-      validateSchema(db);
-      checkpoint('before-step:7-8', db);
-      db.exec(REPAIR_SCHEMA_SQL);
-      effects.push(migrateTurnRepairRegistry(db));
-      db.exec('PRAGMA user_version=8');
-      steps.push('7→8:auditable-turn-input-corrections');
-      version = 8;
-      checkpoint('after-step:7-8', db);
-    }
-    if (version === 8) {
-      validateSchema(db);
-      checkpoint('before-step:8-9', db);
-      db.exec(WITHDRAWAL_SCHEMA_SQL);
-      effects.push(migrateWithdrawalRegistry(db));
-      db.exec('PRAGMA user_version=9');
-      steps.push('8→9:independent-withdrawal-coverage');
-      version = 9;
-      checkpoint('after-step:8-9', db);
-    }
-    if (version === 9) {
-      validateSchema(db);
-      checkpoint('before-step:9-10', db);
-      db.exec(PLAN_SQL);
-      effects.push({tables: {reading_plans: [], reading_slots: []}, settingsAdded: []});
-      db.exec('PRAGMA user_version=10');
-      steps.push('9→10:reading-plans');
-      version = 10;
-      checkpoint('after-step:9-10', db);
-    }
-    if (version === 10) {
-      validateSchema(db);
-      checkpoint('before-step:10-11', db);
-      db.exec(DRAFT_SQL);
-      effects.push({tables: {study_grants: [], study_drafts: []}, settingsAdded: []});
-      db.exec('PRAGMA user_version=11');
-      steps.push('10→11:private-study-drafts');
-      version = 11;
-      checkpoint('after-step:10-11', db);
-    }
-    if (version === 11) {
-      validateSchema(db);
-      checkpoint('before-step:11-12', db);
-      db.exec(FAMILY_SQL);
-      effects.push(migrateFamilyRegistry(db));
-      db.exec('PRAGMA user_version=12');
-      steps.push('11→12:local-family-room');
-      version = 12;
-      checkpoint('after-step:11-12', db);
+      checkpoint(`before-step:${next - 1}-${next}`, db);
+      db.exec(step.sql);
+      effects.push(step.migrate(db));
+      db.exec(`PRAGMA user_version=${next}`);
+      steps.push(step.stepName);
+      version = next;
+      checkpoint(`after-step:${next - 1}-${next}`, db);
     }
     if (empty && before === 0 && newManagedDirectory) {
       requireWithdrawalEnrollment(db, newManagedDirectory);

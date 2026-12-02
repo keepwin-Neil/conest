@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import '../core/features/index.mjs';
 import {Studio} from '../core/service.mjs';
 import {SCHEMA_VERSION, TABLE_COLUMNS, inspectDatabase} from '../core/schema.mjs';
 import {createCoreTurnApi} from '../core/core-turn-api.mjs';

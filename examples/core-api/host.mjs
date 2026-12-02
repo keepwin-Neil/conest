@@ -124,7 +124,8 @@ async function main() {
     const args = process.argv.slice(2);
     const name = takeProfile(args);
     if (args.length) throw new LocalError('USAGE', '用法为 node host.mjs [--profile=名称]。');
-    const [{Studio}, {acquireExecutionLock}, schema, fixture, {rehearsalModel}] = await Promise.all([
+    const [_, {Studio}, {acquireExecutionLock}, schema, fixture, {rehearsalModel}] = await Promise.all([
+      import('../../app/core/features/index.mjs'),
       import('../../app/core/service.mjs'),
       import('../../app/core/executor-lock.mjs'),
       import('../../app/core/schema.mjs'),

@@ -1,3 +1,4 @@
+import '../core/features/index.mjs';
 import {Studio} from '../core/service.mjs';
 import {acquireExecutionLock} from '../core/executor-lock.mjs';
 import {createPrivateCandidate, isPrivateCandidate} from '../core/offline-environment.mjs';

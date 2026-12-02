@@ -31,14 +31,14 @@ module.exports = {
     },
     {
       name: 'core-kernel-no-optional-feature-leak',
-      severity: 'warn',
-      comment: 'Track dependency edges from core kernel into optional feature branches.',
+      severity: 'error',
+      comment: 'Core kernel must never statically import optional feature slices or optional business modules.',
       from: {
         path: '^core/',
-        pathNot: '^core/(bili-|web-|reading-plan|study-draft|onebot|proactive-contact|contact-|group-simulation)',
+        pathNot: '^core/(features/|bili-|web-|reading-plan|study-draft|onebot|proactive-contact|contact-|group-simulation)',
       },
       to: {
-        path: '^core/(bili-|web-|reading-plan|study-draft|onebot|proactive-contact|contact-|group-simulation)',
+        path: '^core/(features/|bili-|web-|reading-plan|study-draft|onebot|proactive-contact|contact-|group-simulation)',
       },
     },
   ],

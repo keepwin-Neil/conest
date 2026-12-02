@@ -1,3 +1,4 @@
+import '../core/features/index.mjs';
 import fs from 'node:fs';
 import {migrateWithBackup} from '../core/backup.mjs';
 import {repairFixture} from './turn-repair-fixture.mjs';

@@ -1,3 +1,4 @@
+import '../core/features/index.mjs';
 import fs from 'node:fs';import path from 'node:path';import {DatabaseSync} from 'node:sqlite';
 import {initializeDatabase} from '../core/schema.mjs';import {restoreBackup} from '../core/backup.mjs';
 if(process.argv[2]==='migration'){

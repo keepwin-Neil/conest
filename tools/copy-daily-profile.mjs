@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import '../app/core/features/index.mjs';
 import {createBackup, restoreBackup, tableEvidence} from '../app/core/backup.mjs';
 import {validateSchema} from '../app/core/schema.mjs';
 import {storyKeys, storyReceipt, storySetting} from '../app/core/story-evidence.mjs';

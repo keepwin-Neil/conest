@@ -1,5 +1,5 @@
 import {withdrawalBackupPrefix, replaySupportedWithdrawals, withdrawalProtectedRoots} from './withdrawal-manager.mjs';
-import {interruptedReading} from './reading-plan-schema.mjs';
+import {runBackupRestoreHooks} from './kernel/kernel-hooks.mjs';
 import {withdrawalPaths, withdrawalFileIdentity} from './withdrawal-ledger.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -537,36 +537,8 @@ export async function restoreBackup(
         ])
           expected[name] = plan.tables[name];
       }
-      for (const grant of expected.study_grants) {
-        if (grant.enabled) {
-          grant.enabled = 0;
-          grant.version++;
-        }
-      }
-      db.exec('UPDATE study_grants SET enabled=0,version=version+1 WHERE enabled=1');
-      changes.readingPlansDisabled = 0;
-      for (const p of expected.reading_plans) {
-        if (p.enabled) {
-          p.enabled = 0;
-          p.version++;
-          changes.readingPlansDisabled++;
-        }
-      }
-      db.exec('UPDATE reading_plans SET enabled=0,version=version+1 WHERE enabled=1');
-      for (const slot of expected.reading_slots) {
-        if (slot.state !== 'claimed') continue;
-        Object.assign(slot, interruptedReading(expected.task_attempts.filter(a => a.task_id === slot.task_id)), {
-          ended: Date.parse(isolation.restoredAt),
-          detail: '恢复副本保留中断时段，不会重新执行。',
-        });
-        db.prepare('UPDATE reading_slots SET state=?,charged=?,ended=?,detail=? WHERE id=?').run(
-          slot.state,
-          slot.charged,
-          slot.ended,
-          slot.detail,
-          slot.id
-        );
-      }
+      runBackupRestoreHooks({db, expected, changes, isolation});
+      if (changes.readingPlansDisabled === undefined) changes.readingPlansDisabled = 0;
       changes.contactPoliciesDisabled = 0;
       for (const setting of expected.settings) {
         if (setting.key.startsWith('contact.policy.v1:')) {

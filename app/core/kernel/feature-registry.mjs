@@ -58,6 +58,7 @@ export function validateFeatureModule(feature) {
   assertOptionalFunction(feature.createService, `功能 ${feature.id} 的 createService`);
   assertOptionalFunction(feature.taskHandlers, `功能 ${feature.id} 的 taskHandlers`);
   assertOptionalFunction(feature.commands, `功能 ${feature.id} 的 commands`);
+  assertOptionalFunction(feature.onScopeChange, `功能 ${feature.id} 的 onScopeChange`);
   assertOptionalFunction(feature.onSnapshot, `功能 ${feature.id} 的 onSnapshot`);
   assertOptionalFunction(feature.onShutdown, `功能 ${feature.id} 的 onShutdown`);
   if (feature.turnHooks !== undefined && typeof feature.turnHooks !== 'function') {
@@ -70,6 +71,7 @@ export function validateFeatureModule(feature) {
 }
 
 function shouldEnable(feature, enabledSet, disabledSet) {
+  if (feature.required) return true;
   if (disabledSet.has(feature.id)) return false;
   if (enabledSet) return enabledSet.has(feature.id);
   return feature.enabledByDefault !== false;
@@ -112,6 +114,7 @@ export class FeatureRegistry {
     this._taskHandlers = new Map();
     this._turnHooks = new Map(TURN_HOOK_NAMES.map(name => [name, []]));
     this._backupRestoreHooks = [];
+    this._scopeChangeHooks = [];
     this._snapshotHooks = [];
     this._shutdownHooks = [];
     this._commandProviders = [];
@@ -199,6 +202,9 @@ export class FeatureRegistry {
     if (feature.onRestoreSanitize) {
       this._backupRestoreHooks.push({featureId: feature.id, fn: feature.onRestoreSanitize});
     }
+    if (feature.onScopeChange) {
+      this._scopeChangeHooks.push({featureId: feature.id, service, fn: feature.onScopeChange});
+    }
     if (feature.onSnapshot) {
       this._snapshotHooks.push({featureId: feature.id, service, fn: feature.onSnapshot});
     }
@@ -267,6 +273,12 @@ export class FeatureRegistry {
       }
     }
     return combined;
+  }
+
+  runScopeChange(scope) {
+    for (const entry of this._scopeChangeHooks) {
+      entry.fn(entry.service, scope);
+    }
   }
 
   applySnapshot(snapshot) {
