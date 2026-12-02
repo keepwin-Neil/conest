@@ -452,22 +452,7 @@ export class Studio extends EventEmitter {
   }
 
   async chat(args) {
-    if (
-      !args[EXECUTION_TASK] &&
-      (args.source || 'desktop') === 'desktop' &&
-      (args.room || 'desktop') === 'desktop' &&
-      (text(args.content) || args.images?.length)
-    ) {
-      this.features.runTurnHookSync('onUserActivity', {
-        studio: this,
-        roleId: args.roleId,
-        room: args.room || 'desktop',
-        source: args.source || 'desktop',
-        content: args.content,
-        images: args.images,
-      });
-    }
-    return args[EXECUTION_TASK] ? this.generate(args) : this.runner.chat(args);
+    return args[EXECUTION_TASK] ? this.generate(args) : this.turns.send(args);
   }
   async _resolveTurnCredential(binding) {
     if (binding.settings.authMode !== 'bearer') return '';

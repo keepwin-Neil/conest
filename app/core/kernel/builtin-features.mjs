@@ -8,6 +8,7 @@ import {storyInstruction} from '../story-policy.mjs';
 import {MemoryCandidates} from '../memory-candidates.mjs';
 import {memoryCandidateInstruction} from '../memory-candidate-policy.mjs';
 import {TurnRepairManager} from '../turn-repair.mjs';
+import {TurnService} from '../turn-service.mjs';
 
 const familyFeature = {
   id: 'family',
@@ -149,8 +150,20 @@ const turnRepairFeature = {
   createService: ({studio}) => new TurnRepairManager(studio),
 };
 
+const turnServiceFeature = {
+  id: 'turns',
+  property: 'turns',
+  createService: ({studio}) => new TurnService(studio),
+};
+
 export function createBuiltinFeatures() {
-  return [familyFeature, homeFeature, pluginsFeature, storyFeature, memoryCandidatesFeature, turnRepairFeature].map(
-    feature => ({...feature, required: true})
-  );
+  return [
+    familyFeature,
+    homeFeature,
+    pluginsFeature,
+    storyFeature,
+    memoryCandidatesFeature,
+    turnRepairFeature,
+    turnServiceFeature,
+  ].map(feature => ({...feature, required: true}));
 }

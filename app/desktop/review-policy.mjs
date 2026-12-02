@@ -1,11 +1,10 @@
 import path from 'node:path';
 import {createCommandDispatcher} from './commands.mjs';
 import {assertSafeModeCommand, safeModeStatus} from '../core/safe-mode.mjs';
-import {createCoreTurnApi} from '../core/core-turn-api.mjs';
 import {isHomeAwayCommand} from './home-away-host.mjs';
 import {FRIEND_DEMO_ID, friendDemoSettings, isFriendDemoAddress} from './friend-model.mjs';
 import {modelBase} from '../core/model.mjs';
-import {createContinuityService, isDraftRevision, PRIVATE_READ_METHODS} from './continuity-service.mjs';
+import {createContinuityService, PRIVATE_READ_METHODS} from './continuity-service.mjs';
 import {createPortraitService} from './portrait-service.mjs';
 
 const FALLTHROUGH = Symbol('fallthrough');
@@ -37,6 +36,10 @@ const originalTrialControls = new Set([
 ]);
 const originalTrialEdits = new Set([
   'private.draft.put',
+  'turn.submit',
+  'turn.read',
+  'turn.status',
+  'turn.stop',
   'review.turn.submit',
   'review.turn.read',
   'review.turn.status',
@@ -76,7 +79,7 @@ const supported = new Set(
   `
   snapshot history role.save roles.import
   conversation.create conversation.update conversation.persona
-  chat.send chat.stop image.choose
+  chat.send chat.stop turn.submit turn.status turn.read turn.stop image.choose
   model.save model.list model.template model.requests model.checkCredential
   home.snapshot home.apply home.events home.memory home.digest
   plugins.list plugins.enable plugins.disable plugins.status plugins.run
@@ -106,9 +109,9 @@ const lifeMethods = new Map([
   ['life.days.view', ['days', 'view']],
 ]);
 const turnMethods = new Map([
-  ['review.turn.submit', 'submit'],
-  ['review.turn.status', 'status'],
-  ['review.turn.read', 'read'],
+  ['review.turn.submit', 'submitScoped'],
+  ['review.turn.status', 'statusScoped'],
+  ['review.turn.read', 'readScoped'],
 ]);
 const ok = value => ({ok: true, value});
 const fail = (code, message) => ({ok: false, code, error: message});
@@ -128,32 +131,6 @@ function reviewArguments(args) {
 
 function empty(args) {
   return Reflect.ownKeys(args).length === 0;
-}
-
-function boundReviewTurn(studio, raw, method, continuity) {
-  const {roleId, room, conversationId, ...args} = raw;
-  if (
-    ![roleId, room, conversationId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 160)
-  ) {
-    throw Object.assign(Error('请先打开对应角色的私人对话。'), {code: 'TURN_SCOPE'});
-  }
-  const match = studio.db.db
-    .prepare(
-      `SELECT id FROM conversations
-    WHERE id=? AND role_id=? AND room=? AND channel='desktop'`
-    )
-    .get(conversationId, roleId, room);
-  if (!match) throw Object.assign(Error('角色或对话已变化，请重新打开。'), {code: 'TURN_SCOPE'});
-  let beforeCommit;
-  if (Object.hasOwn(args, 'draftRevision')) {
-    const revision = args.draftRevision;
-    if (!continuity || method !== 'submit' || !isDraftRevision(revision)) {
-      throw Object.assign(Error('回合参数格式无效。'), {code: 'TURN_ARGUMENTS'});
-    }
-    delete args.draftRevision;
-    beforeCommit = accepted => continuity.consumeTurnDraft(accepted, revision);
-  }
-  return {api: createCoreTurnApi(studio, {roleId, conversationId}, {beforeCommit}), args};
 }
 
 function checkReviewAccess(action, args, {originalBinding, previewScene, friend, extensions}) {
@@ -381,8 +358,7 @@ export function createReviewDispatcher({
       if (isHomeAwayCommand(action)) return handleHomeAwayAction(action, args, {studio, homeAway, life});
       const turnMethod = turnMethods.get(action);
       if (turnMethod) {
-        const {api, args: boundArgs} = boundReviewTurn(studio, args, turnMethod, continuity);
-        return ok(api[turnMethod](boundArgs));
+        return ok(studio.turns[turnMethod](args, {continuity}));
       }
       if (dailyMethods.has(action)) return continuity ? ok(continuity[dailyMethods.get(action)](args)) : unlabeled();
       if (portraitMethods.has(action)) {

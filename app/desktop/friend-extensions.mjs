@@ -1,5 +1,4 @@
 import {prepareRead} from '../core/read-statement.mjs';
-import {createCoreTurnApi} from '../core/core-turn-api.mjs';
 import {createFriendCoreShare} from './friend-core-share.mjs';
 import {createFriendVoice, FRIEND_VOICE_MAX_TEXT} from './friend-voice.mjs';
 
@@ -91,7 +90,7 @@ export function createFriendExtensions({
     const scope = conversation.get(args.roleId, args.conversationId);
     if (!scope || scope.state !== 'active') throw wrongScope();
     try {
-      createCoreTurnApi(studio, {roleId: args.roleId, conversationId: args.conversationId});
+      studio.turns.bind({roleId: args.roleId, conversationId: args.conversationId});
     } catch (error) {
       if (error.code === 'TURN_SCOPE') throw wrongScope();
       throw error;

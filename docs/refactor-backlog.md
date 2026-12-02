@@ -82,10 +82,13 @@
     - 同步更新 `app/package.json`、5 个历史打包白名单与实窗验收脚本，新增 `app/test/host-profile.test.mjs`。
   - **验收标准**：桌面入口收敛为 1 个；`desktop-no-tools-dependency` 警告清零并升级为 `error`；所有启动模式、恢复安全测试与打包校验全绿。
 
-- [ ] **CONSOL-02：收敛 3 套对话/回合提交 API → 统一 `TurnService`**
+- [x] **CONSOL-02：收敛 3 套对话/回合提交 API → 统一 `TurnService`**
   - **现状问题**：`chat.send`、`core.turn.*`、`review.turn.*` 与 `private.draft.*` 并行维护各自的校验与读取逻辑。
-  - **落地动作**：以统一 `TurnService` 承载私聊提交、幂等去重、草稿续写、状态查询与撤回重算；旧动作名可短期作为薄别名过渡，Vue 3 全量对接后移除别名。
-  - **验收标准**：回合提交核心路径只有 1 套实现；幂等性、单写锁、崩溃恢复与草稿连续性测试全部通过。
+  - **落地动作**：
+    - 新增唯一事实来源 `app/core/turn-service.mjs`（`TurnService` 注册为内核内建服务 `studio.turns`），统一承载私聊发送（`send`）、私有会话作用域核对（`verifyPrivateScope`）、编号回合幂等去重与冲突检测（`bind` / `submitScoped`）、草稿原子消费、状态查询（`statusScoped`）、撤回校验输出读取（`readScoped`）与停止（`stop`），并统一通过微内核 `onUserActivity` 钩子通知可选业务；
+    - `app/core/core-turn-api.mjs` 收敛为 2 行兼容转发门面；`Studio.chat`、桌面 `commands/conversation.mjs` 与 `review-policy.mjs` 全部移除重复校验/路由逻辑并下沉至 `studio.turns`；新增标准 IPC 动作 `turn.submit` / `turn.status` / `turn.read` / `turn.stop`（`chat.send` / `chat.stop` / `core.turn.*` / `review.turn.*` 保留为薄别名）；
+    - 同步修复 `TurnStatusArgs` / `TurnReadArgs` 类型契约并重生成 `studio-api.d.ts`，`createIpcDispatcher` 透传结构化领域错误码，新增 `app/test/turn-service.test.mjs`。
+  - **验收标准**：回合提交核心路径只有 1 套实现；幂等性、单写锁、崩溃恢复、安全模式与草稿连续性测试全部通过。
 
 - [ ] **CONSOL-03：外部可选能力统一适配器化（语音 / 向量检索 / Godot 世界 / 媒体）**
   - **现状问题**：`friend-voice.mjs`、`integration-recall.mjs`、`friend-world*.mjs`、`friend-qq.mjs` 散落在 `desktop/` 中与宿主紧耦合；设置里仍残留对外部 `ffmpeg` 的历史心智负担（实际 GIF 已由内置 `sharp` 支持）。

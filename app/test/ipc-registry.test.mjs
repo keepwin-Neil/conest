@@ -64,7 +64,7 @@ test('runtime Studio IPC registry matches catalog core surface 1-to-1', () => {
     .sort();
 
   assert.deepEqual(runtimeActions, catalogCoreActions);
-  assert.equal(runtimeActions.length, 124);
+  assert.equal(runtimeActions.length, 128);
   for (const item of IPC_ACTION_LIST) {
     assert.ok(IPC_DOMAINS.includes(item.domain), `invalid domain for ${item.action}`);
     assert.ok(['core', 'host'].includes(item.surface));

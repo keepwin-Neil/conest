@@ -132,12 +132,29 @@ export interface TurnSubmitArgs {
 }
 
 export interface TurnStatusArgs {
+  turnId?: string;
   submissionId?: string;
 }
 
 export interface TurnReadArgs {
-  before?: string | number | null;
-  limit?: number;
+  turnId: string;
+}
+
+export interface TurnState {
+  turnId: string;
+  submissionId: string;
+  state: string;
+}
+
+export interface TurnReceipt extends TurnState {
+  reused: boolean;
+}
+
+export interface TurnReadResult {
+  turnId: string;
+  state: string;
+  reply: {status: string; messageId?: string; text?: string};
+  draft: {status: string; storyId?: string; version?: number; text?: string};
 }
 
 export interface ReviewTurnSubmitArgs extends PrivateScopeArgs, TurnSubmitArgs {
@@ -757,7 +774,7 @@ export interface StudioIpcActionMap {
   };
   'core.turn.read': {
     args: TurnReadArgs;
-    result: IpcRecord;
+    result: TurnReadResult | null;
     domain: 'chat';
     surface: 'host';
     access: 'read';
@@ -765,7 +782,7 @@ export interface StudioIpcActionMap {
   };
   'core.turn.status': {
     args: TurnStatusArgs;
-    result: IpcRecord;
+    result: TurnState | null;
     domain: 'chat';
     surface: 'host';
     access: 'read';
@@ -773,7 +790,7 @@ export interface StudioIpcActionMap {
   };
   'core.turn.submit': {
     args: TurnSubmitArgs;
-    result: IpcRecord;
+    result: TurnReceipt;
     domain: 'chat';
     surface: 'host';
     access: 'write';
@@ -1725,7 +1742,7 @@ export interface StudioIpcActionMap {
   };
   'review.turn.read': {
     args: ReviewTurnReadArgs;
-    result: IpcRecord;
+    result: TurnReadResult | null;
     domain: 'chat';
     surface: 'host';
     access: 'read';
@@ -1733,7 +1750,7 @@ export interface StudioIpcActionMap {
   };
   'review.turn.status': {
     args: ReviewTurnStatusArgs;
-    result: IpcRecord;
+    result: TurnState | null;
     domain: 'chat';
     surface: 'host';
     access: 'read';
@@ -1741,7 +1758,7 @@ export interface StudioIpcActionMap {
   };
   'review.turn.submit': {
     args: ReviewTurnSubmitArgs;
-    result: IpcRecord;
+    result: TurnReceipt;
     domain: 'chat';
     surface: 'host';
     access: 'write';
@@ -1930,6 +1947,38 @@ export interface StudioIpcActionMap {
     surface: 'core';
     access: 'read';
     safeMode: 'read';
+  };
+  'turn.read': {
+    args: ReviewTurnReadArgs;
+    result: TurnReadResult | null;
+    domain: 'chat';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'turn.status': {
+    args: ReviewTurnStatusArgs;
+    result: TurnState | null;
+    domain: 'chat';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'turn.stop': {
+    args: RoomScopeArgs;
+    result: boolean;
+    domain: 'chat';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'turn.submit': {
+    args: ReviewTurnSubmitArgs;
+    result: TurnReceipt;
+    domain: 'chat';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
   };
   'web.list': {
     args: RoomScopeArgs;

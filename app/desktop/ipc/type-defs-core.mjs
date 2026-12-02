@@ -130,12 +130,29 @@ export interface TurnSubmitArgs {
 }
 
 export interface TurnStatusArgs {
+  turnId?: string;
   submissionId?: string;
 }
 
 export interface TurnReadArgs {
-  before?: string | number | null;
-  limit?: number;
+  turnId: string;
+}
+
+export interface TurnState {
+  turnId: string;
+  submissionId: string;
+  state: string;
+}
+
+export interface TurnReceipt extends TurnState {
+  reused: boolean;
+}
+
+export interface TurnReadResult {
+  turnId: string;
+  state: string;
+  reply: {status: string; messageId?: string; text?: string};
+  draft: {status: string; storyId?: string; version?: number; text?: string};
 }
 
 export interface ReviewTurnSubmitArgs extends PrivateScopeArgs, TurnSubmitArgs {

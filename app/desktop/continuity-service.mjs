@@ -22,7 +22,6 @@ const draftChanged = () => error('DRAFT_CHANGED', '当前草稿已经变化，�
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (value, key) => Object.hasOwn(value, key);
 const isRevision = value => typeof value === 'string' && TOKEN.test(value);
-export const isDraftRevision = isRevision;
 
 function identifier(value) {
   return (

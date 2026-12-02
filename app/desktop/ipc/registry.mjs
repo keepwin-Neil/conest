@@ -69,9 +69,10 @@ export function createIpcDispatcher({studio, registry}) {
       const result = await handler(args, {guard, meta: registry.describe(action)});
       return {ok: true, value: result};
     } catch (e) {
+      const code = typeof e?.code === 'string' && !e.code.startsWith('ERR_') ? e.code : null;
       return {
         ok: false,
-        ...(e?.code === 'SAFE_MODE' ? {code: 'SAFE_MODE'} : {}),
+        ...(code ? {code} : {}),
         error: String(e?.message || '操作未完成').slice(0, 300),
       };
     }

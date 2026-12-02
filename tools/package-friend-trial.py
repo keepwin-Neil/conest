@@ -77,7 +77,7 @@ CORE = """
     runtime-schema.mjs runtime-state.mjs schema.mjs service.mjs share-policy.mjs
     story-evidence.mjs story-policy.mjs story-work.mjs study-draft-schema.mjs
     study-drafts.mjs task-runner.mjs time-clarification.mjs turn-order.mjs
-    turn-repair-state.mjs turn-repair.mjs web-page.mjs web-study.mjs
+    turn-repair-state.mjs turn-repair.mjs turn-service.mjs web-page.mjs web-study.mjs
     withdrawal-ledger.mjs withdrawal-manager.mjs withdrawal-schema.mjs
 """.split()
 

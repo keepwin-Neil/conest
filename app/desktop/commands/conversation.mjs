@@ -115,8 +115,19 @@ export function createConversationCommands({studio, dialog, window, continuity})
       return {count: data.records.length, excluded: data.excluded, directory: picked.filePath};
     },
     'chat.stop'(args) {
-      studio.stop(args.roleId, args.room || 'desktop');
-      return true;
+      return studio.turns.stop(args.roleId, args.room || 'desktop');
+    },
+    'turn.stop'(args) {
+      return studio.turns.stop(args.roleId, args.room || 'desktop');
+    },
+    'turn.submit'(args) {
+      return studio.turns.submitScoped(args, {continuity});
+    },
+    'turn.status'(args) {
+      return studio.turns.statusScoped(args);
+    },
+    'turn.read'(args) {
+      return studio.turns.readScoped(args);
     },
     async 'chat.send'(args) {
       const room = args.room || 'desktop';
@@ -130,7 +141,7 @@ export function createConversationCommands({studio, dialog, window, continuity})
         return a;
       });
       const acceptDraft = continuity?.prepareDraftConsumption(args, room);
-      const result = await studio.chat({
+      const result = await studio.turns.send({
         roleId: args.roleId,
         room,
         content: args.content,
