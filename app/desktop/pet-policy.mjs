@@ -21,7 +21,7 @@ export function petBounds(saved, displays) {
   };
 }
 
-export function ownedFrame(event, window, host, {allowedOrigin = null} = {}) {
+export function ownedFrame(event, window, host, {allowedOrigin = null, allowedPaths = ['/', '/index.html']} = {}) {
   if (
     !window ||
     window.isDestroyed() ||
@@ -32,11 +32,9 @@ export function ownedFrame(event, window, host, {allowedOrigin = null} = {}) {
   try {
     const url = new URL(event.senderFrame.url);
     if (allowedOrigin && url.origin === allowedOrigin) {
-      return ['/', '/index.html'].includes(url.pathname) && !url.search;
+      return allowedPaths.includes(url.pathname) && !url.search;
     }
-    return (
-      url.protocol === 'cohabit:' && url.host === host && ['/', '/index.html'].includes(url.pathname) && !url.search
-    );
+    return url.protocol === 'cohabit:' && url.host === host && allowedPaths.includes(url.pathname) && !url.search;
   } catch {
     return false;
   }

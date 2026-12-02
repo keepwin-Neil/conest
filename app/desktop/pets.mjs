@@ -4,7 +4,59 @@ import {readFile} from 'node:fs/promises';
 import sharp from 'sharp';
 import {randomUUID} from 'node:crypto';
 import {ownedFrame, petBounds, petProjection} from './pet-policy.mjs';
+import {buildAppCsp, lockWindow, resolveWebTarget} from './window-shell.mjs';
 import {APP_VERSION} from '../core/schema.mjs';
+
+const PET_ALLOWED_PATHS = Object.freeze(['/', '/index.html', '/pet.html']);
+const PET_MEDIA_TYPES = new Map([
+  ['.html', 'text/html; charset=utf-8'],
+  ['.js', 'text/javascript; charset=utf-8'],
+  ['.mjs', 'text/javascript; charset=utf-8'],
+  ['.css', 'text/css; charset=utf-8'],
+  ['.json', 'application/json; charset=utf-8'],
+  ['.svg', 'image/svg+xml'],
+  ['.webp', 'image/webp'],
+  ['.png', 'image/png'],
+  ['.woff2', 'font/woff2'],
+]);
+
+function buildPetAssetMap(root, target) {
+  if (target.source === 'web-dist' && target.filesMap?.has('/pet.html')) {
+    const map = new Map();
+    for (const [pathname, relative] of target.filesMap) {
+      const mime = PET_MEDIA_TYPES.get(path.extname(relative).toLowerCase());
+      if (mime) map.set(`cohabit://pets${pathname}`, [path.join(target.uiRoot, relative), mime]);
+    }
+    return {files: map, entryUrl: 'cohabit://pets/pet.html'};
+  }
+  return {
+    files: new Map([
+      ['cohabit://pets/index.html', [path.join(root, 'ui', 'pets.html'), 'text/html; charset=utf-8']],
+      ['cohabit://pets/pets.js', [path.join(root, 'ui', 'pets.js'), 'text/javascript; charset=utf-8']],
+      ['cohabit://pets/pets.css', [path.join(root, 'ui', 'pets.css'), 'text/css; charset=utf-8']],
+      [
+        'cohabit://pets/companion-figure.js',
+        [path.join(root, 'ui', 'companion-figure.js'), 'text/javascript; charset=utf-8'],
+      ],
+      [
+        'cohabit://pets/integration-pet-art/blue-whale-pet.png',
+        [path.join(root, 'ui', 'integration-pet-art', 'blue-whale-pet.png'), 'image/png'],
+      ],
+    ]),
+    entryUrl: 'cohabit://pets/index.html',
+  };
+}
+
+function isAllowedPetDevUrl(rawUrl, devOrigin, wsOrigin) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'http:') return parsed.origin === devOrigin;
+    if (parsed.protocol === 'ws:') return parsed.origin === wsOrigin;
+    return !/^(?:https?|wss?|ftp):$/i.test(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
 
 export class DesktopPets {
   constructor(studio, main, root, {integrationState = null} = {}) {
@@ -149,36 +201,51 @@ export class DesktopPets {
     await this.createTray();
     if (this.closed) throw Error('程序正在退出。');
     const petSession = session.fromPartition('conest-pets');
+    const webTarget = resolveWebTarget({appRoot: this.root, entry: 'pet.html', isPackaged: app.isPackaged});
+    const useDev = webTarget.mode === 'dev';
+    const {files, entryUrl} = useDev ? {files: null, entryUrl: webTarget.url} : buildPetAssetMap(this.root, webTarget);
+    this.petAllowedOrigin = useDev ? webTarget.devOrigin : null;
     if (!this.protocolReady) {
-      const files = new Map([
-        ['cohabit://pets/index.html', ['pets.html', 'text/html; charset=utf-8']],
-        ['cohabit://pets/pets.js', ['pets.js', 'text/javascript; charset=utf-8']],
-        ['cohabit://pets/pets.css', ['pets.css', 'text/css; charset=utf-8']],
-        ['cohabit://pets/companion-figure.js', ['companion-figure.js', 'text/javascript; charset=utf-8']],
-        [
-          'cohabit://pets/integration-pet-art/blue-whale-pet.png',
-          ['integration-pet-art/blue-whale-pet.png', 'image/png'],
-        ],
-      ]);
-      petSession.protocol.handle('cohabit', async request => {
-        const asset = request.method === 'GET' && files.get(request.url);
-        if (!asset) return new Response(null, {status: 404});
-        try {
-          const bytes = await readFile(path.join(this.root, 'ui', asset[0]));
-          return new Response(bytes, {
-            headers: {'Content-Type': asset[1], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store'},
-          });
-        } catch {
-          return new Response(null, {status: 404});
-        }
-      });
       petSession.setSpellCheckerEnabled(false);
       petSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
       petSession.setPermissionCheckHandler(() => false);
       petSession.on('will-download', event => event.preventDefault());
-      petSession.webRequest.onBeforeRequest((details, callback) =>
-        callback({cancel: details.method !== 'GET' || !files.has(details.url)})
-      );
+      if (useDev) {
+        const devCsp = webTarget.csp;
+        petSession.webRequest.onBeforeRequest((details, callback) =>
+          callback({cancel: !isAllowedPetDevUrl(details.url, webTarget.devOrigin, webTarget.wsOrigin)})
+        );
+        petSession.webRequest.onHeadersReceived((details, callback) => {
+          const headers = {...(details.responseHeaders || {})};
+          for (const key of Object.keys(headers)) {
+            if (key.toLowerCase() === 'content-security-policy') delete headers[key];
+          }
+          headers['Content-Security-Policy'] = [devCsp];
+          callback({responseHeaders: headers});
+        });
+      } else {
+        const prodCsp = buildAppCsp({mode: 'prod'});
+        petSession.protocol.handle('cohabit', async request => {
+          const asset = request.method === 'GET' && files.get(request.url);
+          if (!asset) return new Response(null, {status: 404});
+          try {
+            const bytes = await readFile(asset[0]);
+            return new Response(bytes, {
+              headers: {
+                'Content-Type': asset[1],
+                'Content-Security-Policy': prodCsp,
+                'X-Content-Type-Options': 'nosniff',
+                'Cache-Control': 'no-store',
+              },
+            });
+          } catch {
+            return new Response(null, {status: 404});
+          }
+        });
+        petSession.webRequest.onBeforeRequest((details, callback) =>
+          callback({cancel: details.method !== 'GET' || !files.has(details.url)})
+        );
+      }
       this.protocolReady = true;
     }
     const {displayId, ...bounds} = petBounds(
@@ -205,8 +272,7 @@ export class DesktopPets {
       },
     });
     this.window = win;
-    win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
-    win.webContents.on('will-navigate', event => event.preventDefault());
+    lockWindow(win, {allowedOrigin: this.petAllowedOrigin});
     win.webContents.on('did-start-navigation', () => this.cancelDrag());
     win.webContents.on('render-process-gone', () => {
       this.cancelDrag();
@@ -242,7 +308,7 @@ export class DesktopPets {
       this.notify();
     });
     try {
-      await win.loadURL('cohabit://pets/index.html');
+      await win.loadURL(entryUrl);
       if (this.closed || win.isDestroyed()) throw Error('桌面伙伴已经关闭。');
       win.showInactive();
       this.notify();
@@ -322,7 +388,14 @@ export class DesktopPets {
     this.window.setPosition(bounds.x, bounds.y);
   }
   async request(event, action, args) {
-    if (this.closed || !ownedFrame(event, this.window, 'pets')) throw Error('桌宠来源不匹配。');
+    if (
+      this.closed ||
+      !ownedFrame(event, this.window, 'pets', {
+        allowedOrigin: this.petAllowedOrigin,
+        allowedPaths: PET_ALLOWED_PATHS,
+      })
+    )
+      throw Error('桌宠来源不匹配。');
     const navigation = ['select', 'private'].includes(action);
     const fields = navigation ? ['roleId'] : action === 'drag' ? ['phase', 'x', 'y', 'token'] : [];
     if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k => !fields.includes(k)))

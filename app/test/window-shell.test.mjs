@@ -304,4 +304,23 @@ test('installRendererSecurity enforces dev/prod network filtering, CSP headers, 
   assert.equal(ownedFrame(devEvent, devWin, 'app'), false);
   assert.equal(ownedFrame(devEvent, devWin, 'app', {allowedOrigin: 'http://127.0.0.1:5173'}), true);
   assert.equal(ownedFrame(devEvent, devWin, 'app', {allowedOrigin: 'http://127.0.0.1:5174'}), false);
+
+  // 4. ownedFrame supports explicit allowedPaths for pet.html while keeping default strict
+  const petProdWin = makeMockWindow('cohabit://pets/pet.html');
+  const petProdEvent = {sender: petProdWin.webContents, senderFrame: petProdWin.webContents.mainFrame};
+  assert.equal(ownedFrame(petProdEvent, petProdWin, 'pets'), false);
+  assert.equal(
+    ownedFrame(petProdEvent, petProdWin, 'pets', {allowedPaths: ['/', '/index.html', '/pet.html']}),
+    true
+  );
+  const petDevWin = makeMockWindow('http://127.0.0.1:5173/pet.html');
+  const petDevEvent = {sender: petDevWin.webContents, senderFrame: petDevWin.webContents.mainFrame};
+  assert.equal(
+    ownedFrame(petDevEvent, petDevWin, 'pets', {
+      allowedOrigin: 'http://127.0.0.1:5173',
+      allowedPaths: ['/', '/index.html', '/pet.html'],
+    }),
+    true
+  );
+  assert.equal(ownedFrame(petDevEvent, petDevWin, 'app', {allowedOrigin: 'http://127.0.0.1:5173'}), false);
 });

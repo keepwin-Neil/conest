@@ -143,6 +143,7 @@ export class Studio extends EventEmitter {
       busy: [...this.jobs.keys()],
       recovery: this.db.recoveryStatus(),
       integrity: this.db.turnOrderStatus(),
+      capabilities: this.features.capabilities(),
       runtime: {
         paused: !!this.db.runtime.control('platform', 'all').paused,
         automatic: !!this.db.runtime.budget.current()?.config.automatic,

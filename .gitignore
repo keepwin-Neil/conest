@@ -1,5 +1,6 @@
 # 本地资料与构建产物
 node_modules/
+app/web/dist/
 profiles/
 reports/
 preview/

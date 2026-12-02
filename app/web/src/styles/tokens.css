@@ -1,0 +1,40 @@
+:root {
+  /* Palette: Warm Rice Paper & Deep Pine */
+  --bg-canvas: #f5f3ed;
+  --bg-paper: #fffdf8;
+  --bg-subtle: #efeae0;
+  --bg-pine: #243b32;
+  --bg-pine-hover: #335245;
+  --bg-pine-active: #e9e6d3;
+
+  --ink-primary: #21362e;
+  --ink-secondary: #51665b;
+  --ink-muted: #76887e;
+  --ink-on-pine: #f7f3e6;
+  --ink-on-pine-muted: #bacbc0;
+
+  --accent-pine: #2f5e4e;
+  --accent-pine-strong: #23493c;
+  --accent-amber: #a87b3e;
+  --accent-amber-soft: #f7ebd4;
+  --accent-danger: #a83c32;
+  --accent-danger-soft: #fbeae7;
+  --accent-ok: #2d6a4f;
+  --accent-ok-soft: #e3f2ea;
+
+  --border-soft: #e1ddd2;
+  --border-strong: #cbc4b4;
+  --border-pine: #355246;
+
+  --shadow-card: 0 2px 10px rgba(33, 54, 46, 0.05);
+  --shadow-pop: 0 12px 32px rgba(24, 40, 34, 0.14);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --sidebar-width: 224px;
+  --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+}

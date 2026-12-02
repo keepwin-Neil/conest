@@ -207,6 +207,7 @@ export interface MemoryCandidateReviewArgs extends RoomScopeArgs {
 export interface MemorySaveArgs extends RoomScopeArgs {
   content: string;
   kind?: string;
+  origin?: string | null;
   sourceId?: string | null;
 }
 
@@ -214,6 +215,9 @@ export interface MemoryReviseArgs extends RoomScopeArgs {
   id: string;
   content?: string;
   status?: string;
+  kind?: string;
+  origin?: string | null;
+  expectedVersionId?: string;
 }
 
 export interface MemorySourceArgs extends RoomScopeArgs {

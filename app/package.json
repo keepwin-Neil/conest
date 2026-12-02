@@ -23,6 +23,10 @@
     "format": "prettier --config ../.prettierrc.json --ignore-path ../.prettierignore --write core desktop local-ipc plugins scripts trial ui",
     "format:check": "prettier --config ../.prettierrc.json --ignore-path ../.prettierignore --check core desktop local-ipc plugins scripts trial ui",
     "ipc:types": "node scripts/generate-ipc-types.mjs",
+    "web:dev": "npm --prefix web run dev",
+    "web:build": "npm --prefix web run build",
+    "web:typecheck": "npm --prefix web run typecheck",
+    "web:test": "npm --prefix web run test",
     "maintenance": "node scripts/maintenance.mjs"
   },
   "dependencies": {
