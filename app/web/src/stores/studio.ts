@@ -12,6 +12,7 @@ import type {
   ToastNotice,
 } from '@/types/models';
 import {errorMessage} from '@/utils/format';
+import {buildPreviewDemoSnapshot} from './previewDemo';
 
 const EMPTY_SNAPSHOT: StudioSnapshot = {
   roles: [],
@@ -27,6 +28,7 @@ const EMPTY_SNAPSHOT: StudioSnapshot = {
 
 export const useStudioStore = defineStore('studio', () => {
   const hostConnected = ref(hasStudioBridge());
+  const previewDemo = ref(false);
   const loading = ref(false);
   const initialized = ref(false);
   const snapshot = ref<StudioSnapshot>(EMPTY_SNAPSHOT);
@@ -154,8 +156,27 @@ export const useStudioStore = defineStore('studio', () => {
     unsubs = [];
   }
 
+  function togglePreviewDemo() {
+    if (hostConnected.value) return;
+    if (previewDemo.value) {
+      previewDemo.value = false;
+      snapshot.value = EMPTY_SNAPSHOT;
+      selectedRoleId.value = '';
+      selectedRoom.value = 'desktop';
+      pushToast('已退出示例预览', 'info');
+      return;
+    }
+    const demo = buildPreviewDemoSnapshot();
+    previewDemo.value = true;
+    snapshot.value = demo;
+    selectedRoleId.value = demo.roles[0]?.id ?? '';
+    selectedRoom.value = 'desktop';
+    pushToast('已载入只读示例数据，可完整浏览各页面交互效果', 'success');
+  }
+
   return {
     hostConnected,
+    previewDemo,
     loading,
     initialized,
     snapshot,
@@ -175,6 +196,7 @@ export const useStudioStore = defineStore('studio', () => {
     dismissToast,
     selectRole,
     refresh,
+    togglePreviewDemo,
     toggleGlobalPause,
     openDesktopPets,
     bindHostEvents,

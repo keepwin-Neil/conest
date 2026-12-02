@@ -262,15 +262,17 @@ onUnmounted(() => {
   width: 100%;
   min-height: 100vh;
   padding: 12px 14px 10px;
-  border-radius: 16px;
-  background: rgba(255, 253, 248, 0.94);
-  border: 1px solid rgba(47, 94, 78, 0.24);
-  box-shadow: 0 10px 28px rgba(24, 42, 35, 0.18);
-  color: #21362e;
-  font-family: 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(91, 91, 214, 0.18);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(91, 91, 214, 0.08);
+  color: #11131a;
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   user-select: none;
 }
 
@@ -284,7 +286,8 @@ onUnmounted(() => {
 .drag-handle {
   font-size: 13px;
   font-weight: 650;
-  color: #264136;
+  color: #11131a;
+  letter-spacing: -0.01em;
   cursor: grab;
   padding: 2px 4px;
 }
@@ -295,27 +298,33 @@ onUnmounted(() => {
 
 .header-actions {
   display: flex;
-  gap: 6px;
+  gap: 5px;
 }
 
 button {
   min-height: 28px;
   padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid #cfc8b8;
-  background: #fffdf8;
-  color: #21362e;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  color: #11131a;
   font-size: 12px;
+  font-weight: 520;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 button:hover:not(:disabled) {
-  background: #f0ece2;
-  border-color: #2f5e4e;
+  background: #eff1f6;
+  border-color: rgba(91, 91, 214, 0.32);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.44;
   cursor: not-allowed;
 }
 
@@ -327,7 +336,7 @@ button:disabled {
 .mode-bar {
   margin: 0;
   font-size: 11.5px;
-  color: #546a5f;
+  color: #4e5668;
 }
 
 .members-grid {
@@ -340,34 +349,36 @@ button:disabled {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px 6px;
+  padding: 9px 6px;
   min-height: 112px;
-  border-radius: 12px;
-  background: #f6f3eb;
+  border-radius: 13px;
+  background: #f6f7fb;
   border: 1.5px solid transparent;
 }
 
 .pet-card.selected {
-  background: #e6f0ea;
-  border-color: #2f5e4e;
+  background: rgba(91, 91, 214, 0.09);
+  border-color: #5b5bd6;
+  box-shadow: 0 2px 10px rgba(91, 91, 214, 0.14);
 }
 
 .pet-card[data-state='speaking'] {
-  box-shadow: 0 0 0 2px rgba(47, 94, 78, 0.28);
+  box-shadow: 0 0 0 2px rgba(91, 91, 214, 0.3);
 }
 
 .pet-name {
   font-size: 13px;
+  font-weight: 620;
 }
 
 .pet-status {
   font-size: 11px;
-  color: #556c60;
+  color: #4e5668;
 }
 
 .pet-location {
   font-size: 10.5px;
-  color: #826234;
+  color: #d97757;
 }
 
 .pet-empty {
@@ -375,29 +386,32 @@ button:disabled {
   text-align: center;
   padding: 18px 8px;
   font-size: 12px;
-  color: #66796e;
+  color: #7c8599;
 }
 
 .pet-actions {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 7px;
 }
 
 .action-primary {
-  background: #2f5e4e;
-  border-color: #2f5e4e;
-  color: #fffdf8;
+  background: linear-gradient(135deg, #5b5bd6 0%, #7c5ce6 100%);
+  border-color: transparent;
+  color: #ffffff;
+  font-weight: 580;
 }
 
 .action-primary:hover:not(:disabled) {
-  background: #23493c;
+  filter: brightness(1.06);
+  background: linear-gradient(135deg, #5b5bd6 0%, #7c5ce6 100%);
+  border-color: transparent;
 }
 
 .action-warn {
-  background: #fbeae7;
-  border-color: #e4b5af;
-  color: #a83c32;
+  background: rgba(225, 29, 72, 0.09);
+  border-color: rgba(225, 29, 72, 0.25);
+  color: #d92d4b;
 }
 
 .pet-footer {
@@ -406,7 +420,7 @@ button:disabled {
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
-  color: #5e7267;
+  color: #7c8599;
 }
 
 .quit-btn {
@@ -417,6 +431,6 @@ button:disabled {
 .pet-notice {
   margin: 0;
   font-size: 11.5px;
-  color: #a83c32;
+  color: #d92d4b;
 }
 </style>

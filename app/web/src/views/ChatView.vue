@@ -1,6 +1,29 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue';
 import {useRouter} from 'vue-router';
+import {
+  ArrowUp,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  Copy,
+  ImagePlus,
+  Lock,
+  MessageCircle,
+  MessageSquare,
+  PanelRight,
+  PanelRightClose,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  X,
+} from 'lucide-vue-next';
+import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import SegmentedControl from '@/components/ui/SegmentedControl.vue';
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue';
 import {useChatStore} from '@/stores/chat';
 import {useStudioStore} from '@/stores/studio';
 import {formatShortTime} from '@/utils/format';
@@ -13,8 +36,17 @@ const messageListEl = ref<HTMLElement | null>(null);
 const creatingRoom = ref(false);
 const newRoomName = ref('');
 const newRoomKind = ref<'private' | 'fiction'>('private');
+const drawerOpen = ref(true);
+const copiedId = ref<string | null>(null);
 
-const canWrite = computed(() => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated);
+const roomKindOptions = [
+  {value: 'private' as const, label: '私人主题'},
+  {value: 'fiction' as const, label: '剧情世界'},
+];
+
+const canWrite = computed(
+  () => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated
+);
 
 onMounted(() => {
   chat.bindTurnEvents();
@@ -25,7 +57,7 @@ onUnmounted(() => {
 });
 
 watch(
-  () => [studio.selectedRole?.id, studio.selectedRoom] as const,
+  () => [studio.selectedRole?.id, studio.selectedRoom, studio.previewDemo] as const,
   ([roleId, room]) => {
     if (roleId) void chat.loadHistory(roleId, room);
   },
@@ -42,9 +74,8 @@ watch(
   }
 );
 
-function onRoleChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value;
-  studio.selectRole(value, 'desktop');
+function selectRole(roleId: string) {
+  studio.selectRole(roleId, 'desktop');
 }
 
 function selectRoom(room: string) {
@@ -66,364 +97,905 @@ async function handleKeydown(event: KeyboardEvent) {
     await chat.sendMessage();
   }
 }
+
+async function copyMessage(id: string, content: string) {
+  try {
+    await navigator.clipboard?.writeText(content);
+    copiedId.value = id;
+    window.setTimeout(() => {
+      if (copiedId.value === id) copiedId.value = null;
+    }, 1600);
+  } catch {
+    studio.pushToast('未能写入剪贴板', 'error');
+  }
+}
 </script>
 
 <template>
-  <div v-if="!studio.selectedRole" class="empty-state">
-    请先在「伙伴们」中创建或选择一位伙伴，再开始私聊。
+  <div v-if="!studio.selectedRole" class="chat-empty-wrap">
+    <EmptyState
+      :icon="MessageSquare"
+      title="还没有选中对话伙伴"
+      description="先在客厅或伙伴列表创建并选择一位伙伴，即可开始受控隔离的一对一私聊。"
+    >
+      <button type="button" class="btn-primary" @click="router.push('/home')">返回客厅选择伙伴</button>
+    </EmptyState>
   </div>
 
-  <div v-else class="chat-layout">
-    <!-- Left column: role & rooms -->
-    <aside class="card chat-rooms stack-md">
-      <div class="field">
-        <label for="chat-role-select">当前伙伴</label>
-        <select id="chat-role-select" :value="studio.selectedRole.id" @change="onRoleChange">
-          <option v-for="r in studio.roles" :key="r.id" :value="r.id">{{ r.name }}</option>
-        </select>
+  <div v-else class="chat-workspace" :class="{'drawer-closed': !drawerOpen}">
+    <!-- Left Rail: Companion Picker + Threads -->
+    <aside class="chat-rail">
+      <div class="rail-section">
+        <div class="rail-heading">对话伙伴</div>
+        <div class="companion-list">
+          <button
+            v-for="r in studio.roles"
+            :key="r.id"
+            type="button"
+            class="companion-row"
+            :class="{active: r.id === studio.selectedRole.id}"
+            @click="selectRole(r.id)"
+          >
+            <CompanionAvatar
+              :name="r.name"
+              :seed="r.id"
+              size="sm"
+              :status="r.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
+            />
+            <div class="companion-copy">
+              <span class="companion-name">{{ r.name }}</span>
+              <small class="faint companion-model">{{
+                r.modelConfig?.settings?.model || '待配置模型'
+              }}</small>
+            </div>
+          </button>
+        </div>
       </div>
 
-      <div class="row-between">
-        <strong class="section-title">会话范围</strong>
-        <button v-if="canWrite" type="button" class="btn-quiet mini-btn" @click="creatingRoom = !creatingRoom">
-          {{ creatingRoom ? '收起' : '＋ 新主题' }}
-        </button>
-      </div>
+      <div class="rail-divider" />
 
-      <form v-if="creatingRoom" class="new-room-form stack-sm" @submit.prevent="handleCreateRoom">
-        <input v-model="newRoomName" type="text" placeholder="主题名称" maxlength="60" required />
-        <select v-model="newRoomKind">
-          <option value="private">私人主题</option>
-          <option value="fiction">剧情世界</option>
-        </select>
-        <button type="submit" class="btn-primary mini-btn">创建并进入</button>
-      </form>
+      <div class="rail-section rail-rooms">
+        <div class="row-between">
+          <span class="rail-heading">会话范围</span>
+          <button
+            v-if="canWrite"
+            type="button"
+            class="btn-quiet btn-sm rail-add-btn"
+            @click="creatingRoom = !creatingRoom"
+          >
+            <Plus :size="13" />
+            <span>{{ creatingRoom ? '收起' : '新主题' }}</span>
+          </button>
+        </div>
 
-      <div class="room-list stack-sm">
-        <button
-          v-for="item in chat.rooms"
-          :key="item.room"
-          type="button"
-          class="room-btn"
-          :class="{active: item.room === studio.selectedRoom}"
-          @click="selectRoom(item.room)"
-        >
-          <span>{{ item.name || item.room }}</span>
-          <small class="muted">{{ item.room === 'desktop' ? '主私聊' : item.kind === 'fiction' ? '剧情' : '私密' }}</small>
-        </button>
+        <form v-if="creatingRoom" class="new-room-card stack-sm" @submit.prevent="handleCreateRoom">
+          <input v-model="newRoomName" type="text" placeholder="输入主题名称..." maxlength="60" required />
+          <SegmentedControl v-model="newRoomKind" :options="roomKindOptions" />
+          <button type="submit" class="btn-primary btn-sm">创建并进入</button>
+        </form>
+
+        <div class="room-list">
+          <button
+            v-for="item in chat.rooms"
+            :key="item.room"
+            type="button"
+            class="room-row"
+            :class="{active: item.room === studio.selectedRoom}"
+            @click="selectRoom(item.room)"
+          >
+            <span class="room-icon" aria-hidden="true">
+              <MessageCircle v-if="item.room === 'desktop'" :size="15" />
+              <BookOpen v-else-if="item.kind === 'fiction'" :size="15" />
+              <Lock v-else :size="15" />
+            </span>
+            <span class="room-title">{{ item.name || item.room }}</span>
+            <span class="room-tag">{{
+              item.room === 'desktop' ? '主私聊' : item.kind === 'fiction' ? '剧情' : '私密'
+            }}</span>
+          </button>
+        </div>
       </div>
     </aside>
 
-    <!-- Center column: conversation stream + composer -->
-    <section class="card chat-main">
-      <header class="chat-header row-between">
-        <div>
-          <h3>{{ chat.conversation?.name || '本机主私聊' }}</h3>
-          <small class="muted">
-            受众：{{ chat.conversation?.audience?.join(' · ') || '等待核对' }}
-          </small>
+    <!-- Center Stage: Conversation Stream + Floating Composer -->
+    <section class="chat-stage">
+      <header class="stage-header">
+        <div class="stage-identity">
+          <CompanionAvatar
+            :name="studio.selectedRole.name"
+            :seed="studio.selectedRole.id"
+            size="sm"
+            :status="chat.isBusy ? 'busy' : studio.selectedRole.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
+          />
+          <div class="stage-title-group">
+            <h3>{{ chat.conversation?.name || '本机主私聊' }}</h3>
+            <div class="stage-subline">
+              <span class="audience-chip">
+                <Lock :size="11" />
+                <span>受众：{{ chat.conversation?.audience?.join(' · ') || '等待核对' }}</span>
+              </span>
+            </div>
+          </div>
         </div>
-        <div class="row">
-          <span class="pill" :class="chat.conversation?.personaAllowed ? 'pill-ok' : 'pill-warn'">
-            {{ chat.conversation?.personaAllowed ? '已授权角色设定' : '未带入角色设定' }}
-          </span>
+
+        <div class="stage-controls">
           <button
             v-if="canWrite && chat.conversation"
             type="button"
-            class="mini-btn"
+            class="btn-sm persona-toggle"
+            :class="chat.conversation.personaAllowed ? 'pill-ok' : 'pill-warn'"
             @click="chat.setPersonaPermission(!chat.conversation.personaAllowed)"
           >
-            {{ chat.conversation.personaAllowed ? '撤销设定授权' : '授权带入设定' }}
+            <ShieldCheck v-if="chat.conversation.personaAllowed" :size="14" />
+            <ShieldAlert v-else :size="14" />
+            <span>{{ chat.conversation.personaAllowed ? '已授权角色设定' : '未带入角色设定' }}</span>
+          </button>
+          <span
+            v-else
+            class="pill"
+            :class="chat.conversation?.personaAllowed ? 'pill-ok' : 'pill-warn'"
+          >
+            <ShieldCheck v-if="chat.conversation?.personaAllowed" :size="13" />
+            <ShieldAlert v-else :size="13" />
+            <span>{{ chat.conversation?.personaAllowed ? '已授权设定' : '未带入设定' }}</span>
+          </span>
+
+          <button
+            type="button"
+            class="btn-quiet btn-icon"
+            :title="drawerOpen ? '收起记忆侧栏' : '展开记忆侧栏'"
+            :aria-label="drawerOpen ? '收起记忆侧栏' : '展开记忆侧栏'"
+            @click="drawerOpen = !drawerOpen"
+          >
+            <PanelRightClose v-if="drawerOpen" :size="16" />
+            <PanelRight v-else :size="16" />
           </button>
         </div>
       </header>
 
       <div ref="messageListEl" class="message-stream">
-        <div v-if="chat.loading && !chat.messages.length" class="muted center-note">正在读取历史消息...</div>
-        <div v-else-if="!chat.messages.length" class="muted center-note">
-          这个会话还没有消息，发一句问候开始吧。
+        <div class="stream-inner">
+          <div v-if="chat.loading && !chat.messages.length" class="stream-placeholder faint">
+            正在读取本机历史记录...
+          </div>
+          <EmptyState
+            v-else-if="!chat.messages.length"
+            :icon="MessageSquare"
+            compact
+            :title="`和 ${studio.selectedRole.name} 开启第一句对话`"
+            description="所有消息均在本地隔离存储，你的记忆与撤回记录由独立哈希链守护。"
+            class="stream-empty"
+          />
+
+          <article
+            v-for="msg in chat.messages"
+            :key="msg.id"
+            class="turn-row"
+            :class="msg.speaker === 'assistant' ? 'is-assistant' : 'is-user'"
+          >
+            <CompanionAvatar
+              v-if="msg.speaker === 'assistant'"
+              :name="studio.selectedRole.name"
+              :seed="studio.selectedRole.id"
+              size="sm"
+              class="turn-avatar"
+            />
+            <div class="turn-body">
+              <div class="turn-meta">
+                <strong>{{ msg.speaker === 'assistant' ? studio.selectedRole.name : '我' }}</strong>
+                <small>{{ formatShortTime(msg.created) }}</small>
+                <button
+                  type="button"
+                  class="copy-btn"
+                  title="复制内容"
+                  aria-label="复制消息内容"
+                  @click="copyMessage(msg.id, msg.content)"
+                >
+                  <Check v-if="copiedId === msg.id" :size="12" />
+                  <Copy v-else :size="12" />
+                </button>
+              </div>
+              <div class="bubble">
+                <p class="bubble-text">{{ msg.content }}</p>
+              </div>
+            </div>
+          </article>
+
+          <!-- Live Streaming Bubble -->
+          <article v-if="chat.streamingText !== null" class="turn-row is-assistant">
+            <CompanionAvatar
+              :name="studio.selectedRole.name"
+              :seed="studio.selectedRole.id"
+              size="sm"
+              status="busy"
+              class="turn-avatar"
+            />
+            <div class="turn-body">
+              <div class="turn-meta">
+                <strong>{{ studio.selectedRole.name }}</strong>
+                <small class="streaming-badge">正在生成 · 落盘核对后固定</small>
+              </div>
+              <div class="bubble bubble-streaming">
+                <p class="bubble-text">
+                  {{ chat.streamingText }}<span class="stream-cursor" aria-hidden="true" />
+                </p>
+              </div>
+            </div>
+          </article>
         </div>
-
-        <article
-          v-for="msg in chat.messages"
-          :key="msg.id"
-          class="bubble-row"
-          :class="msg.speaker === 'assistant' ? 'is-assistant' : 'is-user'"
-        >
-          <div class="bubble">
-            <div class="bubble-meta">
-              <strong>{{ msg.speaker === 'assistant' ? studio.selectedRole.name : '我' }}</strong>
-              <small>{{ formatShortTime(msg.created) }}</small>
-            </div>
-            <p class="bubble-text">{{ msg.content }}</p>
-          </div>
-        </article>
-
-        <article v-if="chat.streamingText !== null" class="bubble-row is-assistant">
-          <div class="bubble bubble-streaming">
-            <div class="bubble-meta">
-              <strong>{{ studio.selectedRole.name }}</strong>
-              <small>正在回复（落盘核对后固定）</small>
-            </div>
-            <p class="bubble-text">
-              {{ chat.streamingText }}<span class="stream-cursor" aria-hidden="true">▍</span>
-            </p>
-          </div>
-        </article>
       </div>
 
-      <footer class="composer stack-sm">
-        <div v-if="chat.attachments.length" class="row">
-          <span v-for="att in chat.attachments" :key="att.id" class="pill">
-            附图：{{ att.name }}
-            <button type="button" class="chip-close" aria-label="移除附图" @click="chat.removeAttachment(att.id)">
-              ×
-            </button>
-          </span>
-        </div>
-
-        <textarea
-          v-model="chat.draft"
-          rows="3"
-          :disabled="!canWrite || chat.isBusy"
-          placeholder="输入消息（Ctrl + Enter 发送）..."
-          @keydown="handleKeydown"
-        />
-
-        <div class="row-between">
-          <div class="row">
-            <button type="button" class="mini-btn" :disabled="!canWrite || chat.isBusy" @click="chat.chooseAttachment()">
-              ＋ 附图
-            </button>
-            <label class="checkbox-label">
-              <input v-model="chat.requestMemoryCandidate" type="checkbox" :disabled="!canWrite" />
-              <span>允许提出记忆候选</span>
-            </label>
+      <!-- Floating Composer Dock -->
+      <footer class="composer-wrap">
+        <div class="composer-dock">
+          <div v-if="chat.attachments.length" class="attachment-strip">
+            <span v-for="att in chat.attachments" :key="att.id" class="pill pill-accent">
+              <span>附图：{{ att.name }}</span>
+              <button
+                type="button"
+                class="chip-close"
+                aria-label="移除附图"
+                @click="chat.removeAttachment(att.id)"
+              >
+                <X :size="12" />
+              </button>
+            </span>
           </div>
 
-          <div class="row">
-            <button v-if="chat.isBusy" type="button" class="btn-danger" @click="chat.stopGeneration()">
-              停止生成
-            </button>
-            <button
-              type="button"
-              class="btn-primary"
-              :disabled="!canWrite || chat.isBusy || !chat.draft.trim()"
-              @click="chat.sendMessage()"
-            >
-              {{ chat.sending ? '发送中...' : '发送' }}
-            </button>
+          <textarea
+            v-model="chat.draft"
+            rows="2"
+            class="composer-input"
+            :disabled="!canWrite || chat.isBusy"
+            :placeholder="
+              canWrite
+                ? `给 ${studio.selectedRole.name} 发消息…`
+                : '示例预览模式为只读；启动 Electron 桌面端即可实时收发对话'
+            "
+            @keydown="handleKeydown"
+          />
+
+          <div class="composer-toolbar">
+            <div class="row">
+              <button
+                type="button"
+                class="btn-quiet btn-sm"
+                :disabled="!canWrite || chat.isBusy"
+                @click="chat.chooseAttachment()"
+              >
+                <ImagePlus :size="15" />
+                <span>附图</span>
+              </button>
+
+              <ToggleSwitch
+                v-model="chat.requestMemoryCandidate"
+                :disabled="!canWrite"
+                label="允许提出记忆候选"
+              />
+            </div>
+
+            <div class="row">
+              <span class="send-hint faint">
+                <span class="kbd">Ctrl</span>
+                <span class="kbd">↵</span>
+              </span>
+
+              <button
+                v-if="chat.isBusy"
+                type="button"
+                class="btn-danger btn-sm"
+                @click="chat.stopGeneration()"
+              >
+                <Square :size="13" />
+                <span>停止生成</span>
+              </button>
+
+              <button
+                type="button"
+                class="btn-primary send-btn"
+                :disabled="!canWrite || chat.isBusy || !chat.draft.trim()"
+                @click="chat.sendMessage()"
+              >
+                <ArrowUp :size="16" />
+                <span>{{ chat.sending ? '发送中' : '发送' }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </footer>
     </section>
 
-    <!-- Right column: scoped memory preview & pending candidates -->
-    <aside class="card chat-context stack-md">
-      <section v-if="chat.candidates.length" class="stack-sm">
+    <!-- Collapsible Right Context Drawer -->
+    <aside v-if="drawerOpen" class="chat-drawer">
+      <section v-if="chat.candidates.length" class="drawer-section stack-sm">
         <div class="row-between">
-          <strong class="section-title">待确认记忆提案（{{ chat.candidates.length }}）</strong>
+          <span class="drawer-title">
+            <Sparkles :size="14" class="warm-icon" />
+            <span>待确认记忆提案</span>
+          </span>
+          <span class="pill pill-warm">{{ chat.candidates.length }}</span>
         </div>
-        <div v-for="cand in chat.candidates" :key="cand.id" class="cand-card stack-sm">
-          <p class="mem-mini-text">{{ cand.content }}</p>
+
+        <article v-for="cand in chat.candidates" :key="cand.id" class="cand-card stack-sm">
+          <p class="cand-text">{{ cand.content }}</p>
           <div v-if="canWrite" class="row">
-            <button type="button" class="btn-primary mini-btn" @click="chat.reviewCandidate(cand.id, 'accepted')">
-              采纳
+            <button
+              type="button"
+              class="btn-primary btn-sm"
+              @click="chat.reviewCandidate(cand.id, 'accepted')"
+            >
+              <Check :size="13" />
+              <span>采纳</span>
             </button>
-            <button type="button" class="mini-btn" @click="chat.reviewCandidate(cand.id, 'rejected')">婉拒</button>
+            <button
+              type="button"
+              class="btn-sm"
+              @click="chat.reviewCandidate(cand.id, 'rejected')"
+            >
+              <X :size="13" />
+              <span>婉拒</span>
+            </button>
           </div>
-        </div>
+          <small v-else class="faint">示例提案 · 桌面端可一键采纳或婉拒</small>
+        </article>
       </section>
 
-      <div class="row-between">
-        <strong class="section-title">本会话记忆（{{ chat.memories.length }}）</strong>
-        <button type="button" class="btn-quiet mini-btn" @click="router.push('/memory')">管理书架</button>
-      </div>
-
-      <div v-if="!chat.memories.length" class="muted">当前会话暂无记忆条目。</div>
-      <div v-else class="context-memories stack-sm">
-        <div v-for="mem in chat.memories.slice(0, 12)" :key="mem.id" class="mem-mini">
-          <div class="row-between">
-            <span class="pill" :class="mem.usable ? 'pill-ok' : 'pill-warn'">
-              {{ mem.usable ? mem.label || '可用' : '已停用/待核对' }}
-            </span>
-          </div>
-          <p class="mem-mini-text">{{ mem.content }}</p>
+      <section class="drawer-section stack-sm">
+        <div class="row-between">
+          <span class="drawer-title">本会话记忆（{{ chat.memories.length }}）</span>
+          <button type="button" class="btn-quiet btn-sm" @click="router.push('/memory')">
+            <span>书架</span>
+            <ArrowUpRight :size="13" />
+          </button>
         </div>
-      </div>
+
+        <div v-if="!chat.memories.length" class="drawer-empty faint">
+          当前会话还没有落盘记忆。
+        </div>
+
+        <div v-else class="mem-list stack-sm">
+          <article v-for="mem in chat.memories.slice(0, 12)" :key="mem.id" class="mem-mini">
+            <div class="row-between">
+              <span class="pill" :class="mem.usable ? 'pill-ok' : 'pill-warn'">
+                <span class="status-dot" />
+                <span>{{ mem.usable ? mem.label || '可用' : '已停用' }}</span>
+              </span>
+              <small v-if="mem.version" class="mono faint">v{{ mem.version }}</small>
+            </div>
+            <p class="mem-mini-text">{{ mem.content }}</p>
+          </article>
+        </div>
+      </section>
     </aside>
   </div>
 </template>
 
 <style scoped>
-.chat-layout {
+.chat-empty-wrap {
+  max-width: 540px;
+  margin: 48px auto;
+}
+
+.chat-workspace {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr) 260px;
-  gap: 16px;
-  height: calc(100vh - 140px);
-  min-height: 520px;
-}
-
-.chat-rooms,
-.chat-context {
-  overflow-y: auto;
-  padding: 16px;
-}
-
-.chat-main {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
+  grid-template-columns: 248px minmax(0, 1fr) 292px;
+  gap: 14px;
   overflow: hidden;
 }
 
-.chat-header {
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border-soft);
+.chat-workspace.drawer-closed {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+
+.chat-rail,
+.chat-stage,
+.chat-drawer {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-rail {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px;
+  gap: 12px;
+}
+
+.rail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rail-rooms {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.rail-heading {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  padding: 0 6px;
+}
+
+.rail-divider {
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.companion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.companion-row {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  justify-content: flex-start;
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.companion-row:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+
+.companion-row.active {
+  background: var(--bg-active);
+  border-color: var(--accent-primary-border);
+}
+
+.companion-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.companion-name {
+  font-size: 13.5px;
+  font-weight: 580;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.companion-model {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-add-btn {
+  min-height: 26px;
+  padding: 0 7px;
+  font-size: 12px;
+}
+
+.new-room-card {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.room-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.room-row {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  justify-content: flex-start;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-secondary);
+}
+
+.room-row:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.room-row.active {
+  background: var(--bg-subtle);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+  font-weight: 580;
+}
+
+.room-icon {
+  color: var(--ink-muted);
+  display: inline-flex;
+  flex: none;
+}
+
+.room-row.active .room-icon {
+  color: var(--accent-primary);
+}
+
+.room-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 13px;
+}
+
+.room-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+}
+
+/* Center Stage */
+.chat-stage {
+  display: flex;
+  flex-direction: column;
+}
+
+.stage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.stage-identity {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.stage-title-group {
+  min-width: 0;
+}
+
+.stage-title-group h3 {
+  font-size: 15px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-subline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audience-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.stage-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.persona-toggle {
+  border-radius: var(--radius-pill);
+  font-weight: 560;
 }
 
 .message-stream {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 18px;
+  background: var(--bg-canvas);
+  padding: 22px 20px;
+}
+
+.stream-inner {
+  max-width: 780px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  background: var(--bg-canvas);
+  gap: 18px;
 }
 
-.center-note {
-  margin: auto;
+.stream-placeholder {
   text-align: center;
+  padding: 40px 0;
+  font-size: 13px;
 }
 
-.bubble-row {
+.stream-empty {
+  margin-top: 32px;
+}
+
+.turn-row {
   display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 
-.bubble-row.is-user {
+.turn-row.is-user {
   justify-content: flex-end;
 }
 
-.bubble-row.is-assistant {
-  justify-content: flex-start;
+.turn-avatar {
+  margin-top: 22px;
+}
+
+.turn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 78%;
+}
+
+.turn-row.is-user .turn-body {
+  align-items: flex-end;
+}
+
+.turn-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  padding: 0 4px;
+}
+
+.turn-meta strong {
+  color: var(--ink-secondary);
+  font-weight: 580;
+}
+
+.copy-btn {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.turn-row:hover .copy-btn,
+.copy-btn:focus-visible {
+  opacity: 1;
+}
+
+.copy-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
 }
 
 .bubble {
-  max-width: 78%;
-  padding: 10px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--border-soft);
-  background: var(--bg-paper);
+  padding: 12px 16px;
+  border-radius: 4px 18px 18px 18px;
+  background: var(--bubble-assistant-bg);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
 }
 
-.bubble-row.is-user .bubble {
-  background: #e3eee8;
-  border-color: #c7ddd1;
-}
-
-.bubble-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  margin-bottom: 4px;
+.turn-row.is-user .bubble {
+  background: var(--bubble-user-bg);
+  color: var(--bubble-user-ink);
+  border-color: transparent;
+  border-radius: 18px 18px 4px 18px;
+  box-shadow: 0 4px 14px rgba(91, 91, 214, 0.24);
 }
 
 .bubble-text {
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 13.5px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.streaming-badge {
+  color: var(--accent-primary);
+  font-weight: 540;
 }
 
 .bubble-streaming {
-  border-color: var(--accent-pine);
-  background: #f9fbf9;
+  border-color: var(--accent-primary-border);
+  box-shadow: 0 0 0 3px var(--accent-primary-soft);
 }
 
 .stream-cursor {
   display: inline-block;
-  margin-left: 2px;
-  color: var(--accent-pine);
-  animation: blink 1s steps(2, start) infinite;
+  width: 7px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  border-radius: 2px;
+  background: var(--accent-primary);
+  animation: blink-cursor 0.9s steps(2, start) infinite;
 }
 
-@keyframes blink {
+@keyframes blink-cursor {
   to {
     opacity: 0;
   }
 }
 
-.cand-card {
-  padding: 10px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-amber-soft);
-  border: 1px solid #e5cb9a;
-}
-
-.composer {
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--border-soft);
-  background: var(--bg-paper);
-}
-
-.room-btn {
-  width: 100%;
-  justify-content: space-between;
-  text-align: left;
-  padding: 8px 10px;
-  border-color: var(--border-soft);
-}
-
-.room-btn.active {
-  background: var(--bg-subtle);
-  border-color: var(--accent-pine);
-  font-weight: 600;
-}
-
-.new-room-form {
-  padding: 10px;
-  border-radius: var(--radius-sm);
+/* Floating Composer Dock */
+.composer-wrap {
+  padding: 12px 18px 16px;
   background: var(--bg-canvas);
-  border: 1px solid var(--border-soft);
 }
 
-.section-title {
-  font-size: 13px;
+.composer-dock {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.16s var(--ease-smooth), box-shadow 0.16s var(--ease-smooth);
 }
 
-.mini-btn {
-  min-height: 30px;
-  padding: 0 10px;
-  font-size: 12.5px;
+.composer-dock:focus-within {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-primary-ring), var(--shadow-md);
 }
 
-.checkbox-label {
-  display: inline-flex;
+.attachment-strip {
+  display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
-  color: var(--ink-secondary);
+  flex-wrap: wrap;
 }
 
 .chip-close {
   min-height: 18px;
-  padding: 0 4px;
+  width: 18px;
+  padding: 0;
   border: none;
   background: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+
+.composer-input {
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  min-height: 54px;
+  max-height: 160px;
+  resize: none;
+  box-shadow: none;
+  font-size: 14px;
+}
+
+.composer-input:focus {
+  box-shadow: none;
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.send-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.send-btn {
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+}
+
+/* Right Drawer */
+.chat-drawer {
+  padding: 16px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.drawer-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.drawer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 640;
+  color: var(--ink-primary);
+}
+
+.warm-icon {
+  color: var(--accent-warm);
+}
+
+.cand-card {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--status-warn-soft);
+  border: 1px solid var(--status-warn-border);
+}
+
+.cand-text {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-primary);
+}
+
+.drawer-empty {
+  font-size: 12.5px;
+  padding: 14px 4px;
 }
 
 .mem-mini {
-  padding: 9px 10px;
-  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
   background: var(--bg-canvas);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .mem-mini-text {
-  margin-top: 5px;
   font-size: 12.5px;
+  line-height: 1.55;
   color: var(--ink-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -432,10 +1004,19 @@ async function handleKeydown(event: KeyboardEvent) {
 }
 
 @media (max-width: 1160px) {
-  .chat-layout {
-    grid-template-columns: 200px minmax(0, 1fr);
+  .chat-workspace {
+    grid-template-columns: 220px minmax(0, 1fr);
   }
-  .chat-context {
+  .chat-drawer {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .chat-workspace {
+    grid-template-columns: 1fr;
+  }
+  .chat-rail {
     display: none;
   }
 }

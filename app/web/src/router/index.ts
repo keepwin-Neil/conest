@@ -67,7 +67,7 @@ const routes: RouteRecordRaw[] = [
     path: '/settings',
     name: 'settings',
     component: () => import('@/views/SettingsView.vue'),
-    meta: {title: '模型与用量', eyebrow: 'MODEL & CREDENTIALS'},
+    meta: {title: '模型与能力', eyebrow: 'MODELS & ADAPTERS'},
   },
   {
     path: '/runtime',

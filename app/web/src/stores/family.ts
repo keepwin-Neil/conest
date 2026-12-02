@@ -2,6 +2,7 @@ import {ref} from 'vue';
 import {defineStore} from 'pinia';
 import {hasStudioBridge, invokeStudio} from '@/api/studio';
 import {errorMessage} from '@/utils/format';
+import {buildPreviewDemoFamily} from './previewDemo';
 import {useStudioStore} from './studio';
 
 export interface FamilyMemberItem {
@@ -78,6 +79,12 @@ export const useFamilyStore = defineStore('family', () => {
 
   async function load(mode?: 'preview' | 'model') {
     if (!hasStudioBridge()) {
+      if (studio.previewDemo) {
+        const demo = buildPreviewDemoFamily();
+        view.value = demo.view;
+        notesState.value = demo.notesState;
+        return;
+      }
       view.value = null;
       notesState.value = null;
       return;

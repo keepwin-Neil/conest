@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue';
+import {Link2, Radio, Save, Unplug} from 'lucide-vue-next';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue';
 import {invokeStudio} from '@/api/studio';
 import {useStudioStore} from '@/stores/studio';
 import {errorMessage} from '@/utils/format';
@@ -65,38 +68,60 @@ async function disconnectAccount(id: string) {
 </script>
 
 <template>
-  <div class="stack-lg">
+  <div class="accounts-page stack-lg">
     <section class="card stack-md">
-      <h3>已配置的 QQ / OneBot 11 接入</h3>
-      <div v-if="!studio.snapshot.accounts.length" class="empty-state">尚未配置任何 QQ 接入，QQ 属于完全可选外部渠道。</div>
+      <div class="row-between">
+        <div class="row">
+          <span class="radio-medallion">
+            <Radio :size="18" />
+          </span>
+          <div>
+            <h3>QQ / OneBot 11 外部接入</h3>
+            <small class="faint">完全可选的本机桥接适配器，凭据经系统级安全存储加密。</small>
+          </div>
+        </div>
+        <span class="pill">{{ studio.snapshot.accounts.length }} 个渠道</span>
+      </div>
+
+      <EmptyState
+        v-if="!studio.snapshot.accounts.length"
+        :icon="Radio"
+        compact
+        title="尚未配置任何 QQ 接入"
+        description="QQ 属于可选外部渠道；不配置时主应用所有核心功能均可正常运行。"
+      />
+
       <div v-else class="stack-sm">
         <article v-for="acc in studio.snapshot.accounts" :key="acc.id" class="row-between acc-row">
-          <div>
+          <div class="stack-xs">
             <strong>{{ acc.name }}</strong>
-            <div class="muted mono">
+            <div class="faint mono">
               {{ acc.ws_url }} · Self {{ acc.self_id || '未核对' }} ·
               {{ acc.reply_enabled ? '允许自动回复白名单主人' : '仅观察模式' }}
             </div>
           </div>
           <div class="row">
-            <span class="pill" :class="acc.status === 'connected' ? 'pill-ok' : 'pill'">
-              {{ acc.status || 'disconnected' }}
+            <span class="pill" :class="acc.status === 'connected' ? 'pill-ok' : ''">
+              <span class="status-dot" />
+              <span>{{ acc.status || 'disconnected' }}</span>
             </span>
             <button
               v-if="canWrite && acc.status !== 'connected'"
               type="button"
-              class="btn-primary mini-btn"
+              class="btn-primary btn-sm"
               @click="connectAccount(acc.id)"
             >
-              连接
+              <Link2 :size="13" />
+              <span>连接</span>
             </button>
             <button
               v-if="canWrite && acc.status === 'connected'"
               type="button"
-              class="btn-danger mini-btn"
+              class="btn-danger btn-sm"
               @click="disconnectAccount(acc.id)"
             >
-              断开
+              <Unplug :size="13" />
+              <span>断开</span>
             </button>
           </div>
         </article>
@@ -104,7 +129,11 @@ async function disconnectAccount(id: string) {
     </section>
 
     <section v-if="canWrite" class="card stack-md">
-      <h3>新增 OneBot 11 接入</h3>
+      <div>
+        <h3>新增 OneBot 11 接入</h3>
+        <small class="faint">默认保持只读观察，需显式授权并配置主人 QQ 白名单后才启用自动回复。</small>
+      </div>
+
       <form class="stack-md" @submit.prevent="saveAccount">
         <div class="grid-2">
           <div class="field">
@@ -120,7 +149,13 @@ async function disconnectAccount(id: string) {
           </div>
           <div class="field">
             <label for="acc-ws">WebSocket 地址</label>
-            <input id="acc-ws" v-model="wsUrl" type="text" required placeholder="ws://127.0.0.1:3001" />
+            <input
+              id="acc-ws"
+              v-model="wsUrl"
+              type="text"
+              required
+              placeholder="ws://127.0.0.1:3001"
+            />
           </div>
           <div class="field">
             <label for="acc-self">机器人 QQ 号（Self ID）</label>
@@ -136,13 +171,19 @@ async function disconnectAccount(id: string) {
           </div>
         </div>
 
-        <label class="row">
-          <input v-model="replyEnabled" type="checkbox" />
-          <span>允许自动回复白名单主人的私聊消息（不勾选则保持只读观察）</span>
-        </label>
+        <div class="toggle-box">
+          <ToggleSwitch
+            v-model="replyEnabled"
+            label="允许自动回复白名单主人的私聊消息"
+            description="关闭时将仅作为只读观察接入。"
+          />
+        </div>
 
         <div>
-          <button type="submit" class="btn-primary" :disabled="saving">{{ saving ? '保存中...' : '保存接入' }}</button>
+          <button type="submit" class="btn-primary" :disabled="saving">
+            <Save :size="14" />
+            <span>{{ saving ? '保存中...' : '保存接入配置' }}</span>
+          </button>
         </div>
       </form>
     </section>
@@ -150,22 +191,39 @@ async function disconnectAccount(id: string) {
 </template>
 
 <style scoped>
+.accounts-page {
+  max-width: 1020px;
+  margin: 0 auto;
+}
+
+.radio-medallion {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
 .acc-row {
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
   background: var(--bg-canvas);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border-subtle);
 }
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
 }
 
-.mini-btn {
-  min-height: 30px;
-  padding: 0 11px;
-  font-size: 12.5px;
+.toggle-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
 }
 </style>

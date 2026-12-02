@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
+import {Bell, Moon, Save} from 'lucide-vue-next';
+import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue';
 import {hasStudioBridge, invokeStudio} from '@/api/studio';
 import {useStudioStore} from '@/stores/studio';
 import {errorMessage, formatDateTime} from '@/utils/format';
@@ -102,89 +106,178 @@ async function dndToday() {
 </script>
 
 <template>
-  <div v-if="!studio.selectedRole" class="empty-state">请先选择伙伴。</div>
+  <div class="contacts-page stack-lg">
+    <EmptyState
+      v-if="!studio.selectedRole"
+      :icon="Bell"
+      title="请先选择一位伙伴"
+      description="主动联系策略完全受控于你设定的起止时段、冷却间隔、每日上限与一键今日勿扰。"
+    />
 
-  <div v-else class="stack-lg">
-    <section class="card stack-md">
-      <div class="row-between">
-        <h3>主动联系策略</h3>
-        <select
-          class="sel"
-          :value="studio.selectedRole.id"
-          aria-label="选择伙伴"
-          @change="studio.selectRole(($event.target as HTMLSelectElement).value, studio.selectedRoom)"
-        >
-          <option v-for="r in studio.roles" :key="r.id" :value="r.id">{{ r.name }}</option>
-        </select>
-      </div>
-
-      <form v-if="status" class="stack-md" @submit.prevent="savePolicy">
-        <label class="row">
-          <input v-model="enabled" type="checkbox" :disabled="!canWrite" />
-          <strong>允许该伙伴在授权时段与本机预算内主动问候</strong>
-        </label>
-
-        <div class="grid-4">
-          <div class="field">
-            <label for="c-start">最早时段</label>
-            <input id="c-start" v-model="startTime" type="text" placeholder="10:00" />
-          </div>
-          <div class="field">
-            <label for="c-end">最晚时段</label>
-            <input id="c-end" v-model="endTime" type="text" placeholder="21:00" />
-          </div>
-          <div class="field">
-            <label for="c-interval">最小间隔（分钟）</label>
-            <input id="c-interval" v-model.number="minIntervalMinutes" type="text" />
-          </div>
-          <div class="field">
-            <label for="c-limit">每日上限</label>
-            <input id="c-limit" v-model.number="dailyLimit" type="text" />
-          </div>
-        </div>
-
+    <template v-else>
+      <section class="card stack-md">
         <div class="row-between">
-          <button type="button" :disabled="!canWrite" @click="dndToday">今日勿扰</button>
-          <button type="submit" class="btn-primary" :disabled="!canWrite || saving">
-            {{ saving ? '保存中...' : '保存策略' }}
-          </button>
-        </div>
-      </form>
-      <div v-else class="muted">正在读取策略...</div>
-    </section>
-
-    <section class="card stack-sm">
-      <h3>最近主动联系记录</h3>
-      <div v-if="!status?.events?.length" class="muted">暂无主动联系记录。</div>
-      <div v-else class="stack-sm">
-        <div v-for="ev in status.events.slice(0, 12)" :key="ev.id" class="row-between ev-row">
           <div class="row">
-            <span class="pill">{{ ev.state }}</span>
-            <span>{{ ev.message || ev.reason || ev.id }}</span>
+            <span class="bell-medallion">
+              <Bell :size="18" />
+            </span>
+            <div>
+              <h3>主动联系策略</h3>
+              <small class="faint">按伙伴单独控制问候窗口、冷却间隔与预算边界。</small>
+            </div>
           </div>
-          <small class="muted">{{ formatDateTime(ev.created) }}</small>
+
+          <div class="companion-pills">
+            <button
+              v-for="r in studio.roles"
+              :key="r.id"
+              type="button"
+              class="role-pill"
+              :class="{active: r.id === studio.selectedRole.id}"
+              @click="studio.selectRole(r.id, studio.selectedRoom)"
+            >
+              <CompanionAvatar :name="r.name" :seed="r.id" size="xs" />
+              <span>{{ r.name }}</span>
+            </button>
+          </div>
         </div>
-      </div>
-    </section>
+
+        <form v-if="status" class="stack-md" @submit.prevent="savePolicy">
+          <div class="policy-toggle-box">
+            <ToggleSwitch
+              v-model="enabled"
+              :disabled="!canWrite"
+              label="允许该伙伴在授权时段内主动问候"
+              description="仅在本机运行且未开启安全模式或今日勿扰时生效。"
+            />
+          </div>
+
+          <div class="grid-4">
+            <div class="field">
+              <label for="c-start">最早时段</label>
+              <input id="c-start" v-model="startTime" type="text" placeholder="10:00" />
+            </div>
+            <div class="field">
+              <label for="c-end">最晚时段</label>
+              <input id="c-end" v-model="endTime" type="text" placeholder="21:00" />
+            </div>
+            <div class="field">
+              <label for="c-interval">最小间隔（分钟）</label>
+              <input id="c-interval" v-model.number="minIntervalMinutes" type="text" />
+            </div>
+            <div class="field">
+              <label for="c-limit">每日上限</label>
+              <input id="c-limit" v-model.number="dailyLimit" type="text" />
+            </div>
+          </div>
+
+          <div class="row-between">
+            <button type="button" :disabled="!canWrite" @click="dndToday">
+              <Moon :size="14" />
+              <span>今日勿扰</span>
+            </button>
+            <button type="submit" class="btn-primary" :disabled="!canWrite || saving">
+              <Save :size="14" />
+              <span>{{ saving ? '保存中...' : '保存策略' }}</span>
+            </button>
+          </div>
+        </form>
+
+        <EmptyState
+          v-else
+          :icon="Bell"
+          compact
+          :title="studio.hostConnected ? '正在读取主动联系策略...' : '连接桌面宿主后可配置主动联系策略'"
+        />
+      </section>
+
+      <section class="card stack-md">
+        <div class="row-between">
+          <h3>最近主动联系记录</h3>
+          <span class="pill">{{ status?.events?.length ?? 0 }} 条</span>
+        </div>
+
+        <EmptyState
+          v-if="!status?.events?.length"
+          :icon="Bell"
+          compact
+          title="暂无主动联系记录"
+        />
+
+        <div v-else class="stack-xs">
+          <div v-for="ev in status.events.slice(0, 12)" :key="ev.id" class="row-between ev-row">
+            <div class="row">
+              <span class="pill pill-accent">{{ ev.state }}</span>
+              <span>{{ ev.message || ev.reason || ev.id }}</span>
+            </div>
+            <small class="faint">{{ formatDateTime(ev.created) }}</small>
+          </div>
+        </div>
+      </section>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.sel {
-  width: auto;
-  min-width: 150px;
+.contacts-page {
+  max-width: 1020px;
+  margin: 0 auto;
+}
+
+.bell-medallion {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.companion-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.role-pill {
+  min-height: 30px;
+  padding: 2px 10px 2px 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
+.role-pill.active {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.policy-toggle-box {
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
 }
 
 .grid-4 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 12px;
 }
 
 .ev-row {
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
   background: var(--bg-canvas);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
 }
 </style>

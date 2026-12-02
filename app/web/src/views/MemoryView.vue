@@ -1,5 +1,20 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
+import {
+  BookMarked,
+  Check,
+  Download,
+  Fingerprint,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-vue-next';
+import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import SegmentedControl from '@/components/ui/SegmentedControl.vue';
 import type {MemoryRecord} from '@/types/models';
 import {useMemoryStore} from '@/stores/memory';
 import {useStudioStore} from '@/stores/studio';
@@ -10,12 +25,34 @@ const memory = useMemoryStore();
 
 const statusFilter = ref<'all' | 'active' | 'retracted'>('all');
 const search = ref('');
+const addingOpen = ref(false);
 const newContent = ref('');
 const newKind = ref<'observation' | 'fiction'>('observation');
 const editingId = ref<string | null>(null);
 const editingText = ref('');
 
-const canWrite = computed(() => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated);
+const canWrite = computed(
+  () => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated
+);
+
+const statusOptions = computed(() => [
+  {value: 'all' as const, label: '全部', count: memory.items.length},
+  {
+    value: 'active' as const,
+    label: '生效中',
+    count: memory.items.filter(i => i.status === 'active').length,
+  },
+  {
+    value: 'retracted' as const,
+    label: '已撤回',
+    count: memory.items.filter(i => i.status === 'retracted').length,
+  },
+]);
+
+const kindOptions = [
+  {value: 'observation' as const, label: '现实观察'},
+  {value: 'fiction' as const, label: '剧情设定'},
+];
 
 const filteredMemories = computed(() => {
   const q = search.value.trim().toLowerCase();
@@ -28,15 +65,15 @@ const filteredMemories = computed(() => {
 });
 
 watch(
-  () => [studio.selectedRole?.id, studio.selectedRoom] as const,
+  () => [studio.selectedRole?.id, studio.selectedRoom, studio.previewDemo] as const,
   ([roleId, room]) => {
     if (roleId) void memory.load(roleId, room);
   },
   {immediate: true}
 );
 
-function onRoleChange(event: Event) {
-  studio.selectRole((event.target as HTMLSelectElement).value, 'desktop');
+function selectRole(roleId: string) {
+  studio.selectRole(roleId, 'desktop');
 }
 
 function onRoomChange(event: Event) {
@@ -46,7 +83,10 @@ function onRoomChange(event: Event) {
 
 async function handleSaveNew() {
   const ok = await memory.saveManual(newContent.value, newKind.value);
-  if (ok) newContent.value = '';
+  if (ok) {
+    newContent.value = '';
+    addingOpen.value = false;
+  }
 }
 
 function startEdit(item: MemoryRecord) {
@@ -64,167 +104,432 @@ async function commitEdit(item: MemoryRecord) {
 </script>
 
 <template>
-  <div v-if="!studio.selectedRole" class="empty-state">请先选择一位伙伴以查看记忆书架。</div>
+  <div class="memory-page stack-lg">
+    <EmptyState
+      v-if="!studio.selectedRole"
+      :icon="BookMarked"
+      title="请先选择一位伙伴"
+      description="每位伙伴的记忆按会话严格隔离，每一条都可核验原文出处与撤回账本状态。"
+    />
 
-  <div v-else class="stack-lg">
-    <section class="card row-between">
-      <div class="row filters">
-        <select :value="studio.selectedRole.id" aria-label="选择伙伴" @change="onRoleChange">
-          <option v-for="r in studio.roles" :key="r.id" :value="r.id">{{ r.name }}</option>
-        </select>
-
-        <select :value="studio.selectedRoom" aria-label="选择会话" @change="onRoomChange">
-          <option v-for="rm in memory.rooms" :key="rm.room" :value="rm.room">{{ rm.name }}</option>
-          <option v-if="!memory.rooms.length" value="desktop">desktop</option>
-        </select>
-
-        <select v-model="statusFilter" aria-label="状态筛选">
-          <option value="all">全部状态</option>
-          <option value="active">仅生效记忆</option>
-          <option value="retracted">仅已撤回</option>
-        </select>
-
-        <input v-model="search" type="text" placeholder="按正文搜索记忆..." class="search-input" />
-      </div>
-
-      <button type="button" :disabled="!studio.hostConnected" @click="memory.exportCurrentRoom()">
-        导出当前会话可用记忆
-      </button>
-    </section>
-
-    <section v-if="canWrite" class="card stack-sm">
-      <strong>新增主人备注记忆（自动生成原文来源并纳入溯源链）</strong>
-      <textarea v-model="newContent" rows="2" maxlength="1600" placeholder="写下想让这位伙伴在当前会话记住的事实或设定..." />
-      <div class="row-between">
-        <div class="row">
-          <label class="muted">类型</label>
-          <select v-model="newKind" class="kind-select">
-            <option value="observation">现实观察</option>
-            <option value="fiction">剧情设定</option>
-          </select>
-        </div>
-        <button type="button" class="btn-primary" :disabled="!newContent.trim()" @click="handleSaveNew">
-          保存到书架
-        </button>
-      </div>
-    </section>
-
-    <div v-if="memory.loading && !memory.items.length" class="empty-state">正在读取记忆书架...</div>
-    <div v-else-if="!filteredMemories.length" class="empty-state">当前筛选条件下暂无记忆条目。</div>
-
-    <div v-else class="stack-sm">
-      <article v-for="item in filteredMemories" :key="item.id" class="card stack-sm">
+    <template v-else>
+      <!-- Companion Pills & Actions -->
+      <section class="card filter-card stack-md">
         <div class="row-between">
-          <div class="row">
-            <span class="pill" :class="item.status === 'active' && item.usable ? 'pill-ok' : 'pill-warn'">
-              {{ item.status === 'retracted' ? '已撤回' : item.usable ? '可用' : '不可用/待核对' }}
-            </span>
-            <span v-if="item.label" class="pill">{{ item.label }}</span>
-            <span v-if="item.version" class="pill">v{{ item.version }}</span>
-            <span v-if="item.withdrawalRecorded" class="pill pill-danger">撤回账本已登记</span>
-          </div>
-          <small class="muted">{{ formatDateTime(item.created) }}</small>
-        </div>
-
-        <div v-if="editingId === item.id" class="stack-sm">
-          <textarea v-model="editingText" rows="3" maxlength="1600" />
-          <div class="row">
-            <button type="button" class="btn-primary" @click="commitEdit(item)">保存更正</button>
-            <button type="button" @click="editingId = null">取消</button>
-          </div>
-        </div>
-        <p v-else class="mem-body">{{ item.content }}</p>
-
-        <div class="row-between">
-          <div class="row">
+          <div class="companion-pills">
             <button
-              v-for="srcId in item.sourceIds ?? []"
-              :key="srcId"
+              v-for="r in studio.roles"
+              :key="r.id"
               type="button"
-              class="btn-quiet src-btn mono"
-              @click="memory.inspectSource(srcId, item.room)"
+              class="role-pill"
+              :class="{active: r.id === studio.selectedRole.id}"
+              @click="selectRole(r.id)"
             >
-              溯源 {{ srcId.slice(0, 8) }}
+              <CompanionAvatar :name="r.name" :seed="r.id" size="xs" />
+              <span>{{ r.name }}</span>
             </button>
           </div>
-          <div v-if="canWrite && item.status === 'active'" class="row">
-            <button type="button" class="mini-btn" @click="startEdit(item)">更正</button>
-            <button type="button" class="btn-danger mini-btn" @click="memory.retract(item)">撤回</button>
+
+          <div class="row">
+            <button
+              v-if="canWrite"
+              type="button"
+              class="btn-primary btn-sm"
+              @click="addingOpen = !addingOpen"
+            >
+              <Plus :size="14" />
+              <span>{{ addingOpen ? '收起录入' : '新增备注记忆' }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn-sm"
+              :disabled="!studio.hostConnected"
+              @click="memory.exportCurrentRoom()"
+            >
+              <Download :size="14" />
+              <span>导出可用记忆</span>
+            </button>
           </div>
         </div>
-      </article>
-    </div>
 
-    <!-- Provenance source inspection modal -->
-    <div v-if="memory.inspectedSource" class="dialog-backdrop" @click.self="memory.inspectedSource = null">
-      <div class="dialog-panel stack-md" role="dialog" aria-modal="true" aria-label="原文来源核对">
-        <div class="row-between">
-          <h3>原文来源核对</h3>
-          <button type="button" class="btn-quiet" @click="memory.inspectedSource = null">关闭</button>
-        </div>
-        <div class="row">
-          <span class="pill">类型：{{ memory.inspectedSource.kind }}</span>
-          <span class="pill">状态：{{ memory.inspectedSource.status }}</span>
-          <span class="pill">v{{ memory.inspectedSource.version }}</span>
-        </div>
-        <pre class="source-body">{{ memory.inspectedSource.body }}</pre>
-        <div class="row-between">
-          <small class="muted mono">{{ memory.inspectedSource.id }}</small>
-          <button
-            v-if="canWrite && memory.inspectedSource.status === 'active' && memory.inspectedSource.kind !== 'persona'"
-            type="button"
-            class="btn-danger"
-            @click="memory.retractSource(memory.inspectedSource.id)"
+        <div class="filter-bar">
+          <select
+            class="room-select"
+            :value="studio.selectedRoom"
+            aria-label="选择会话"
+            @change="onRoomChange"
           >
-            撤回该原文来源
-          </button>
+            <option v-for="rm in memory.rooms" :key="rm.room" :value="rm.room">{{ rm.name }}</option>
+            <option v-if="!memory.rooms.length" value="desktop">本机主私聊 (desktop)</option>
+          </select>
+
+          <SegmentedControl v-model="statusFilter" :options="statusOptions" />
+
+          <div class="search-box">
+            <Search :size="14" class="search-icon" />
+            <input
+              v-model="search"
+              type="text"
+              placeholder="按正文关键词筛选..."
+              class="search-input"
+            />
+            <button
+              v-if="search"
+              type="button"
+              class="search-clear"
+              aria-label="清空搜索"
+              @click="search = ''"
+            >
+              <X :size="13" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collapsible Quick Add -->
+      <section v-if="canWrite && addingOpen" class="card add-card stack-sm">
+        <div class="row-between">
+          <div>
+            <h4>新增主人备注记忆</h4>
+            <small class="faint">自动生成原文来源记录并纳入哈希溯源链。</small>
+          </div>
+          <SegmentedControl v-model="newKind" :options="kindOptions" />
+        </div>
+        <textarea
+          v-model="newContent"
+          rows="3"
+          maxlength="1600"
+          placeholder="写下想让这位伙伴在当前会话记住的事实、偏好或剧情设定..."
+        />
+        <div class="row-between">
+          <small class="faint">{{ newContent.length }} / 1600</small>
+          <div class="row">
+            <button type="button" class="btn-quiet btn-sm" @click="addingOpen = false">取消</button>
+            <button
+              type="button"
+              class="btn-primary btn-sm"
+              :disabled="!newContent.trim()"
+              @click="handleSaveNew"
+            >
+              <Check :size="14" />
+              <span>保存到书架</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- List -->
+      <EmptyState
+        v-if="memory.loading && !memory.items.length"
+        :icon="BookMarked"
+        compact
+        title="正在读取记忆书架..."
+      />
+
+      <EmptyState
+        v-else-if="!filteredMemories.length"
+        :icon="BookMarked"
+        title="当前筛选条件下暂无记忆条目"
+        description="尝试切换状态标签或清空关键词，也可以点击上方按钮记录一条新记忆。"
+      />
+
+      <div v-else class="memory-shelf stack-sm">
+        <article
+          v-for="item in filteredMemories"
+          :key="item.id"
+          class="card memory-card"
+          :class="{
+            'tone-ok': item.status === 'active' && item.usable,
+            'tone-warn': item.status === 'active' && !item.usable,
+            'tone-retracted': item.status === 'retracted',
+          }"
+        >
+          <div class="row-between">
+            <div class="row">
+              <span
+                class="pill"
+                :class="
+                  item.status === 'retracted'
+                    ? 'pill-danger'
+                    : item.usable
+                      ? 'pill-ok'
+                      : 'pill-warn'
+                "
+              >
+                <span class="status-dot" />
+                <span>{{
+                  item.status === 'retracted' ? '已撤回' : item.usable ? '生效可用' : '待核对'
+                }}</span>
+              </span>
+              <span v-if="item.label" class="pill">{{ item.label }}</span>
+              <span v-if="item.version" class="pill mono">v{{ item.version }}</span>
+              <span v-if="item.withdrawalRecorded" class="pill pill-danger">撤回账本已登记</span>
+            </div>
+            <small class="faint">{{ formatDateTime(item.created) }}</small>
+          </div>
+
+          <div v-if="editingId === item.id" class="edit-box stack-sm">
+            <textarea v-model="editingText" rows="3" maxlength="1600" />
+            <div class="row">
+              <button type="button" class="btn-primary btn-sm" @click="commitEdit(item)">
+                <Check :size="13" />
+                <span>保存更正</span>
+              </button>
+              <button type="button" class="btn-sm" @click="editingId = null">取消</button>
+            </div>
+          </div>
+          <p v-else class="mem-body">{{ item.content }}</p>
+
+          <div class="mem-footer">
+            <div class="row">
+              <button
+                v-for="srcId in item.sourceIds ?? []"
+                :key="srcId"
+                type="button"
+                class="src-chip mono"
+                @click="memory.inspectSource(srcId, item.room)"
+              >
+                <Fingerprint :size="13" />
+                <span>溯源 #{{ srcId.slice(0, 8) }}</span>
+              </button>
+            </div>
+
+            <div v-if="canWrite && item.status === 'active'" class="row">
+              <button type="button" class="btn-quiet btn-sm" @click="startEdit(item)">
+                <Pencil :size="13" />
+                <span>更正</span>
+              </button>
+              <button type="button" class="btn-danger btn-sm" @click="memory.retract(item)">
+                <RotateCcw :size="13" />
+                <span>撤回</span>
+              </button>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Provenance Modal -->
+      <div
+        v-if="memory.inspectedSource"
+        class="dialog-backdrop"
+        @click.self="memory.inspectedSource = null"
+      >
+        <div class="dialog-panel stack-md" role="dialog" aria-modal="true" aria-label="原文来源核对">
+          <div class="row-between">
+            <div class="row">
+              <span class="modal-medallion">
+                <ShieldCheck :size="18" />
+              </span>
+              <div>
+                <h3>原文来源核对</h3>
+                <small class="faint">按原文 + 哈希 + 受众 + 版本实时验证</small>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn-quiet btn-icon"
+              aria-label="关闭窗口"
+              @click="memory.inspectedSource = null"
+            >
+              <X :size="16" />
+            </button>
+          </div>
+
+          <div class="row">
+            <span class="pill pill-accent">类型：{{ memory.inspectedSource.kind }}</span>
+            <span
+              class="pill"
+              :class="memory.inspectedSource.status === 'active' ? 'pill-ok' : 'pill-danger'"
+            >
+              状态：{{ memory.inspectedSource.status }}
+            </span>
+            <span class="pill mono">v{{ memory.inspectedSource.version }}</span>
+          </div>
+
+          <pre class="source-body">{{ memory.inspectedSource.body }}</pre>
+
+          <div class="row-between">
+            <small class="faint mono">{{ memory.inspectedSource.id }}</small>
+            <button
+              v-if="
+                canWrite &&
+                memory.inspectedSource.status === 'active' &&
+                memory.inspectedSource.kind !== 'persona'
+              "
+              type="button"
+              class="btn-danger btn-sm"
+              @click="memory.retractSource(memory.inspectedSource.id)"
+            >
+              <RotateCcw :size="13" />
+              <span>撤回该原文来源</span>
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.filters select {
+.memory-page {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.companion-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.role-pill {
+  min-height: 32px;
+  padding: 3px 11px 3px 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.role-pill.active {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.room-select {
   width: auto;
-  min-width: 130px;
+  min-width: 170px;
+}
+
+.search-box {
+  position: relative;
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  align-items: center;
+}
+
+.search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--ink-muted);
+  pointer-events: none;
 }
 
 .search-input {
-  width: 210px;
+  padding-left: 34px;
+  padding-right: 30px;
 }
 
-.kind-select {
-  width: auto;
+.search-clear {
+  position: absolute;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-muted);
+}
+
+.add-card {
+  border-color: var(--accent-primary-border);
+  background: var(--bg-elevated);
+}
+
+.memory-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-left: 3px solid var(--border-default);
+}
+
+.memory-card.tone-ok {
+  border-left-color: var(--status-ok);
+}
+
+.memory-card.tone-warn {
+  border-left-color: var(--status-warn);
+}
+
+.memory-card.tone-retracted {
+  border-left-color: var(--status-danger);
+  opacity: 0.72;
 }
 
 .mem-body {
   white-space: pre-wrap;
-  font-size: 14px;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ink-primary);
 }
 
-.src-btn {
+.mem-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.src-chip {
   min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border-soft);
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  box-shadow: none;
+  font-size: 11.5px;
 }
 
-.mini-btn {
-  min-height: 30px;
-  padding: 0 11px;
-  font-size: 12.5px;
+.src-chip:hover {
+  border-color: var(--accent-primary-border);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.modal-medallion {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--status-ok-soft);
+  color: var(--status-ok);
 }
 
 .source-body {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
   background: var(--bg-canvas);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border-subtle);
   max-height: 320px;
   overflow: auto;
   font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink-primary);
 }
 </style>

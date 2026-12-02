@@ -3,6 +3,7 @@ import {defineStore} from 'pinia';
 import {hasStudioBridge, invokeStudio} from '@/api/studio';
 import type {HistoryPayload, MemoryRecord, SourceInspection} from '@/types/models';
 import {errorMessage} from '@/utils/format';
+import {buildPreviewDemoChat, buildPreviewDemoSource} from './previewDemo';
 import {useStudioStore} from './studio';
 
 export const useMemoryStore = defineStore('memory', () => {
@@ -20,6 +21,12 @@ export const useMemoryStore = defineStore('memory', () => {
     const targetRole = roleId ?? studio.selectedRole?.id;
     const targetRoom = room ?? studio.selectedRoom;
     if (!targetRole || !hasStudioBridge()) {
+      if (targetRole && studio.previewDemo) {
+        const demo = buildPreviewDemoChat(targetRole);
+        items.value = demo.memories;
+        rooms.value = demo.rooms.map(r => ({room: r.room, name: r.name || r.room}));
+        return;
+      }
       items.value = [];
       rooms.value = [];
       return;
@@ -103,6 +110,12 @@ export const useMemoryStore = defineStore('memory', () => {
   async function inspectSource(sourceId: string, room?: string) {
     const role = studio.selectedRole;
     if (!role) return;
+    if (!hasStudioBridge()) {
+      if (studio.previewDemo) {
+        inspectedSource.value = buildPreviewDemoSource(sourceId);
+      }
+      return;
+    }
     inspecting.value = true;
     try {
       inspectedSource.value = (await invokeStudio('memory.source', {

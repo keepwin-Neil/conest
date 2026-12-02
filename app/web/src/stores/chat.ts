@@ -10,6 +10,7 @@ import type {
   MemoryRecord,
 } from '@/types/models';
 import {errorMessage} from '@/utils/format';
+import {buildPreviewDemoChat} from './previewDemo';
 import {useStudioStore} from './studio';
 
 export interface PendingAttachment {
@@ -146,6 +147,32 @@ export const useChatStore = defineStore('chat', () => {
     const targetRole = roleId ?? studio.selectedRole?.id;
     const targetRoom = room ?? studio.selectedRoom;
     if (!targetRole || !hasStudioBridge()) {
+      if (targetRole && studio.previewDemo) {
+        const demo = buildPreviewDemoChat(targetRole);
+        rooms.value = demo.rooms;
+        messages.value = demo.messages;
+        memories.value = demo.memories;
+        candidates.value = [
+          {
+            id: 'cand-demo-1',
+            content: '主人偏好高通透度的极简界面，并经常在晚间切到暗色模式工作。',
+            status: 'pending',
+          },
+        ];
+        conversation.value = {
+          id: 'conv-main',
+          role_id: targetRole,
+          room: targetRoom,
+          scene_id: `scene-${targetRole}-${targetRoom}`,
+          name: targetRoom === 'desktop' ? '本机主私聊' : '潮汐灯塔 · 故事工坊',
+          state: 'active',
+          channel: targetRoom === 'desktop' ? 'desktop' : 'local',
+          version: 1,
+          personaAllowed: true,
+          audience: ['human:local-owner', `role:${targetRole}`],
+        };
+        return;
+      }
       messages.value = [];
       rooms.value = [];
       memories.value = [];

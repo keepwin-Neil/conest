@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
+import {History, ShieldCheck, X} from 'lucide-vue-next';
 import {invokeStudio} from '@/api/studio';
+import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
 import type {PersonaRevisionDetail, RoleRecord} from '@/types/models';
 import {useStudioStore} from '@/stores/studio';
 import {errorMessage, formatDateTime} from '@/utils/format';
@@ -81,7 +83,7 @@ async function submit() {
       ...(personaApproval ? {personaApproval} : {}),
     });
     await studio.refresh(true);
-    studio.pushToast(isEdit.value ? `已更新「${trimmedName}」设定` : `已创建新伙伴「${trimmedName}」`, 'success');
+    studio.pushToast(isEdit.value ? `已更新「${trimmedName}」设定` : `已迎来新伙伴「${trimmedName}」`, 'success');
     emit('saved');
     emit('close');
   } catch (err) {
@@ -95,10 +97,18 @@ async function submit() {
 <template>
   <div v-if="open" class="dialog-backdrop" @click.self="emit('close')">
     <div class="dialog-panel stack-md" role="dialog" aria-modal="true" :aria-label="isEdit ? '编辑伙伴设定' : '新建伙伴'">
-      <div class="row-between">
-        <h2>{{ isEdit ? `编辑伙伴 · ${role?.name}` : '新建伙伴' }}</h2>
-        <button type="button" class="btn-quiet" @click="emit('close')">关闭</button>
-      </div>
+      <header class="row-between">
+        <div class="row-nowrap">
+          <CompanionAvatar :name="name || '新伙伴'" :seed="role?.id || name" size="md" />
+          <div>
+            <h2 class="modal-title">{{ isEdit ? `编辑伙伴 · ${role?.name}` : '迎来一位新伙伴' }}</h2>
+            <small class="faint">{{ isEdit ? '修改前自动归档旧版设定' : '拥有独立记忆作用域与模型配置' }}</small>
+          </div>
+        </div>
+        <button type="button" class="btn-quiet btn-icon" aria-label="关闭" @click="emit('close')">
+          <X :size="17" />
+        </button>
+      </header>
 
       <form class="stack-md" @submit.prevent="submit">
         <div class="field">
@@ -107,22 +117,31 @@ async function submit() {
         </div>
 
         <div class="field">
-          <label for="role-persona">角色设定（私聊中仅在获准授权后可见）</label>
+          <div class="row-between">
+            <label for="role-persona">角色设定（私聊中仅在获准授权后可见）</label>
+            <small class="faint">{{ persona.length }} 字</small>
+          </div>
           <textarea
             id="role-persona"
             v-model="persona"
             rows="6"
-            placeholder="描述她的性格、说话风格、生活习惯与和你的关系..."
+            placeholder="描述她的性格、说话风格、生活习惯与和你的相处方式..."
           />
         </div>
 
         <div v-if="isEdit && approvalTicket" class="approval-note">
-          当前主私聊已授权此设定（版本 v{{ approvalTicket.sourceVersion }}），保存后将自动随审批票据续期并归档旧版，旧回复证明链会自动退役。
+          <ShieldCheck :size="16" class="note-icon" />
+          <span>
+            当前主私聊已授权此设定（v{{ approvalTicket.sourceVersion }}），保存后将自动随审批票据续期并归档旧版，旧回复证明链自动退役。
+          </span>
         </div>
 
         <section v-if="isEdit && revisions.length > 1" class="revisions-box stack-sm">
           <div class="row-between">
-            <span class="muted">设定历史归档（点击核对）</span>
+            <span class="row-nowrap rev-title">
+              <History :size="14" />
+              <span>设定历史归档</span>
+            </span>
             <span class="pill">共 {{ revisions.length }} 版</span>
           </div>
           <div class="row">
@@ -130,7 +149,7 @@ async function submit() {
               v-for="rev in revisions.slice(0, 6)"
               :key="rev.version"
               type="button"
-              class="btn-quiet rev-chip"
+              class="btn-sm rev-chip"
               :disabled="loadingRevision"
               @click="viewRevision(rev.version)"
             >
@@ -140,7 +159,7 @@ async function submit() {
           <div v-if="selectedRevision" class="rev-preview">
             <div class="row-between">
               <strong>v{{ selectedRevision.version }} · {{ selectedRevision.name }}</strong>
-              <small class="muted">{{ formatDateTime(selectedRevision.at) }}</small>
+              <small class="faint">{{ formatDateTime(selectedRevision.at) }}</small>
             </div>
             <p class="rev-body">{{ selectedRevision.body || '（空白设定）' }}</p>
           </div>
@@ -148,48 +167,66 @@ async function submit() {
 
         <p v-if="error" class="error-text">{{ error }}</p>
 
-        <div class="row-between">
-          <span class="muted">{{ isEdit ? '修改前会自动归档旧设定版本' : '创建后可立即配置独立模型与私聊' }}</span>
+        <footer class="row-between modal-footer">
+          <small class="faint">{{ isEdit ? '所有历史版本保留在本地 SQLite' : '创建后即可配置独立模型' }}</small>
           <div class="row">
             <button type="button" @click="emit('close')">取消</button>
             <button type="submit" class="btn-primary" :disabled="saving">
               {{ saving ? '保存中...' : '保存设定' }}
             </button>
           </div>
-        </div>
+        </footer>
       </form>
     </div>
   </div>
 </template>
 
 <style scoped>
+.modal-title {
+  font-size: 17px;
+  font-weight: 650;
+}
+
 .approval-note {
-  padding: 10px 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px;
   border-radius: var(--radius-sm);
-  background: var(--accent-ok-soft);
-  color: var(--accent-ok);
+  background: var(--status-ok-soft);
+  border: 1px solid var(--status-ok-border);
+  color: var(--status-ok);
   font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.note-icon {
+  flex: none;
+  margin-top: 2px;
 }
 
 .revisions-box {
-  padding: 12px;
-  border-radius: var(--radius-sm);
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
   background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.rev-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }
 
 .rev-chip {
-  min-height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-  background: var(--bg-paper);
-  border: 1px solid var(--border-soft);
+  background: var(--bg-surface);
 }
 
 .rev-preview {
-  padding: 10px 12px;
+  padding: 11px 13px;
   border-radius: var(--radius-sm);
-  background: var(--bg-paper);
-  border: 1px solid var(--border-soft);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
 }
 
 .rev-body {
@@ -200,7 +237,12 @@ async function submit() {
 }
 
 .error-text {
-  color: var(--accent-danger);
+  color: var(--status-danger);
   font-size: 13px;
+}
+
+.modal-footer {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
 }
 </style>

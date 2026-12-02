@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
+import {Globe, Pause, RotateCcw, Sparkles} from 'lucide-vue-next';
+import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
 import {hasStudioBridge, invokeStudio} from '@/api/studio';
 import {useStudioStore} from '@/stores/studio';
 import {errorMessage, formatDateTime} from '@/utils/format';
@@ -49,7 +52,11 @@ async function loadAll() {
   }
 }
 
-watch(() => [studio.selectedRole?.id, studio.selectedRoom], () => void loadAll(), {immediate: true});
+watch(
+  () => [studio.selectedRole?.id, studio.selectedRoom],
+  () => void loadAll(),
+  {immediate: true}
+);
 
 async function readPage() {
   const role = studio.selectedRole;
@@ -120,20 +127,48 @@ async function pausePlan() {
 </script>
 
 <template>
-  <div v-if="!studio.selectedRole" class="empty-state">请先选择伙伴。</div>
+  <div class="study-page stack-lg">
+    <EmptyState
+      v-if="!studio.selectedRole"
+      :icon="Globe"
+      title="请先选择一位学习伙伴"
+      description="抓取公开 HTTPS 网页的静态正文并登记原文哈希，不执行任何第三方脚本。"
+    />
 
-  <div v-else class="stack-lg">
-    <section class="card stack-md">
-      <div class="row-between">
-        <div class="row">
-          <select
-            class="sel"
-            :value="studio.selectedRole.id"
-            aria-label="选择伙伴"
-            @change="studio.selectRole(($event.target as HTMLSelectElement).value, 'desktop')"
-          >
-            <option v-for="r in studio.roles" :key="r.id" :value="r.id">{{ r.name }}</option>
-          </select>
+    <template v-else>
+      <section class="card stack-md">
+        <div class="row-between">
+          <div class="row">
+            <span class="study-medallion">
+              <Globe :size="18" />
+            </span>
+            <div>
+              <h3>网页学习 · 原文摘录</h3>
+              <small class="faint">按私人主题隔离存储，撤回网页来源时同步停用衍生摘要。</small>
+            </div>
+          </div>
+
+          <button v-if="canWrite && planStatus" type="button" class="btn-soft btn-sm" @click="pausePlan">
+            <Pause :size="13" />
+            <span>暂停定时阅读计划</span>
+          </button>
+        </div>
+
+        <div class="row-between">
+          <div class="companion-pills">
+            <button
+              v-for="r in studio.roles"
+              :key="r.id"
+              type="button"
+              class="role-pill"
+              :class="{active: r.id === studio.selectedRole.id}"
+              @click="studio.selectRole(r.id, 'desktop')"
+            >
+              <CompanionAvatar :name="r.name" :seed="r.id" size="xs" />
+              <span>{{ r.name }}</span>
+            </button>
+          </div>
+
           <select
             class="sel"
             :value="studio.selectedRoom"
@@ -141,87 +176,146 @@ async function pausePlan() {
             @change="studio.selectRole(studio.selectedRole.id, ($event.target as HTMLSelectElement).value)"
           >
             <option v-for="t in topics" :key="t.room" :value="t.room">{{ t.name || t.room }}</option>
-            <option v-if="!topics.length" value="desktop">desktop</option>
+            <option v-if="!topics.length" value="desktop">本机主私聊 (desktop)</option>
           </select>
         </div>
 
-        <button v-if="canWrite && planStatus" type="button" class="btn-quiet" @click="pausePlan">
-          暂停定时阅读计划
-        </button>
-      </div>
+        <form v-if="canWrite" class="url-bar" @submit.prevent="readPage">
+          <input
+            v-model="urlInput"
+            type="url"
+            class="url-input"
+            required
+            placeholder="输入公开 HTTPS 网页地址，安全抓取正文段落（不执行脚本）..."
+          />
+          <button type="submit" class="btn-primary btn-sm" :disabled="busy === 'read'">
+            <Globe :size="14" />
+            <span>{{ busy === 'read' ? '抓取中...' : '抓取网页' }}</span>
+          </button>
+        </form>
+      </section>
 
-      <form v-if="canWrite" class="row" @submit.prevent="readPage">
-        <input
-          v-model="urlInput"
-          type="url"
-          class="flex-1"
-          required
-          placeholder="输入公开 HTTPS 网页地址，抓取原文段落（不执行脚本）..."
-        />
-        <button type="submit" class="btn-primary" :disabled="busy === 'read'">
-          {{ busy === 'read' ? '抓取中...' : '抓取网页' }}
-        </button>
-      </form>
-    </section>
+      <EmptyState
+        v-if="!reads.length"
+        :icon="Globe"
+        title="当前主题暂无网页阅读记录"
+        description="输入公开 HTTPS 文章地址后，伙伴会保留原文指纹，并支持生成带段落引用的学习摘要。"
+      />
 
-    <div v-if="!reads.length" class="empty-state">当前私人主题暂无网页阅读记录。</div>
-    <div v-else class="stack-sm">
-      <article v-for="item in reads" :key="item.id" class="card stack-sm">
-        <div class="row-between">
-          <div>
-            <strong>{{ item.title || item.url || item.requestedUrl || item.id }}</strong>
-            <div class="muted mono">{{ item.url || item.requestedUrl }}</div>
+      <div v-else class="stack-sm">
+        <article v-for="item in reads" :key="item.id" class="card stack-sm">
+          <div class="row-between">
+            <div class="stack-xs">
+              <h4>{{ item.title || item.url || item.requestedUrl || item.id }}</h4>
+              <div class="faint mono">{{ item.url || item.requestedUrl }}</div>
+            </div>
+            <small class="faint">{{ formatDateTime(item.created) }}</small>
           </div>
-          <small class="muted">{{ formatDateTime(item.created) }}</small>
-        </div>
 
-        <p v-if="item.summary?.text" class="summary-box">{{ item.summary.text }}</p>
+          <p v-if="item.summary?.text" class="summary-box">{{ item.summary.text }}</p>
 
-        <div v-if="canWrite" class="row">
-          <button
-            type="button"
-            class="btn-primary mini-btn"
-            :disabled="busy === `sum:${item.id}`"
-            @click="summarizeRead(item)"
-          >
-            {{ busy === `sum:${item.id}` ? '整理中...' : '生成带引用摘要' }}
-          </button>
-          <button
-            type="button"
-            class="btn-danger mini-btn"
-            :disabled="busy === `wd:${item.id}`"
-            @click="withdrawRead(item)"
-          >
-            撤回该网页
-          </button>
-        </div>
-      </article>
-    </div>
+          <div v-if="canWrite" class="row">
+            <button
+              type="button"
+              class="btn-primary btn-sm"
+              :disabled="busy === `sum:${item.id}`"
+              @click="summarizeRead(item)"
+            >
+              <Sparkles :size="13" />
+              <span>{{ busy === `sum:${item.id}` ? '整理中...' : '生成带引用摘要' }}</span>
+            </button>
+            <button
+              type="button"
+              class="btn-danger btn-sm"
+              :disabled="busy === `wd:${item.id}`"
+              @click="withdrawRead(item)"
+            >
+              <RotateCcw :size="13" />
+              <span>撤回该网页</span>
+            </button>
+          </div>
+        </article>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.sel {
-  width: auto;
-  min-width: 150px;
+.study-page {
+  max-width: 1040px;
+  margin: 0 auto;
 }
 
-.flex-1 {
+.study-medallion {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.companion-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.role-pill {
+  min-height: 30px;
+  padding: 2px 10px 2px 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
+.role-pill.active {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.sel {
+  width: auto;
+  min-width: 170px;
+}
+
+.url-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+}
+
+.url-input {
   flex: 1;
+  border: none;
+  background: transparent;
+  padding: 6px 2px;
+  box-shadow: none;
+}
+
+.url-input:focus {
+  box-shadow: none;
 }
 
 .summary-box {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
   background: var(--bg-canvas);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border-subtle);
   white-space: pre-wrap;
-  font-size: 13px;
-}
-
-.mini-btn {
-  min-height: 30px;
-  padding: 0 11px;
-  font-size: 12.5px;
+  font-size: 13.5px;
+  line-height: 1.65;
 }
 </style>

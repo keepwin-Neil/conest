@@ -1,40 +1,175 @@
-:root {
-  /* Palette: Warm Rice Paper & Deep Pine */
-  --bg-canvas: #f5f3ed;
-  --bg-paper: #fffdf8;
-  --bg-subtle: #efeae0;
-  --bg-pine: #243b32;
-  --bg-pine-hover: #335245;
-  --bg-pine-active: #e9e6d3;
+/* ==========================================================================
+   CoNest Design System — "Sanctuary" (Porcelain Light & Obsidian Dark)
+   Inspired by Linear, Arc, Raycast, and macOS Sequoia HIG.
+   Zero external network fonts/CDNs; 100% Electron CSP compliant.
+   ========================================================================== */
 
-  --ink-primary: #21362e;
-  --ink-secondary: #51665b;
-  --ink-muted: #76887e;
-  --ink-on-pine: #f7f3e6;
-  --ink-on-pine-muted: #bacbc0;
+:root,
+[data-theme='light'] {
+  color-scheme: light;
 
-  --accent-pine: #2f5e4e;
-  --accent-pine-strong: #23493c;
-  --accent-amber: #a87b3e;
-  --accent-amber-soft: #f7ebd4;
-  --accent-danger: #a83c32;
-  --accent-danger-soft: #fbeae7;
-  --accent-ok: #2d6a4f;
-  --accent-ok-soft: #e3f2ea;
+  /* Surface Elevation Hierarchy */
+  --bg-canvas: #f6f7fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #eff1f6;
+  --bg-muted: #e6e9f2;
+  --bg-hover: rgba(15, 23, 42, 0.045);
+  --bg-active: rgba(91, 91, 214, 0.09);
+  --bg-sidebar: rgba(248, 249, 252, 0.92);
+  --bg-topbar: rgba(246, 247, 251, 0.8);
+  --bg-glass: rgba(255, 255, 255, 0.78);
+  --bg-backdrop: rgba(15, 23, 42, 0.42);
 
-  --border-soft: #e1ddd2;
-  --border-strong: #cbc4b4;
-  --border-pine: #355246;
+  /* Ink / Typography Hierarchy (WCAG AAA/AA) */
+  --ink-primary: #11131a;
+  --ink-secondary: #4e5668;
+  --ink-muted: #7c8599;
+  --ink-faint: #a1a9bb;
+  --ink-inverse: #ffffff;
 
-  --shadow-card: 0 2px 10px rgba(33, 54, 46, 0.05);
-  --shadow-pop: 0 12px 32px rgba(24, 40, 34, 0.14);
+  /* Signature Dual Accents: Deep Iris Indigo + Warm Sanctuary Coral */
+  --accent-primary: #5b5bd6;
+  --accent-primary-hover: #4c4cc4;
+  --accent-primary-soft: rgba(91, 91, 214, 0.1);
+  --accent-primary-border: rgba(91, 91, 214, 0.28);
+  --accent-primary-ring: rgba(91, 91, 214, 0.22);
+  --accent-gradient: linear-gradient(135deg, #5b5bd6 0%, #7c5ce6 100%);
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --accent-warm: #d97757;
+  --accent-warm-soft: rgba(217, 119, 87, 0.12);
+  --accent-warm-border: rgba(217, 119, 87, 0.3);
+
+  /* Semantic Status Tokens */
+  --status-ok: #0d9468;
+  --status-ok-soft: rgba(13, 148, 104, 0.11);
+  --status-ok-border: rgba(13, 148, 104, 0.25);
+
+  --status-warn: #b45309;
+  --status-warn-soft: rgba(245, 158, 11, 0.13);
+  --status-warn-border: rgba(217, 119, 6, 0.3);
+
+  --status-danger: #d92d4b;
+  --status-danger-soft: rgba(225, 29, 72, 0.1);
+  --status-danger-border: rgba(225, 29, 72, 0.28);
+
+  /* Hairline Borders */
+  --border-subtle: rgba(15, 23, 42, 0.068);
+  --border-default: rgba(15, 23, 42, 0.11);
+  --border-strong: rgba(15, 23, 42, 0.18);
+
+  /* Multi-layer Ambient Shadows */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.035);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 16px 48px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.06);
+  --shadow-glow: 0 8px 28px rgba(91, 91, 214, 0.22);
+
+  /* Decorative Atmosphere */
+  --hero-mesh:
+    radial-gradient(640px circle at 12% 10%, rgba(91, 91, 214, 0.11), transparent 58%),
+    radial-gradient(520px circle at 90% 16%, rgba(217, 119, 87, 0.11), transparent 55%),
+    linear-gradient(180deg, #ffffff 0%, #fafbff 100%);
+  --bubble-user-bg: linear-gradient(135deg, #5b5bd6 0%, #6f5ee8 100%);
+  --bubble-user-ink: #ffffff;
+  --bubble-assistant-bg: #ffffff;
+
+  /* Geometry & Layout */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --radius-pill: 999px;
 
-  --sidebar-width: 224px;
-  --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+  --sidebar-width: 248px;
+  --sidebar-collapsed: 72px;
+  --topbar-height: 62px;
+
+  /* Typography */
+  --font-sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Songti SC', 'Noto Serif SC', 'STSong', Georgia, serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, ui-monospace, monospace;
+
+  /* Motion */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Legacy alias mappings so any remaining semantic variables resolve cleanly */
+  --bg-paper: var(--bg-surface);
+  --border-soft: var(--border-subtle);
+  --accent-pine: var(--accent-primary);
+  --accent-pine-strong: var(--accent-primary-hover);
+  --accent-ok: var(--status-ok);
+  --accent-ok-soft: var(--status-ok-soft);
+  --accent-amber: var(--status-warn);
+  --accent-amber-soft: var(--status-warn-soft);
+  --accent-danger: var(--status-danger);
+  --accent-danger-soft: var(--status-danger-soft);
+  --shadow-card: var(--shadow-sm);
+  --shadow-pop: var(--shadow-lg);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Obsidian Studio Dark Palette */
+  --bg-canvas: #0c0d12;
+  --bg-surface: #13151d;
+  --bg-elevated: #181b25;
+  --bg-subtle: #1c202c;
+  --bg-muted: #242938;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(124, 124, 248, 0.15);
+  --bg-sidebar: rgba(15, 17, 24, 0.94);
+  --bg-topbar: rgba(12, 13, 18, 0.78);
+  --bg-glass: rgba(20, 23, 33, 0.78);
+  --bg-backdrop: rgba(4, 5, 10, 0.68);
+
+  --ink-primary: #f1f3f9;
+  --ink-secondary: #a2abc0;
+  --ink-muted: #747e96;
+  --ink-faint: #50586d;
+  --ink-inverse: #0c0d12;
+
+  --accent-primary: #7c7cf8;
+  --accent-primary-hover: #8f8fff;
+  --accent-primary-soft: rgba(124, 124, 248, 0.16);
+  --accent-primary-border: rgba(124, 124, 248, 0.36);
+  --accent-primary-ring: rgba(124, 124, 248, 0.3);
+  --accent-gradient: linear-gradient(135deg, #6b6be8 0%, #8c6ff7 100%);
+
+  --accent-warm: #ee9371;
+  --accent-warm-soft: rgba(238, 147, 113, 0.16);
+  --accent-warm-border: rgba(238, 147, 113, 0.34);
+
+  --status-ok: #34d399;
+  --status-ok-soft: rgba(52, 211, 153, 0.14);
+  --status-ok-border: rgba(52, 211, 153, 0.3);
+
+  --status-warn: #fbbf24;
+  --status-warn-soft: rgba(251, 191, 36, 0.14);
+  --status-warn-border: rgba(251, 191, 36, 0.3);
+
+  --status-danger: #fb7185;
+  --status-danger-soft: rgba(251, 113, 133, 0.14);
+  --status-danger-border: rgba(251, 113, 133, 0.32);
+
+  --border-subtle: rgba(255, 255, 255, 0.068);
+  --border-default: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-glow: 0 10px 30px rgba(107, 107, 232, 0.3);
+
+  --hero-mesh:
+    radial-gradient(640px circle at 14% 8%, rgba(124, 124, 248, 0.18), transparent 58%),
+    radial-gradient(500px circle at 88% 18%, rgba(238, 147, 113, 0.14), transparent 55%),
+    linear-gradient(180deg, #161924 0%, #12141c 100%);
+  --bubble-user-bg: linear-gradient(135deg, #5e5ee0 0%, #7a62ea 100%);
+  --bubble-user-ink: #ffffff;
+  --bubble-assistant-bg: #181b25;
 }

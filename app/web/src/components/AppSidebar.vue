@@ -1,12 +1,33 @@
 <script setup lang="ts">
-import {computed} from 'vue';
+import {computed, type Component} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
+import {
+  Bell,
+  BookMarked,
+  BookOpen,
+  Cpu,
+  Feather,
+  Globe,
+  Home,
+  MessageCircle,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  ShieldCheck,
+  Sun,
+  Tv,
+  Users,
+  UsersRound,
+} from 'lucide-vue-next';
+import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
 import {useStudioStore} from '@/stores/studio';
+import {useThemeStore} from '@/stores/theme';
 
 interface NavItem {
   id: string;
   label: string;
-  icon: string;
+  icon: Component;
   to: string;
   capability?: string;
 }
@@ -14,108 +35,177 @@ interface NavItem {
 const route = useRoute();
 const router = useRouter();
 const studio = useStudioStore();
+const theme = useThemeStore();
 
 const coreNav: NavItem[] = [
-  {id: 'home', label: '家庭客厅', icon: '⌂', to: '/home'},
-  {id: 'roles', label: '伙伴们', icon: '◉', to: '/roles'},
-  {id: 'chat', label: '单独聊天', icon: '☷', to: '/chat'},
-  {id: 'memory', label: '记忆书架', icon: '⌘', to: '/memory'},
-  {id: 'story', label: '故事工坊', icon: '◇', to: '/story'},
+  {id: 'home', label: '家庭客厅', icon: Home, to: '/home'},
+  {id: 'chat', label: '单独聊天', icon: MessageCircle, to: '/chat'},
+  {id: 'roles', label: '伙伴们', icon: Users, to: '/roles'},
+  {id: 'memory', label: '记忆书架', icon: BookMarked, to: '/memory'},
+  {id: 'story', label: '故事工坊', icon: Feather, to: '/story'},
 ];
 
 const optionalNav: NavItem[] = [
-  {id: 'groups', label: '共同空间', icon: '◎', to: '/groups', capability: 'groups'},
-  {id: 'web-study', label: '网页阅读', icon: '▤', to: '/study', capability: 'web-study'},
-  {id: 'bili', label: 'B 站窗口', icon: '▷', to: '/bili', capability: 'bili'},
-  {id: 'proactive-contact', label: '主动联系', icon: '◴', to: '/contacts', capability: 'proactive-contact'},
-  {id: 'qq-onebot', label: 'QQ 接入', icon: '⌁', to: '/accounts', capability: 'qq-onebot'},
+  {id: 'groups', label: '共同空间', icon: UsersRound, to: '/groups', capability: 'groups'},
+  {id: 'web-study', label: '网页阅读', icon: BookOpen, to: '/study', capability: 'web-study'},
+  {id: 'bili', label: 'B 站窗口', icon: Tv, to: '/bili', capability: 'bili'},
+  {id: 'proactive-contact', label: '主动联系', icon: Bell, to: '/contacts', capability: 'proactive-contact'},
+  {id: 'qq-onebot', label: 'QQ 接入', icon: Globe, to: '/accounts', capability: 'qq-onebot'},
 ];
 
 const systemNav: NavItem[] = [
-  {id: 'settings', label: '模型与用量', icon: '⚙', to: '/settings'},
-  {id: 'runtime', label: '运行与维护', icon: '▣', to: '/runtime'},
+  {id: 'settings', label: '模型与能力', icon: Cpu, to: '/settings'},
+  {id: 'runtime', label: '运行与安全', icon: ShieldCheck, to: '/runtime'},
 ];
 
 const visibleOptionalNav = computed(() =>
   optionalNav.filter(item => !item.capability || studio.hasCapability(item.capability))
 );
 
-const enabledCapCount = computed(() =>
-  Object.values(studio.capabilities).filter(Boolean).length
-);
-
 function isActive(to: string): boolean {
   return route.path === to;
+}
+
+function quickSwitchRole(roleId: string) {
+  studio.selectRole(roleId, 'desktop');
+  if (route.path === '/home' || route.path === '/roles') {
+    void router.push('/chat');
+  }
 }
 </script>
 
 <template>
-  <aside class="sidebar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">⌂</span>
-      <div>
-        <div class="brand-name">共栖</div>
-        <small class="brand-sub">AI 生活工作台</small>
+  <aside class="sidebar" :class="{collapsed: theme.sidebarCollapsed}">
+    <div class="brand-row">
+      <button type="button" class="brand-btn" title="回到家庭客厅" @click="router.push('/home')">
+        <span class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <rect x="3" y="3" width="22" height="22" rx="7" stroke="currentColor" stroke-width="2" opacity="0.35" />
+            <circle cx="14" cy="14" r="5.5" stroke="currentColor" stroke-width="2.2" />
+            <circle cx="14" cy="14" r="2" fill="currentColor" />
+          </svg>
+        </span>
+        <span v-if="!theme.sidebarCollapsed" class="brand-copy">
+          <strong class="brand-name">共栖</strong>
+          <small class="brand-sub">CoNest Studio</small>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        class="btn-quiet btn-icon collapse-btn"
+        :title="theme.sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+        @click="theme.toggleSidebar()"
+      >
+        <PanelLeftOpen v-if="theme.sidebarCollapsed" :size="16" />
+        <PanelLeftClose v-else :size="16" />
+      </button>
+    </div>
+
+    <!-- Command Palette Trigger -->
+    <button
+      type="button"
+      class="cmd-trigger"
+      :title="theme.sidebarCollapsed ? '快速命令 (Ctrl+K)' : undefined"
+      @click="theme.openCommandPalette()"
+    >
+      <Search :size="15" class="cmd-icon" />
+      <template v-if="!theme.sidebarCollapsed">
+        <span class="cmd-label">搜索或跳转...</span>
+        <span class="kbd">⌘K</span>
+      </template>
+    </button>
+
+    <!-- Quick Companion Switcher -->
+    <div v-if="studio.roles.length" class="companion-rail" :class="{compact: theme.sidebarCollapsed}">
+      <span v-if="!theme.sidebarCollapsed" class="nav-label">常驻伙伴</span>
+      <div class="companion-avatars">
+        <button
+          v-for="role in studio.roles.slice(0, 6)"
+          :key="role.id"
+          type="button"
+          class="companion-chip"
+          :class="{active: studio.selectedRole?.id === role.id}"
+          :title="role.name"
+          @click="quickSwitchRole(role.id)"
+        >
+          <CompanionAvatar
+            :name="role.name"
+            :seed="role.id"
+            size="xs"
+            :status="role.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
+          />
+          <span v-if="!theme.sidebarCollapsed" class="chip-name">{{ role.name }}</span>
+        </button>
       </div>
     </div>
-    <p class="side-caption">各有故事，也能相遇</p>
 
     <nav class="side-nav" aria-label="共栖主导航">
       <section class="nav-group">
-        <span class="nav-label">日常共处</span>
+        <span v-if="!theme.sidebarCollapsed" class="nav-label">日常共处</span>
         <button
           v-for="item in coreNav"
           :key="item.id"
           type="button"
           class="nav-item"
+          :title="theme.sidebarCollapsed ? item.label : undefined"
           :aria-current="isActive(item.to) ? 'page' : undefined"
           @click="router.push(item.to)"
         >
-          <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
-          <span>{{ item.label }}</span>
+          <component :is="item.icon" :size="17" :stroke-width="1.8" class="nav-icon" />
+          <span v-if="!theme.sidebarCollapsed" class="nav-text">{{ item.label }}</span>
         </button>
       </section>
 
       <section v-if="visibleOptionalNav.length" class="nav-group">
-        <span class="nav-label">可选切片</span>
+        <span v-if="!theme.sidebarCollapsed" class="nav-label">扩展空间</span>
         <button
           v-for="item in visibleOptionalNav"
           :key="item.id"
           type="button"
           class="nav-item"
+          :title="theme.sidebarCollapsed ? item.label : undefined"
           :aria-current="isActive(item.to) ? 'page' : undefined"
           @click="router.push(item.to)"
         >
-          <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
-          <span>{{ item.label }}</span>
+          <component :is="item.icon" :size="17" :stroke-width="1.8" class="nav-icon" />
+          <span v-if="!theme.sidebarCollapsed" class="nav-text">{{ item.label }}</span>
         </button>
       </section>
 
       <section class="nav-group">
-        <span class="nav-label">系统与安全</span>
+        <span v-if="!theme.sidebarCollapsed" class="nav-label">工作台与安全</span>
         <button
           v-for="item in systemNav"
           :key="item.id"
           type="button"
           class="nav-item"
+          :title="theme.sidebarCollapsed ? item.label : undefined"
           :aria-current="isActive(item.to) ? 'page' : undefined"
           @click="router.push(item.to)"
         >
-          <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
-          <span>{{ item.label }}</span>
+          <component :is="item.icon" :size="17" :stroke-width="1.8" class="nav-icon" />
+          <span v-if="!theme.sidebarCollapsed" class="nav-text">{{ item.label }}</span>
         </button>
       </section>
     </nav>
 
     <footer class="side-footer">
-      <div class="local-indicator">
-        <span class="local-dot" :class="{offline: !studio.hostConnected}"></span>
-        <span>{{ studio.hostConnected ? '记录保存在本机' : '浏览器预览模式' }}</span>
+      <button
+        type="button"
+        class="theme-btn"
+        :title="theme.mode === 'dark' ? '切换浅色主题' : '切换深色主题'"
+        @click="theme.toggleTheme()"
+      >
+        <Sun v-if="theme.mode === 'dark'" :size="16" />
+        <Moon v-else :size="16" />
+        <span v-if="!theme.sidebarCollapsed">{{ theme.mode === 'dark' ? '瓷白浅色' : '夜墨深色' }}</span>
+      </button>
+
+      <div v-if="!theme.sidebarCollapsed" class="local-pill">
+        <span class="status-dot" :class="studio.hostConnected ? 'dot-live' : 'dot-preview'" />
+        <span>{{ studio.hostConnected ? '本地加密资料库已连接' : studio.previewDemo ? '示例预览模式' : '浏览器预览态' }}</span>
       </div>
-      <small class="side-meta">
-        Vue 3 工作台
-        <template v-if="enabledCapCount"> · {{ enabledCapCount }} 项模块已挂载</template>
-      </small>
     </footer>
   </aside>
 </template>
@@ -124,55 +214,178 @@ function isActive(to: string): boolean {
 .sidebar {
   width: var(--sidebar-width);
   flex: 0 0 var(--sidebar-width);
+  height: 100vh;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  position: sticky;
-  top: 0;
-  padding: 22px 14px 14px;
-  background: var(--bg-pine);
-  border-right: 1px solid var(--border-pine);
-  color: var(--ink-on-pine);
+  gap: 12px;
+  padding: 14px 12px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+  transition: width 0.22s var(--ease-spring), flex-basis 0.22s var(--ease-spring);
+  overflow: hidden;
 }
 
-.brand {
+.sidebar.collapsed {
+  width: var(--sidebar-collapsed);
+  flex-basis: var(--sidebar-collapsed);
+  padding: 14px 10px;
+}
+
+.brand-row {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 0 6px;
+  justify-content: space-between;
+  gap: 6px;
 }
 
-.brand-mark {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: #e7d6ae;
-  color: #294136;
+.collapsed .brand-row {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brand-btn {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  gap: 10px;
+}
+
+.brand-btn:hover {
+  background: var(--bg-hover);
+}
+
+.collapsed .brand-btn {
+  justify-content: center;
+  padding: 4px;
+}
+
+.brand-emblem {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--accent-gradient);
+  color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
   flex: none;
+  box-shadow: 0 4px 12px rgba(91, 91, 214, 0.28);
+}
+
+.brand-copy {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  min-width: 0;
 }
 
 .brand-name {
-  font-size: 20px;
-  font-weight: 680;
-  letter-spacing: 0.12em;
-  line-height: 1.2;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
 }
 
 .brand-sub {
-  display: block;
   font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--ink-on-pine-muted);
+  color: var(--ink-muted);
+  letter-spacing: 0.03em;
 }
 
-.side-caption {
-  margin: 12px 6px 16px;
-  font-size: 12px;
-  color: var(--ink-on-pine-muted);
+.collapse-btn {
+  color: var(--ink-muted);
+  flex: none;
+}
+
+.cmd-trigger {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 460;
+  box-shadow: var(--shadow-xs);
+}
+
+.cmd-trigger:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+.collapsed .cmd-trigger {
+  justify-content: center;
+  padding: 0;
+}
+
+.cmd-label {
+  flex: 1;
+  text-align: left;
+}
+
+.cmd-icon {
+  flex: none;
+}
+
+.companion-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.companion-avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.companion-rail.compact .companion-avatars {
+  flex-direction: column;
+  align-items: center;
+}
+
+.companion-chip {
+  min-height: 30px;
+  padding: 3px 9px 3px 4px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  box-shadow: none;
+}
+
+.companion-rail.compact .companion-chip {
+  padding: 3px;
+}
+
+.companion-chip:hover {
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+.companion-chip.active {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.chip-name {
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .side-nav {
@@ -181,82 +394,121 @@ function isActive(to: string): boolean {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 2px 2px 10px;
+  gap: 16px;
+  padding: 2px 0;
 }
 
 .nav-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .nav-label {
-  font-size: 10.5px;
-  letter-spacing: 0.12em;
-  color: #9cb3a5;
-  padding: 2px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  padding: 0 10px 4px;
 }
 
 .nav-item {
+  position: relative;
   width: 100%;
   justify-content: flex-start;
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 0 10px;
   border: none;
   border-radius: 9px;
   background: transparent;
-  color: #e2ebe1;
+  color: var(--ink-secondary);
   font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: none;
+  gap: 10px;
+}
+
+.collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
 }
 
 .nav-item:hover:not(:disabled) {
-  background: var(--bg-pine-hover);
-  color: #fffdf8;
+  background: var(--bg-hover);
+  color: var(--ink-primary);
 }
 
 .nav-item[aria-current='page'] {
-  background: var(--bg-pine-active);
-  color: #1f392e;
-  box-shadow: inset 3px 0 0 var(--accent-amber);
-  font-weight: 620;
+  background: var(--bg-active);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.nav-item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent-primary);
+}
+
+.collapsed .nav-item[aria-current='page']::before {
+  display: none;
 }
 
 .nav-icon {
-  width: 22px;
-  text-align: center;
   flex: none;
 }
 
+.nav-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .side-footer {
-  border-top: 1px solid var(--border-pine);
-  padding: 12px 6px 2px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
-.local-indicator {
+.theme-btn {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.collapsed .theme-btn {
+  justify-content: center;
+  padding: 0;
+}
+
+.local-pill {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  color: #d7e2d4;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
 }
 
-.local-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #67c587;
+.dot-live {
+  color: var(--status-ok);
 }
 
-.local-dot.offline {
-  background: #dfb05d;
-}
-
-.side-meta {
-  font-size: 11px;
-  color: #9bb1a3;
+.dot-preview {
+  color: var(--status-warn);
 }
 </style>
