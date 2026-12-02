@@ -27,6 +27,7 @@ import {ModelCallError, outcomeForCode, waitModelResult} from './model-outcome.m
 import {roleModelVersion, modelCredentialRef, transaction} from './role-models.mjs';
 import {TaskRunner, EXECUTION_TASK} from './task-runner.mjs';
 import {fingerprint} from './runtime-state.mjs';
+import {FeatureRegistry} from './kernel/feature-registry.mjs';
 export class Studio extends EventEmitter {
   constructor({
     directory,
@@ -39,6 +40,10 @@ export class Studio extends EventEmitter {
     autoEnrollNewWithdrawals = false,
     connectorFactory = options => new OneBot(options),
     trackBoot = false,
+    features = [],
+    enabledFeatures = null,
+    disabledFeatures = [],
+    featureOptions = {},
   }) {
     super();
     this.db = new Store(directory, {executionLock, now, autoEnrollNewWithdrawals});
@@ -92,13 +97,20 @@ export class Studio extends EventEmitter {
         throw e;
       }
     }
+    this.features = features instanceof FeatureRegistry ? features : new FeatureRegistry(features);
+    if (!this.features.mounted) {
+      this.features.mount(
+        {studio: this, db: this.db, vault: this.vault, runner: this.runner, events: this},
+        {target: this, enabled: enabledFeatures, disabled: disabledFeatures, featureOptions}
+      );
+    }
     queueMicrotask(() => {
       if (!this.closed) this.runner.kick();
     });
   }
   snapshot() {
     const template = this.db.setting('model', {});
-    return {
+    return this.features.applySnapshot({
       withdrawals: this.db.withdrawals.status(),
       offline: {
         profile: !!this.db.setting('offline.profile', null),
@@ -129,7 +141,7 @@ export class Studio extends EventEmitter {
         paused: !!this.db.runtime.control('platform', 'all').paused,
         automatic: !!this.db.runtime.budget.current()?.config.automatic,
       },
-    };
+    });
   }
   update() {
     if (!this.closed) this.emit('change');
@@ -440,8 +452,17 @@ export class Studio extends EventEmitter {
       (args.source || 'desktop') === 'desktop' &&
       (args.room || 'desktop') === 'desktop' &&
       (text(args.content) || args.images?.length)
-    )
+    ) {
       this.contacts.userActivity(args.roleId);
+      this.features.runTurnHookSync('onUserActivity', {
+        studio: this,
+        roleId: args.roleId,
+        room: args.room || 'desktop',
+        source: args.source || 'desktop',
+        content: args.content,
+        images: args.images,
+      });
+    }
     return args[EXECUTION_TASK] ? this.generate(args) : this.runner.chat(args);
   }
   async _resolveTurnCredential(binding) {
@@ -475,6 +496,7 @@ export class Studio extends EventEmitter {
     execution,
     config,
     controller,
+    turnState,
   }) {
     const memories = context.memories
       .filter(m => !m.webDerived)
@@ -607,6 +629,7 @@ export class Studio extends EventEmitter {
       await this.biliFeedback.verify(task);
       messages.splice(0, messages.length, ...feedbackMessages(clip, image.image_url.url));
     }
+    await this.features.runTurnHook('buildContext', {...turnState, context, messages, parts, config});
     return messages;
   }
 
@@ -626,22 +649,26 @@ export class Studio extends EventEmitter {
     story,
     memoryCandidate,
     images,
+    turnState,
   }) {
-    const localReply = source === 'desktop' && !automaticDraft && !contact && !story && !memoryCandidate;
+    const localReply =
+      source === 'desktop' && !automaticDraft && !contact && !story && !memoryCandidate && !turnState.skipLocalReply;
     const recordSuccess = () => {
       this.db.runtime.circuitResult(circuitKey, true);
       this.db.log(
         roleId,
-        contact ? 'contact-proposal' : automaticDraft ? 'study-draft' : 'reply',
-        contact
-          ? '已处理本次联系机会'
-          : automaticDraft
-            ? '已生成待审学习草稿'
-            : images.length
-              ? '已生成含图片观察的回复'
-              : '已生成文字回复'
+        turnState.logKind || (contact ? 'contact-proposal' : automaticDraft ? 'study-draft' : 'reply'),
+        turnState.logDetail ||
+          (contact
+            ? '已处理本次联系机会'
+            : automaticDraft
+              ? '已生成待审学习草稿'
+              : images.length
+                ? '已生成含图片观察的回复'
+                : '已生成文字回复')
       );
     };
+    const commitCtx = {...turnState, context, result, requestId, attemptId, reportedModel};
     transaction(this.db.db, () => {
       this.db.finishModelRequest(requestId, {status: 'completed', reportedModel});
       this.db.runtime.finishAttempt(attemptId, 'succeeded', {external: 'response_received', local: 'adopted'});
@@ -679,9 +706,11 @@ export class Studio extends EventEmitter {
           .prepare('UPDATE study_drafts SET body=? WHERE task_id=? AND body IS NULL')
           .run(result.answer, task.id);
       }
+      this.features.runTurnHookSync('commitTurn', commitCtx);
     });
     if (!localReply) recordSuccess();
     if (source === 'desktop' && room === 'desktop') this.coreLife?.afterTurn(task.id);
+    this.features.runTurnHookSync('afterTurn', commitCtx);
   }
 
   _handleTurnFailure({
@@ -837,12 +866,33 @@ export class Studio extends EventEmitter {
     const story = inputRecord.action === 'story_turn';
     const memoryCandidate = inputRecord.action === 'chat_memory_candidate';
     const clip = inputRecord.action === 'bili_feedback' ? inputRecord.clip : null;
+    const turnState = {
+      studio: this,
+      task,
+      roleId,
+      room,
+      content,
+      images,
+      source,
+      existingId,
+      conversation,
+      controller,
+      inputRecord,
+      skipUserMessage: false,
+      skipLocalReply: false,
+      webSourceId: null,
+      requireAbortWait: false,
+      beforeSerialize: null,
+      logKind: null,
+      logDetail: null,
+    };
     if (clip) await this.biliFeedback.verify(task);
     if (automaticDraft) this.studyDrafts.guard(task);
     if (contact) this.contacts.guard(task);
     if (memoryCandidate) this.memoryCandidates.guard(task);
+    await this.features.runTurnHook('beforeTurn', turnState);
     const inputId =
-      automaticDraft || contact
+      automaticDraft || contact || turnState.skipUserMessage
         ? null
         : existingId ||
           this.db.addMessage(
@@ -898,6 +948,7 @@ export class Studio extends EventEmitter {
       recallLab,
       lifeCue,
       checkLifeCue,
+      turnState,
     };
   }
 
@@ -919,6 +970,7 @@ export class Studio extends EventEmitter {
     passiveStory,
     checkLifeCue,
     clip,
+    turnState,
   }) {
     return () => {
       controller.signal.throwIfAborted();
@@ -933,6 +985,7 @@ export class Studio extends EventEmitter {
       this.story.guardPassive(passiveStory);
       checkLifeCue();
       if (clip) this.biliFeedback.assert(task);
+      this.features.runTurnHookSync('beforeSubmit', {...turnState, context, attemptId, requestId});
       if (this.db.runtime.attempt(attemptId).state === 'prepared') {
         this.db.runtime.submitAttempt(attemptId);
         this.db.submitModelRequest(requestId, reservation);
@@ -958,6 +1011,7 @@ export class Studio extends EventEmitter {
     checkLifeCue,
     inputRecord,
     study,
+    turnState,
   }) {
     controller.signal.throwIfAborted();
     this.db.runtime.assertTask(task.id);
@@ -979,6 +1033,7 @@ export class Studio extends EventEmitter {
     checkLifeCue();
     if (inputRecord.family) result.answer = this.family.interpret(task, result.answer);
     if (study) checkedSummary(result.answer, study.record.paragraphs);
+    await this.features.runTurnHook('validateResponse', {...turnState, context, attemptId, result, credential});
     return credential
       ? String(result.reportedModel || '')
           .split(credential)
@@ -1048,6 +1103,7 @@ export class Studio extends EventEmitter {
         recallLab,
         lifeCue,
         checkLifeCue,
+        turnState,
       } = inputs;
       context = this.db.memory.buildContext(roleId, room, {
         inputId,
@@ -1058,7 +1114,7 @@ export class Studio extends EventEmitter {
         requiredSources: [...(storyContext?.sources || passiveStory?.sources || []), ...(lifeCue?.sourceIds ?? [])],
         requiredMemories: lifeCue?.memoryId ? [lifeCue.memoryId] : [],
         ownerMemoryDecisions: !!inputRecord.ownerMemoryDecisions,
-        webSourceId: study?.row.id || (clip ? inputRecord.sourceProof.id : null),
+        webSourceId: study?.row.id || (clip ? inputRecord.sourceProof.id : turnState.webSourceId),
         markRecall,
         recallLab,
       });
@@ -1080,6 +1136,7 @@ export class Studio extends EventEmitter {
         execution,
         config,
         controller,
+        turnState,
       });
       if (credential && JSON.stringify(messages).includes(credential)) {
         throw new Error('本轮资料含当前模型凭证，已阻止发送；请先从设定或材料中移除');
@@ -1130,9 +1187,17 @@ export class Studio extends EventEmitter {
         passiveStory,
         checkLifeCue,
         clip,
+        turnState,
       });
       if (!clip) beforeSubmit();
       else await this.biliFeedback.verify(task);
+      const beforeSerialize =
+        clip || turnState.beforeSerialize
+          ? async () => {
+              if (clip) await this.biliFeedback.verify(task);
+              if (turnState.beforeSerialize) await turnState.beforeSerialize();
+            }
+          : undefined;
       dispatched = true;
       const pendingResult = this.model({
         config,
@@ -1140,7 +1205,7 @@ export class Studio extends EventEmitter {
         messages,
         signal: controller.signal,
         beforeSubmit,
-        beforeSerialize: clip ? () => this.biliFeedback.verify(task) : undefined,
+        beforeSerialize,
         ...(context.recall?.lab ? {recallCue: context.recall.lab} : {}),
         requestContext: {
           roleId,
@@ -1152,7 +1217,12 @@ export class Studio extends EventEmitter {
         },
       });
       const result =
-        contact || story || passiveStory || memoryCandidate || context.ownerDecisions?.length
+        contact ||
+        story ||
+        passiveStory ||
+        memoryCandidate ||
+        turnState.requireAbortWait ||
+        context.ownerDecisions?.length
           ? await waitModelResult(pendingResult, controller.signal)
           : await pendingResult;
       if (this.closed) throw new Error('程序已经关闭');
@@ -1176,6 +1246,7 @@ export class Studio extends EventEmitter {
         checkLifeCue,
         inputRecord,
         study,
+        turnState,
       });
       this._commitTurnSuccess({
         task,
@@ -1193,6 +1264,7 @@ export class Studio extends EventEmitter {
         story,
         memoryCandidate,
         images,
+        turnState,
       });
       return returnEnvelope
         ? {answer: result.answer, contextId: context.id, roleId, room, route: context.route}
@@ -1300,6 +1372,7 @@ export class Studio extends EventEmitter {
     this.readingPlans.stop();
     this.contacts.stop();
     this.simulation?.shutdown();
+    this.features?.runShutdown();
     this.closed = true;
     for (const c of this.jobs.values()) c.abort();
     for (const c of this.connections.values()) c.stop();

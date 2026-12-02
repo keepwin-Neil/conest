@@ -40,10 +40,10 @@
 
 > **阶段目标**：彻底打断 `Studio`（28 import）上帝类耦合，把 14 条 `core-kernel-no-optional-feature-leak` 架构警告降至 **0**，并把 `core-kernel-no-optional-feature-leak` 从 `warn` 升级为 `error` 锁死防回退。
 
-- [ ] **ARCH-01：在 `app/core/` 引入 `FeatureRegistry` 与回合生命周期钩子**
+- [x] **ARCH-01：在 `app/core/` 引入 `FeatureRegistry` 与回合生命周期钩子**
   - **现状问题**：`app/core/service.mjs`（1,309 行，28 local imports）构造函数直接 `new` 14 个子系统，且回合流程内嵌大量可选功能分支。
-  - **落地动作**：定义标准 `FeatureModule` 契约（`migrations` / `backupTables` / `createService` / `taskHandlers` / `turnHooks` / `commands`），让 `Studio` 退化为精简容器 + 回合编排器（保持既有实例属性兼容代理，确保老测试无缝通过）。
-  - **验收标准**：核心框架就绪且 962 个测试零回归。
+  - **落地动作**：在 `app/core/kernel/feature-registry.mjs` 定义标准 `FeatureModule` 契约（`migrations` / `backupTables` / `onRestoreSanitize` / `serviceBindings` / `createService` / `taskHandlers` / `turnHooks` / `commands` / `onSnapshot` / `onShutdown`）与 `FeatureRegistry`；在 `Studio` 接入 `this.features` 与 7 个回合生命周期钩子（`onUserActivity` / `beforeTurn` / `buildContext` / `beforeSubmit` / `validateResponse` / `commitTurn` / `afterTurn`），保持既有实例属性完全兼容。
+  - **验收标准**：`app/test/feature-registry.test.mjs` 覆盖契约校验、同步钩子防误用、逆序关闭隔离与 `Studio` 端到端回合钩子链路，全量测试零回归。
 
 - [ ] **ARCH-02：将 5 个可选业务功能剥离为独立垂直切片（清零 14 条内核泄漏警告）**
   - **现状问题**：`depcruise` 报告 14 条 `core-kernel-no-optional-feature-leak`：

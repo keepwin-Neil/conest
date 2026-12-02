@@ -60,7 +60,7 @@ CORE = """
     budget.mjs contact-answer.mjs contact-time.mjs core-turn-api.mjs database.mjs
     executor-lock.mjs family-notes.mjs family-policy.mjs family-room.mjs family-schema.mjs
     group-policy.mjs group-schema.mjs group-simulation.mjs group-simulation-schema.mjs
-    group-store.mjs media.mjs memory-candidate-evidence.mjs memory-candidate-policy.mjs
+    group-store.mjs kernel/feature-registry.mjs media.mjs memory-candidate-evidence.mjs memory-candidate-policy.mjs
     memory-candidates.mjs memory-policy.mjs memory-recall.mjs memory-schema.mjs
     memory-store.mjs model.mjs model-outcome.mjs offline-environment.mjs onebot.mjs
     owner-memory-decisions.mjs proactive-contact.mjs reading-plan-schema.mjs
