@@ -27,11 +27,9 @@ import {createRecallEmbedder} from '../core/recall-embedding.mjs';
 import {prepareRecallLab, recallRehearsalModel} from './integration-recall.mjs';
 import {prepareCoreTurnLab, bindCoreTurnLab, describeCoreTurnLab} from './integration-core-turn.mjs';
 import {preflightCoreShareLibrary, prepareCoreShareLab, createCoreShareControl} from './integration-core-share.mjs';
-import {buildUiFileMap, createWebPreferences, installStaticProtocol, lockWindow} from './window-shell.mjs';
+import {createWebPreferences, installRendererSecurity, lockWindow, resolveWebTarget} from './window-shell.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const ui = path.join(root, 'ui');
-const localFiles = buildUiFileMap();
 
 const profile = integrationProfile(root, process.argv);
 const checkPhase = process.argv.find(arg => arg.startsWith('--integration-check='))?.split('=')[1];
@@ -303,10 +301,10 @@ function invokeCoreTurn(coreTurn, action, args) {
   return ok(coreTurn[coreTurnMethods[action]](args));
 }
 
-function createIntegrationIpcHandler({dispatch, coreTurn, coreTurnScope, candidateIdentity}) {
+function createIntegrationIpcHandler({dispatch, coreTurn, coreTurnScope, candidateIdentity, allowedOrigin = null}) {
   const specials = createIntegrationSpecialHandlers({coreTurn, coreTurnScope, candidateIdentity});
   return async (event, action, args) => {
-    if (!ownedFrame(event, window, 'app')) throw Error('请求来源不匹配。');
+    if (!ownedFrame(event, window, 'app', {allowedOrigin})) throw Error('请求来源不匹配。');
     if (
       typeof action !== 'string' ||
       !args ||
@@ -434,7 +432,12 @@ async function boot() {
     homeAway = mountHomeAway(studio, integration, {power: powerMonitor});
   if (!profile.archive && !studio.db.setting('safe.mode', null)?.active && integration.view().revision === 0)
     integration.appearance({whale: true, revision: 0});
-  installStaticProtocol({protocol, session, uiRoot: ui, filesMap: localFiles, net});
+  const webTarget = resolveWebTarget({
+    appRoot: root,
+    isPackaged: app.isPackaged,
+    hash: '#family',
+  });
+  installRendererSecurity({protocol, session, target: webTarget, net});
   window = new BrowserWindow({
     width: 1240,
     height: 840,
@@ -446,7 +449,7 @@ async function boot() {
     autoHideMenuBar: true,
     webPreferences: createWebPreferences(path.join(root, 'desktop', 'preload.cjs')),
   });
-  lockWindow(window);
+  lockWindow(window, {allowedOrigin: webTarget.devOrigin});
   if (coreShare)
     window.webContents.on('render-process-gone', () => {
       void coreShare.stop().catch(() => {});
@@ -460,9 +463,18 @@ async function boot() {
   });
   // DesktopPets already fans the shared Studio change event out to both windows.
   const dispatch = createCommandDispatcher({studio, dialog, window, bili: null});
-  ipcMain.handle('studio:command', createIntegrationIpcHandler({dispatch, coreTurn, coreTurnScope, candidateIdentity}));
+  ipcMain.handle(
+    'studio:command',
+    createIntegrationIpcHandler({
+      dispatch,
+      coreTurn,
+      coreTurnScope,
+      candidateIdentity,
+      allowedOrigin: webTarget.devOrigin,
+    })
+  );
   window.on('closed', () => app.quit());
-  await window.loadURL('cohabit://app/#family');
+  await window.loadURL(webTarget.url);
   window.show();
   if (checkPhase) await runIntegrationWindowCheck(candidateIdentity);
 }

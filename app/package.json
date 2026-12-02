@@ -22,6 +22,7 @@
     "arch:check": "depcruise --config .dependency-cruiser.cjs core desktop local-ipc plugins scripts trial ui",
     "format": "prettier --config ../.prettierrc.json --ignore-path ../.prettierignore --write core desktop local-ipc plugins scripts trial ui",
     "format:check": "prettier --config ../.prettierrc.json --ignore-path ../.prettierignore --check core desktop local-ipc plugins scripts trial ui",
+    "ipc:types": "node scripts/generate-ipc-types.mjs",
     "maintenance": "node scripts/maintenance.mjs"
   },
   "dependencies": {

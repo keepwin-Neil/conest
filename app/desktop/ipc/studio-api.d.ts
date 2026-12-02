@@ -1,0 +1,2023 @@
+// AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY.
+// Source of truth: app/desktop/ipc/catalog.mjs
+// Regenerate via: npm run ipc:types (inside app/)
+
+export type IpcRecord = Record<string, unknown>;
+export type EmptyArgs = Record<string, never>;
+
+export type StudioIpcDomain =
+  'chat' | 'roles' | 'memory' | 'family' | 'story' | 'home' | 'social' | 'study' | 'runtime';
+export type StudioIpcSurface = 'core' | 'host';
+export type StudioIpcAccess = 'read' | 'write' | 'control';
+export type StudioSafeModePolicy = 'read' | 'stop_or_backup' | 'blocked' | 'conditional';
+
+export interface StudioOk<T = unknown> {
+  ok: true;
+  value: T;
+}
+
+export interface StudioErr {
+  ok: false;
+  code?: string;
+  error: string;
+}
+
+export type StudioResult<T = unknown> = StudioOk<T> | StudioErr;
+
+export interface RoleScopeArgs {
+  roleId: string;
+}
+
+export interface OptionalRoleScopeArgs {
+  roleId?: string | null;
+}
+
+export interface RoomScopeArgs {
+  roleId: string;
+  room?: string;
+}
+
+export interface PrivateScopeArgs {
+  roleId: string;
+  room: string;
+  conversationId: string;
+}
+
+export interface IdArgs {
+  id: string;
+}
+
+export interface OptionalIdArgs {
+  id?: string | null;
+}
+
+export interface KeyArgs {
+  key: string;
+}
+
+export interface CursorArgs {
+  before?: string | number | null;
+}
+
+export interface RoleCursorArgs extends RoleScopeArgs, CursorArgs {}
+
+export interface RoleTaskArgs extends RoleScopeArgs {
+  taskId: string;
+}
+
+export interface SceneScopeArgs {
+  sceneId: string;
+}
+
+export interface SceneRoleArgs extends SceneScopeArgs {
+  roleId: string;
+}
+
+export interface SceneIdArgs extends SceneScopeArgs {
+  id: string;
+}
+
+export interface ReviewHashArgs {
+  id: string;
+  reviewHash: string;
+}
+
+export interface HistoryArgs extends RoomScopeArgs {
+  decisionSummaries?: boolean;
+}
+
+export interface HistoryResult {
+  messages: IpcRecord[];
+  rooms: IpcRecord[];
+  memories: IpcRecord[];
+  conversation: IpcRecord;
+  decisionSummaries?: IpcRecord[];
+  recallMessageIds?: string[];
+}
+
+export interface ConversationCreateArgs extends RoleScopeArgs {
+  name: string;
+  kind?: string;
+  includePersona?: boolean;
+  personaApproval?: IpcRecord;
+}
+
+export interface ConversationUpdateArgs extends RoleScopeArgs {
+  sceneId: string;
+  state: string;
+}
+
+export interface ConversationPersonaArgs extends RoleScopeArgs {
+  sceneId: string;
+  enabled: boolean;
+  approval?: IpcRecord;
+}
+
+export interface ChatSendArgs extends RoomScopeArgs {
+  content: string;
+  attachments?: string[];
+  memoryCandidate?: boolean;
+  draftRevision?: string;
+  draftConversationId?: string;
+}
+
+export interface AttachmentItem {
+  id: string;
+  name: string;
+}
+
+export interface TurnSubmitArgs {
+  submissionId: string;
+  text: string;
+}
+
+export interface TurnStatusArgs {
+  submissionId?: string;
+}
+
+export interface TurnReadArgs {
+  before?: string | number | null;
+  limit?: number;
+}
+
+export interface ReviewTurnSubmitArgs extends PrivateScopeArgs, TurnSubmitArgs {
+  draftRevision?: string;
+}
+
+export interface ReviewTurnStatusArgs extends PrivateScopeArgs, TurnStatusArgs {}
+
+export interface ReviewTurnReadArgs extends PrivateScopeArgs, TurnReadArgs {}
+
+export interface PrivateHistoryPageArgs extends PrivateScopeArgs {
+  before?: string | number | null;
+  limit?: number;
+}
+
+export interface PrivateHistorySearchArgs extends PrivateScopeArgs {
+  query: string;
+}
+
+export interface PrivateHistoryAroundArgs extends PrivateScopeArgs {
+  messageId: string;
+}
+
+export interface PrivateDraftPutArgs extends PrivateScopeArgs {
+  text: string;
+  revision?: string | null;
+}
+
+export interface DraftCloseReadyArgs {
+  nonce: string;
+  saved?: boolean;
+}
+
+export interface RoleSaveArgs {
+  id?: string;
+  name: string;
+  persona?: string;
+  color?: string;
+  dailyLimit?: number;
+  personaApproval?: IpcRecord;
+}
+
+export interface PersonaRevisionArgs extends RoleScopeArgs {
+  version: number;
+}
+
+export interface PortraitTargetArgs {
+  kind: 'role' | 'brand';
+  roleId?: string;
+}
+
+export interface PortraitSaveArgs extends PortraitTargetArgs {
+  token: string;
+}
+
+export interface PortraitDiscardArgs {
+  token: string;
+}
+
+export interface MemoryCandidateSourceArgs extends RoomScopeArgs {
+  candidateId: string;
+}
+
+export interface MemoryCandidateReviewArgs extends RoomScopeArgs {
+  candidateId: string;
+  decision: string;
+}
+
+export interface MemorySaveArgs extends RoomScopeArgs {
+  content: string;
+  kind?: string;
+  sourceId?: string | null;
+}
+
+export interface MemoryReviseArgs extends RoomScopeArgs {
+  id: string;
+  content?: string;
+  status?: string;
+}
+
+export interface MemorySourceArgs extends RoomScopeArgs {
+  id: string;
+}
+
+export interface MemoryOperationArgs extends RoomScopeArgs {
+  requestId: string;
+}
+
+export interface MemoryExportResult {
+  cancelled?: boolean;
+  count?: number;
+  excluded?: number;
+  directory?: string;
+}
+
+export interface RecallModeArgs {
+  mode?: string;
+}
+
+export interface RecallLookupArgs extends RoleScopeArgs {
+  messageId: string;
+}
+
+export interface RecallSourceArgs extends RoleScopeArgs {
+  sourceId: string;
+}
+
+export interface FamilyViewArgs {
+  mode?: string;
+  before?: string | number | null;
+}
+
+export interface FamilySetupArgs {
+  mode?: string;
+  choices: IpcRecord;
+}
+
+export interface FamilyModeArgs {
+  mode: string;
+}
+
+export interface FamilySendArgs {
+  mode?: string;
+  content: string;
+}
+
+export interface IntegrationMoveArgs extends RoleScopeArgs {
+  room: string;
+}
+
+export interface HomeEventsArgs extends RoleScopeArgs {
+  after?: string | number | null;
+  limit?: number;
+}
+
+export interface HomeDigestArgs extends RoleScopeArgs {
+  days?: number;
+  perDay?: number;
+}
+
+export interface PluginToggleResult {
+  id: string;
+  enabled: boolean;
+}
+
+export interface PluginRunArgs extends RoleScopeArgs {
+  id: string;
+  method?: string;
+  args?: IpcRecord;
+}
+
+export interface PetSelectArgs {
+  mode: string;
+}
+
+export interface SimulationMessageArgs extends SceneScopeArgs {
+  senderId: string;
+  content: string;
+}
+
+export interface SimulationMembersArgs extends SceneScopeArgs {
+  members: IpcRecord[];
+}
+
+export interface SimulationIngressArgs extends SceneScopeArgs {
+  selfId: string;
+}
+
+export interface GroupCreateArgs {
+  name: string;
+  roleIds: string[];
+  cooldownMs?: number;
+  unaddressed?: string;
+}
+
+export interface GroupSendArgs extends SceneScopeArgs {
+  content: string;
+  targetRoleId?: string | null;
+}
+
+export interface GroupUpdateArgs extends SceneScopeArgs {
+  roleIds?: string[];
+  state?: string;
+}
+
+export interface GroupIntroPreviewArgs extends SceneRoleArgs {
+  body: string;
+  expected?: IpcRecord;
+}
+
+export interface GroupParticipantArgs extends SceneRoleArgs {
+  participating?: boolean;
+  topics?: string[];
+  publicIntro?: string;
+}
+
+export interface GroupShareProposeArgs extends RoleScopeArgs {
+  memoryId: string;
+  memoryVersionId: string;
+  sceneId: string;
+  summary: string;
+}
+
+export interface GroupShareApproveArgs extends ReviewHashArgs {
+  revision: number;
+}
+
+export interface QqReplyArgs {
+  messageId: string;
+}
+
+export interface BiliFrameArgs extends RoleTaskArgs {
+  frameId: string;
+}
+
+export interface StudyDraftStatusArgs extends RoomScopeArgs {
+  filter?: string;
+  before?: string | number | null;
+}
+
+export interface WebTopicItem {
+  room: string;
+  name: string;
+  state: string;
+}
+
+export interface WebViewArgs extends RoomScopeArgs {
+  readId: string;
+}
+
+export interface ModelSaveArgs extends RoleScopeArgs {
+  baseUrl?: string;
+  model?: string;
+  visionModel?: string;
+  provider?: string;
+  authMode?: 'bearer' | 'none';
+  key?: string;
+  temperaturePreset?: 'steady' | 'natural' | 'lively' | '';
+  temperature?: number | null;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+  settings?: IpcRecord;
+}
+
+export interface ModelListArgs extends RoleScopeArgs {
+  baseUrl?: string;
+  key?: string;
+  authMode?: 'bearer' | 'none';
+}
+
+export interface ModelListResult {
+  models: string[];
+}
+
+export interface RuntimeScopeArgs {
+  scope: IpcRecord;
+}
+
+export interface RuntimeBudgetArgs {
+  policy: IpcRecord;
+}
+
+export interface MaintenanceStatusResult {
+  appVersion: string;
+  schemaVersion: number;
+  recovery: IpcRecord | null;
+  integrity: IpcRecord;
+  directory: string;
+  turnRepair: IpcRecord | null;
+  withdrawals: IpcRecord | null;
+}
+
+export interface BackupResult {
+  cancelled?: boolean;
+  directory?: string;
+  backupId?: string;
+  tables?: IpcRecord;
+  externalAttachments?: number;
+}
+
+export interface RestoreResult {
+  cancelled?: boolean;
+  directory?: string;
+  changes?: IpcRecord;
+  verified?: boolean;
+  isolated?: boolean;
+  withdrawals?: IpcRecord;
+}
+
+export interface SafeModeStatusResult {
+  active: boolean;
+  reason: string | null;
+  since: number | null;
+}
+
+export interface SafeEnterArgs {
+  reason?: string;
+}
+
+export interface ReviewBackupOpenResult {
+  cancelled?: boolean;
+  opened?: boolean;
+}
+
+export interface VoiceScopeArgs {
+  roleId: string;
+  conversationId: string;
+}
+
+export interface VoiceSpeakArgs extends VoiceScopeArgs {
+  messageId: string;
+}
+
+export interface StudioNavigateEvent {
+  page?: string;
+  roleId?: string;
+  room?: string;
+  [key: string]: unknown;
+}
+
+export type StudioTurnStreamEvent =
+  | {type: 'turn:start'; turnId: string; roleId: string; room: string}
+  | {type: 'turn:delta'; turnId: string; text: string}
+  | {type: 'turn:done'; turnId: string; message: IpcRecord}
+  | {type: 'turn:error'; turnId: string; code?: string; error: string};
+
+export type StudioUnsubscribe = () => void;
+
+export interface StudioIpcActionMap {
+  'account.connect': {
+    args: IdArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'account.disconnect': {
+    args: IdArgs;
+    result: boolean;
+    domain: 'social';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'account.save': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'activities.journal': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'activities.nudges.dismiss': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'activities.nudges.set': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'activities.plugin.run': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'activities.plugin.set': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'bili.capture': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'bili.close': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'bili.feedback': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'bili.feedback.frame': {
+    args: BiliFrameArgs;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'bili.feedback.list': {
+    args: RoleCursorArgs;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'bili.feedback.view': {
+    args: RoleTaskArgs;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'bili.mode': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'bili.navigate': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'bili.observe': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'bili.open': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'bili.preview': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'bili.publish.confirm': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'bili.publish.prepare': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'bili.publish.status': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'bili.status': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'chat.send': {
+    args: ChatSendArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'chat.stop': {
+    args: RoomScopeArgs;
+    result: boolean;
+    domain: 'chat';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'contact.dnd': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'contact.review': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'contact.save': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'contact.status': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'conversation.create': {
+    args: ConversationCreateArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'conversation.persona': {
+    args: ConversationPersonaArgs;
+    result: boolean;
+    domain: 'chat';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'conversation.update': {
+    args: ConversationUpdateArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'core.share.open': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'core.share.state': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'core.share.stop': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'core.turn.read': {
+    args: TurnReadArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'core.turn.status': {
+    args: TurnStatusArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'core.turn.submit': {
+    args: TurnSubmitArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'diag.snapshot': {
+    args: OptionalRoleScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'draft.grant': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'draft.review': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'draft.status': {
+    args: StudyDraftStatusArgs;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'family.mode': {
+    args: FamilyModeArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'family.note.remove': {
+    args: IdArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'family.note.save': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'family.note.source': {
+    args: IdArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'family.note.view': {
+    args: OptionalIdArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'family.notes': {
+    args: CursorArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'family.send': {
+    args: FamilySendArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'family.setup': {
+    args: FamilySetupArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'family.stop': {
+    args: EmptyArgs;
+    result: unknown;
+    domain: 'family';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'family.view': {
+    args: FamilyViewArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'friend.demo.enable': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'friend.pets.select': {
+    args: PetSelectArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'friend.voice.disable': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'friend.voice.enable': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'friend.voice.listen': {
+    args: VoiceScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'friend.voice.speak': {
+    args: VoiceSpeakArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'friend.voice.stop': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'friend.world.start': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'friend.world.stop': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'group.create': {
+    args: GroupCreateArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.intro.preview': {
+    args: GroupIntroPreviewArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.intro.publish': {
+    args: ReviewHashArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.list': {
+    args: EmptyArgs;
+    result: IpcRecord[];
+    domain: 'social';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'group.participant': {
+    args: GroupParticipantArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.participant.ownerInfo': {
+    args: SceneRoleArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'group.post.withdraw': {
+    args: SceneIdArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.send': {
+    args: GroupSendArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.share.approve': {
+    args: GroupShareApproveArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.share.ownerList': {
+    args: SceneScopeArgs;
+    result: IpcRecord[];
+    domain: 'social';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'group.share.propose': {
+    args: GroupShareProposeArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.share.revoke': {
+    args: IdArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.update': {
+    args: GroupUpdateArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'group.view': {
+    args: SceneScopeArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  history: {
+    args: HistoryArgs;
+    result: HistoryResult;
+    domain: 'chat';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'home.apply': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'home.audit': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'home.away.leave': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'home.away.read': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'home.away.return': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'home.away.status': {
+    args: EmptyArgs;
+    result: IpcRecord | null;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'home.digest': {
+    args: HomeDigestArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'home.events': {
+    args: HomeEventsArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'home.memory': {
+    args: HomeEventsArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'home.snapshot': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'image.choose': {
+    args: RoomScopeArgs;
+    result: AttachmentItem[];
+    domain: 'chat';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'integration.appearance': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'integration.move': {
+    args: IntegrationMoveArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'integration.view': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'family';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'life.days.view': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'life.memory.configure': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'life.memory.forget': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'life.memory.review': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'life.memory.view': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'life.state.change': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'life.state.view': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'maintenance.backup': {
+    args: EmptyArgs;
+    result: BackupResult;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'maintenance.restore': {
+    args: EmptyArgs;
+    result: RestoreResult;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'maintenance.status': {
+    args: EmptyArgs;
+    result: MaintenanceStatusResult;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'maintenance.turnRepair.apply': {
+    args: ReviewHashArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'maintenance.turnRepair.preview': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'maintenance.turnRepair.status': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'maintenance.withdrawals.enable': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'maintenance.withdrawals.recheck': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'maintenance.withdrawals.status': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'memory.candidate.review': {
+    args: MemoryCandidateReviewArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'memory.candidate.source': {
+    args: MemoryCandidateSourceArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'memory.candidates': {
+    args: RoomScopeArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'memory.export': {
+    args: RoomScopeArgs;
+    result: MemoryExportResult;
+    domain: 'memory';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'memory.operation': {
+    args: MemoryOperationArgs;
+    result: string;
+    domain: 'memory';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'memory.revise': {
+    args: MemoryReviseArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'memory.save': {
+    args: MemorySaveArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'memory.source': {
+    args: MemorySourceArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'memory.source.retract': {
+    args: MemorySourceArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'model.checkCredential': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'model.list': {
+    args: ModelListArgs;
+    result: ModelListResult;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'blocked';
+  };
+  'model.requests': {
+    args: RoleScopeArgs;
+    result: IpcRecord[];
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'model.save': {
+    args: ModelSaveArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'model.template': {
+    args: RoleScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'persona.revision': {
+    args: PersonaRevisionArgs;
+    result: IpcRecord;
+    domain: 'roles';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'pets.close': {
+    args: EmptyArgs;
+    result: unknown;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'pets.coop': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'pets.hideMain': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'pets.legacy': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'pets.native': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'pets.open': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'pets.restore': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'pets.status': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'plan.pause': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'plan.save': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'plan.status': {
+    args: RoomScopeArgs;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'plugins.disable': {
+    args: IdArgs;
+    result: PluginToggleResult;
+    domain: 'home';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'plugins.enable': {
+    args: IdArgs;
+    result: PluginToggleResult;
+    domain: 'home';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'plugins.list': {
+    args: EmptyArgs;
+    result: IpcRecord[];
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'plugins.run': {
+    args: PluginRunArgs;
+    result: unknown;
+    domain: 'home';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'plugins.status': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'home';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'portraits.discard': {
+    args: PortraitDiscardArgs;
+    result: IpcRecord;
+    domain: 'roles';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'portraits.pick': {
+    args: PortraitTargetArgs;
+    result: IpcRecord;
+    domain: 'roles';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'portraits.read': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'roles';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'portraits.restore': {
+    args: PortraitTargetArgs;
+    result: IpcRecord;
+    domain: 'roles';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'portraits.save': {
+    args: PortraitSaveArgs;
+    result: IpcRecord;
+    domain: 'roles';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'private.draft.closeReady': {
+    args: DraftCloseReadyArgs;
+    result: boolean;
+    domain: 'chat';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'private.draft.get': {
+    args: PrivateScopeArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'private.draft.put': {
+    args: PrivateDraftPutArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'private.history.around': {
+    args: PrivateHistoryAroundArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'private.history.page': {
+    args: PrivateHistoryPageArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'private.history.recap': {
+    args: PrivateScopeArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'private.history.search': {
+    args: PrivateHistorySearchArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'qq.connect': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'qq.disconnect': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'qq.inbox': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'qq.reply': {
+    args: QqReplyArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'qq.save': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'qq.status': {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'recall.basis': {
+    args: RecallLookupArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'recall.mode': {
+    args: RecallModeArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'host';
+    access: 'control';
+    safeMode: 'conditional';
+  };
+  'recall.source': {
+    args: RecallSourceArgs;
+    result: IpcRecord;
+    domain: 'memory';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'review.backup.open': {
+    args: EmptyArgs;
+    result: ReviewBackupOpenResult;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'review.turn.read': {
+    args: ReviewTurnReadArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'review.turn.status': {
+    args: ReviewTurnStatusArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'review.turn.submit': {
+    args: ReviewTurnSubmitArgs;
+    result: IpcRecord;
+    domain: 'chat';
+    surface: 'host';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'role.save': {
+    args: RoleSaveArgs;
+    result: IpcRecord;
+    domain: 'roles';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'roles.import': {
+    args: EmptyArgs;
+    result: IpcRecord[];
+    domain: 'roles';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'runtime.budget': {
+    args: RuntimeBudgetArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'runtime.circuit.reset': {
+    args: KeyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'runtime.primary': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'runtime.resume': {
+    args: RuntimeScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'blocked';
+  };
+  'runtime.retry': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'runtime.review': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'runtime.status': {
+    args: OptionalRoleScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'runtime.stop': {
+    args: RuntimeScopeArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'safe.enter': {
+    args: SafeEnterArgs;
+    result: SafeModeStatusResult;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'safe.exit': {
+    args: EmptyArgs;
+    result: SafeModeStatusResult;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'control';
+    safeMode: 'stop_or_backup';
+  };
+  'safe.status': {
+    args: EmptyArgs;
+    result: SafeModeStatusResult;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'simulation.ingress': {
+    args: SimulationIngressArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'simulation.members': {
+    args: SimulationMembersArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'simulation.message': {
+    args: SimulationMessageArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'simulation.status': {
+    args: SceneScopeArgs;
+    result: IpcRecord;
+    domain: 'social';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  snapshot: {
+    args: EmptyArgs;
+    result: IpcRecord;
+    domain: 'runtime';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'story.control': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'story';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'story.draft': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'story';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'story.homeResume': {
+    args: RoomScopeArgs;
+    result: IpcRecord;
+    domain: 'story';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'story.start': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'story';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'story.view': {
+    args: RoomScopeArgs;
+    result: IpcRecord;
+    domain: 'story';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'web.list': {
+    args: RoomScopeArgs;
+    result: IpcRecord[];
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'web.read': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'web.save': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'web.summarize': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+  'web.topics': {
+    args: RoleScopeArgs;
+    result: WebTopicItem[];
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'web.view': {
+    args: WebViewArgs;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'web.withdraw': {
+    args: IpcRecord;
+    result: IpcRecord;
+    domain: 'study';
+    surface: 'core';
+    access: 'write';
+    safeMode: 'blocked';
+  };
+}
+
+export type StudioIpcAction = keyof StudioIpcActionMap;
+export type StudioIpcArgs<K extends StudioIpcAction> = StudioIpcActionMap[K]['args'];
+export type StudioIpcValue<K extends StudioIpcAction> = StudioIpcActionMap[K]['result'];
+
+export interface StudioApi {
+  invoke<K extends StudioIpcAction>(action: K, args?: StudioIpcArgs<K>): Promise<StudioResult<StudioIpcValue<K>>>;
+  onDraftClose(callback: (nonce: string) => void): StudioUnsubscribe;
+  onNavigate(callback: (target: StudioNavigateEvent) => void): StudioUnsubscribe;
+  onChange(callback: () => void): StudioUnsubscribe;
+}
+
+declare global {
+  interface Window {
+    studio: StudioApi;
+  }
+}

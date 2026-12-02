@@ -95,7 +95,7 @@ CORE = (
 )
 DESKTOP = """
     review-main.mjs review-profile.mjs review-policy.mjs review-recovery.mjs window-shell.mjs home-away-host.mjs
-    preload.cjs commands.mjs commands/conversation.mjs commands/social.mjs
+    preload.cjs commands.mjs ipc/catalog.mjs ipc/registry.mjs commands/conversation.mjs commands/social.mjs
     commands/runtime-model.mjs commands/home-plugins.mjs commands/study-bili.mjs
     credential-vault.mjs pets.mjs pet-policy.mjs pet-preload.cjs
     integration-state.mjs integration-archive.mjs memory-export.mjs friend-model.mjs

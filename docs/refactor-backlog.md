@@ -9,15 +9,15 @@
 
 > **阶段目标**：不破坏任何现有功能与 962 个测试，先把前后端契约、Vite 宿主支持、模型流式与真实报错透传、CI/硬编码尾债全部修干净，让 Vue 3 前端可以随时平行开工。
 
-- [ ] **IPC-01：建立统一 IPC Registry 并自动产出类型契约 `studio-api.d.ts`**
+- [x] **IPC-01：建立统一 IPC Registry 并自动产出类型契约 `studio-api.d.ts`**
   - **现状问题**：`app/desktop/commands/` 内有 124 个命令，`app/desktop/main.mjs`、`review-main.mjs`、`review-policy.mjs` 又分散拦截数十个动作；`app/desktop/preload.cjs` 仅裸暴露 `window.studio.invoke(action, args)`，无单一动作清单和类型声明。
-  - **落地动作**：在 `app/desktop/ipc/` 建统一注册与分发层，收口所有 `studio:command` 动作的元信息（所属域、权限模式、安全模式守卫、输入/输出类型），并生成 `app/desktop/ipc/studio-api.d.ts` 供 `app/web/`（Vue 3）直接引用。
-  - **验收标准**：所有现有 IPC 动作 100% 兼容通过测试；`studio-api.d.ts` 与运行时注册表一致且有单测校验无漂移。
+  - **落地动作**：在 `app/desktop/ipc/` 建立统一动作目录（`catalog.mjs` 收口全部 192 个 `studio:command` 动作的域/入口面/权限/安全模式守卫/入出参类型）、运行时注册与分发层（`registry.mjs`，`commands.mjs` 退为薄门面）及类型生成器（`typegen.mjs` + `npm run ipc:types`），产出 `app/desktop/ipc/studio-api.d.ts` 供 `app/web/`（Vue 3）直接引用。
+  - **验收标准**：所有现有 IPC 动作 100% 兼容通过测试；`app/test/ipc-registry.test.mjs` 校验 `studio-api.d.ts` 与运行时注册表、`safe-mode.mjs`、`preload.cjs`、UI 调用点零漂移且所有引用类型完整声明。
 
-- [ ] **HOST-01：升级 `app/desktop/window-shell.mjs` 支持 Vite Dev HMR 与生产 `dist/` 加载**
+- [x] **HOST-01：升级 `app/desktop/window-shell.mjs` 支持 Vite Dev HMR 与生产 `dist/` 加载**
   - **现状问题**：当前 `window-shell.mjs` 仅支持直接加载 `app/ui/index.html` 静态文件，无法接入 Vue 3 + Vite 开发热更新与构建产物。
-  - **落地动作**：支持通过显式开发环境变量（仅限 `127.0.0.1` 本地端口）加载 Vite dev server，并仅在开发态按需放行 localhost HMR CSP；生产态严格加载 `app/web/dist/`（或过渡期回退 `app/ui/`），保持 `connect-src 'none'` 与零 Node 暴露。
-  - **验收标准**：`window-shell` 单测覆盖 dev/prod CSP 差异、禁止非 localhost URL、生产态绝不放宽 CSP。
+  - **落地动作**：新增 `parseDevServerUrl`、`buildAppCsp`、`buildDistFileMap`、`resolveWebTarget`、`installRendererSecurity` 并在 `main.mjs` 与 `pet-policy.mjs` 接通；仅在非打包非强化开发态允许 `CONEST_WEB_DEV_URL`（严格限制 `http://127.0.0.1:<port>` / `http://localhost:<port>`）并按需放行对应端口 HMR CSP；生产态自动优先加载 `app/web/dist/`（过渡期回退 `app/ui/`），始终锁死 `script-src 'self'`、`connect-src 'none'` 与零 Node 暴露。
+  - **验收标准**：`app/test/window-shell.test.mjs` 覆盖 dev/prod CSP 差异、禁止非 localhost URL、打包/强化模式永不放宽 CSP、`dist/` 静态白名单与 `ownedFrame` 帧边界校验。
 
 - [x] **MODEL-01：修复 `app/core/model.mjs` 提交前吞错并增加可选流式输出通道**
   - **现状问题**：

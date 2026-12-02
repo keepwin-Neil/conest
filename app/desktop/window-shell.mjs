@@ -50,19 +50,161 @@ export const REVIEW_EXTRA_UI_FILES = Object.freeze([
 const MEDIA_TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
+  ['.mjs', 'text/javascript; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'],
+  ['.json', 'application/json; charset=utf-8'],
+  ['.svg', 'image/svg+xml'],
   ['.webp', 'image/webp'],
   ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.gif', 'image/gif'],
+  ['.ico', 'image/x-icon'],
+  ['.woff', 'font/woff'],
+  ['.woff2', 'font/woff2'],
 ]);
 
-const APP_CSP =
+const PROD_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-  "connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+  "font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+
+const ALLOWED_DEV_HOSTS = new Set(['127.0.0.1', 'localhost']);
+
+function isValidDevUrl(parsed) {
+  const port = Number(parsed.port);
+  const validPort = Boolean(parsed.port) && Number.isInteger(port) && port >= 1 && port <= 65535;
+  const cleanOriginOnly = !parsed.username && !parsed.password && !parsed.search && !parsed.hash;
+  const rootPath = parsed.pathname === '/' || parsed.pathname === '';
+  return (
+    parsed.protocol === 'http:' && ALLOWED_DEV_HOSTS.has(parsed.hostname) && validPort && cleanOriginOnly && rootPath
+  );
+}
+
+export function parseDevServerUrl(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value) return null;
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error('开发态前端地址无效，仅允许 http://127.0.0.1:<端口> 或 http://localhost:<端口>。');
+  }
+  if (!isValidDevUrl(parsed)) {
+    throw new Error('开发态前端地址仅允许本机 http://127.0.0.1:<端口> 或 http://localhost:<端口>。');
+  }
+  return {
+    devOrigin: `${parsed.protocol}//${parsed.host}`,
+    wsOrigin: `ws://${parsed.host}`,
+    hostname: parsed.hostname,
+    port: Number(parsed.port),
+  };
+}
+
+export function buildAppCsp({mode = 'prod', devOrigin = null} = {}) {
+  if (mode !== 'dev') return PROD_CSP;
+  const parsed = parseDevServerUrl(devOrigin);
+  if (!parsed) throw new Error('开发态 CSP 需要有效的本机 Vite 地址。');
+  return (
+    `default-src 'none'; script-src 'self' ${parsed.devOrigin} 'unsafe-inline'; ` +
+    `style-src 'self' ${parsed.devOrigin} 'unsafe-inline'; ` +
+    `img-src 'self' ${parsed.devOrigin} data: blob:; font-src 'self' ${parsed.devOrigin} data:; ` +
+    `connect-src ${parsed.devOrigin} ${parsed.wsOrigin}; ` +
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+  );
+}
 
 export function buildUiFileMap(extraFiles = []) {
   const map = new Map([...BASE_UI_FILES, ...extraFiles].map(file => ['/' + file, file]));
   map.set('/', 'index.html');
   return map;
+}
+
+function walkDistFiles(rootDir, currentDir, map) {
+  for (const entry of fs.readdirSync(currentDir, {withFileTypes: true})) {
+    if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+    const full = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      walkDistFiles(rootDir, full, map);
+    } else if (entry.isFile() && MEDIA_TYPES.has(path.extname(entry.name).toLowerCase())) {
+      const relative = path.relative(rootDir, full).split(path.sep).join('/');
+      map.set('/' + relative, relative);
+    }
+  }
+}
+
+export function buildDistFileMap(distRoot) {
+  const indexFile = path.join(distRoot, 'index.html');
+  if (!fs.existsSync(indexFile)) return null;
+  const stat = fs.lstatSync(indexFile);
+  if (!stat.isFile() || stat.isSymbolicLink()) return null;
+  const map = new Map();
+  walkDistFiles(distRoot, distRoot, map);
+  if (!map.has('/index.html')) return null;
+  map.set('/', 'index.html');
+  return map;
+}
+
+function normalizeEntry(entry) {
+  const clean = String(entry || 'index.html').replace(/^\/+/, '');
+  if (!clean || clean.includes('..') || clean.includes('\\') || !/^[a-zA-Z0-9._/-]+$/.test(clean)) {
+    throw new Error('渲染入口路径无效。');
+  }
+  return clean;
+}
+
+function resolveProdTarget({appRoot, extraFiles, requestedMode, entrySuffix, hash}) {
+  const distRoot = path.join(appRoot, 'web', 'dist');
+  const distFiles = requestedMode === 'legacy' ? null : buildDistFileMap(distRoot);
+  if (requestedMode === 'web' && !distFiles) {
+    throw new Error('未找到 app/web/dist/index.html，请先构建前端产物。');
+  }
+  const useDist = Boolean(distFiles);
+  return {
+    mode: 'prod',
+    source: useDist ? 'web-dist' : 'legacy-ui',
+    devOrigin: null,
+    wsOrigin: null,
+    url: `cohabit://app/${entrySuffix}${hash}`,
+    csp: buildAppCsp({mode: 'prod'}),
+    uiRoot: useDist ? distRoot : path.join(appRoot, 'ui'),
+    filesMap: useDist ? distFiles : buildUiFileMap(extraFiles),
+  };
+}
+
+function buildDevTarget(rawDev, entrySuffix, hash) {
+  const parsed = parseDevServerUrl(rawDev);
+  return {
+    mode: 'dev',
+    source: 'vite-dev',
+    devOrigin: parsed.devOrigin,
+    wsOrigin: parsed.wsOrigin,
+    url: `${parsed.devOrigin}/${entrySuffix}${hash}`,
+    csp: buildAppCsp({mode: 'dev', devOrigin: parsed.devOrigin}),
+    uiRoot: null,
+    filesMap: null,
+  };
+}
+
+function readEnvString(env, key, fallback = '') {
+  return env && typeof env[key] === 'string' ? env[key].trim() : fallback;
+}
+
+export function resolveWebTarget(options = {}) {
+  const env = options.env || process.env;
+  const cleanEntry = normalizeEntry(options.entry);
+  const entrySuffix = cleanEntry === 'index.html' ? '' : cleanEntry;
+  const hash = options.hash || '';
+  const allowDev = !options.isPackaged && !options.hardened;
+  const rawDev = allowDev ? readEnvString(env, 'CONEST_WEB_DEV_URL') : '';
+  if (rawDev) return buildDevTarget(rawDev, entrySuffix, hash);
+  const requestedMode = String(options.uiMode || readEnvString(env, 'CONEST_UI_MODE', 'auto')).toLowerCase();
+  return resolveProdTarget({
+    appRoot: options.appRoot,
+    extraFiles: options.extraFiles || [],
+    requestedMode,
+    entrySuffix,
+    hash,
+  });
 }
 
 export function createWebPreferences(preloadPath, {hardened = false} = {}) {
@@ -82,13 +224,28 @@ export function createWebPreferences(preloadPath, {hardened = false} = {}) {
   };
 }
 
-export function lockWindow(win, {hardened = false} = {}) {
+function isSameOriginUrl(url, origin) {
+  if (!origin) return false;
+  try {
+    return new URL(url).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+export function lockWindow(win, {hardened = false, allowedOrigin = null} = {}) {
+  const devOrigin = hardened ? null : allowedOrigin;
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   const events = hardened
     ? ['will-navigate', 'will-frame-navigate', 'will-redirect', 'will-attach-webview']
-    : ['will-navigate'];
+    : ['will-navigate', 'will-redirect'];
   for (const name of events) {
-    win.webContents.on(name, event => event.preventDefault());
+    win.webContents.on(name, (event, targetUrl) => {
+      if (devOrigin && ['will-navigate', 'will-redirect'].includes(name) && isSameOriginUrl(targetUrl, devOrigin)) {
+        return;
+      }
+      event.preventDefault();
+    });
   }
 }
 
@@ -111,13 +268,33 @@ function resolveAppResource(url, method, filesMap) {
   }
 }
 
+function isAllowedDevRequestUrl(url, devOrigin, wsOrigin) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'http:') return parsed.origin === devOrigin;
+    if (parsed.protocol === 'ws:') return parsed.origin === wsOrigin;
+    return !/^(?:https?|wss?|ftp):$/i.test(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function applyCspHeader(responseHeaders, csp) {
+  const headers = {...(responseHeaders || {})};
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === 'content-security-policy') delete headers[key];
+  }
+  headers['Content-Security-Policy'] = [csp];
+  return headers;
+}
+
 export function installStaticProtocol({
   protocol,
   session,
   uiRoot,
   filesMap,
   net = null,
-  csp = APP_CSP,
+  csp = PROD_CSP,
   hardened = false,
 }) {
   if (hardened) {
@@ -131,7 +308,7 @@ export function installStaticProtocol({
         const bytes = await fs.promises.readFile(file);
         return new Response(bytes, {
           headers: {
-            'Content-Type': MEDIA_TYPES.get(path.extname(file)),
+            'Content-Type': MEDIA_TYPES.get(path.extname(file).toLowerCase()) || 'application/octet-stream',
             'Content-Security-Policy': csp,
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'no-store',
@@ -153,14 +330,47 @@ export function installStaticProtocol({
     return;
   }
 
-  protocol.handle('cohabit', request => {
+  protocol.handle('cohabit', async request => {
     const relative = resolveAppResource(request.url, request.method, filesMap);
-    return relative
-      ? net.fetch(pathToFileURL(path.join(uiRoot, relative)).href)
-      : new Response('Not found', {status: 404});
+    if (!relative) return new Response('Not found', {status: 404});
+    const response = await net.fetch(pathToFileURL(path.join(uiRoot, relative)).href);
+    const headers = new Headers(response.headers);
+    headers.set('Content-Security-Policy', csp);
+    return new Response(response.body, {status: response.status, headers});
   });
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
   session.defaultSession.webRequest.onBeforeRequest((detail, done) =>
     done({cancel: /^(?:https?|wss?|ftp):/i.test(detail.url)})
   );
+}
+
+export function installRendererSecurity({protocol, session, target, net = null, hardened = false}) {
+  if (target.mode === 'dev') {
+    if (hardened) throw new Error('强化生产模式禁止加载开发态前端服务。');
+    const parsed = parseDevServerUrl(target.devOrigin);
+    if (!parsed) throw new Error('开发态前端地址无效。');
+    const renderer = session.defaultSession;
+    renderer.setPermissionRequestHandler((_w, _p, done) => done(false));
+    renderer.setPermissionCheckHandler?.(() => false);
+    renderer.webRequest.onBeforeRequest((detail, done) =>
+      done({cancel: !isAllowedDevRequestUrl(detail.url, parsed.devOrigin, parsed.wsOrigin)})
+    );
+    renderer.webRequest.onHeadersReceived((detail, done) => {
+      if (!isSameOriginUrl(detail.url, parsed.devOrigin)) {
+        done({responseHeaders: detail.responseHeaders});
+        return;
+      }
+      done({responseHeaders: applyCspHeader(detail.responseHeaders, target.csp)});
+    });
+    return;
+  }
+  installStaticProtocol({
+    protocol,
+    session,
+    uiRoot: target.uiRoot,
+    filesMap: target.filesMap,
+    net,
+    csp: PROD_CSP,
+    hardened,
+  });
 }

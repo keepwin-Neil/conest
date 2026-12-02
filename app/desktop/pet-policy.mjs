@@ -21,7 +21,7 @@ export function petBounds(saved, displays) {
   };
 }
 
-export function ownedFrame(event, window, host) {
+export function ownedFrame(event, window, host, {allowedOrigin = null} = {}) {
   if (
     !window ||
     window.isDestroyed() ||
@@ -31,6 +31,9 @@ export function ownedFrame(event, window, host) {
     return false;
   try {
     const url = new URL(event.senderFrame.url);
+    if (allowedOrigin && url.origin === allowedOrigin) {
+      return ['/', '/index.html'].includes(url.pathname) && !url.search;
+    }
     return (
       url.protocol === 'cohabit:' && url.host === host && ['/', '/index.html'].includes(url.pathname) && !url.search
     );
