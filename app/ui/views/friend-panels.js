@@ -14,7 +14,6 @@ export function createFriendPanelsView(appCtx) {
     refresh,
     role,
     safe,
-    selector,
     state: appState,
   } = appCtx;
 
@@ -48,42 +47,11 @@ export function createFriendPanelsView(appCtx) {
     if (!extensions) return;
     const list = el('div', 'friend-preferences friend-connections');
     if (extensions.pets) {
-      const mode = extensions.pets;
       const card = el('section', 'card');
       card.append(
         el('h2', '', '桌面伙伴'),
-        el('p', 'muted', '只切换显示方式；伙伴的身份、房间和原私聊不变。回客厅用原来的开关打开或收起。')
+        el('p', 'muted', '已统一为单一 Electron / Vue 透明桌面伙伴窗口；回客厅使用「打开桌面伙伴」即可唤起或收起。')
       );
-      const names = {desktop: '经典桌面伙伴', native: '原生小鲸鱼', coop: 'Coop 动作'};
-      const chooseMode = selector(
-        card,
-        '桌面伙伴外观',
-        Object.entries(names).map(([value, label]) => ({
-          value,
-          label: label + (mode.available[value] ? '' : '（未就绪）'),
-        })),
-        mode.selected
-      );
-      chooseMode.dataset.friendPetMode = '';
-      for (const option of chooseMode.options) option.disabled = !mode.available[option.value];
-      chooseMode.disabled = !!appState.snapshot.safe?.active;
-      chooseMode.onchange = () =>
-        safe(async () => {
-          chooseMode.disabled = true;
-          try {
-            await call('friend.pets.select', {mode: chooseMode.value});
-            await refresh(context.current());
-          } catch (error) {
-            if (chooseMode.isConnected) chooseMode.value = mode.selected;
-            throw error;
-          } finally {
-            chooseMode.disabled = !!appState.snapshot.safe?.active;
-          }
-        }, context.current);
-      if (!mode.available[mode.selected])
-        card.append(el('p', 'muted', '所选外观暂不可用，客厅开关会打开经典桌面伙伴。'));
-      if (!mode.available.coop)
-        card.append(el('p', 'muted', 'Coop 动作使用已核对的本机 Coopanion 安装。安装兼容版本后重开共栖。'));
       list.append(card);
     }
     const voice = extensions.voice;

@@ -301,10 +301,6 @@ export interface PluginRunArgs extends RoleScopeArgs {
   args?: IpcRecord;
 }
 
-export interface PetSelectArgs {
-  mode: string;
-}
-
 export interface SimulationMessageArgs extends SceneScopeArgs {
   senderId: string;
   content: string;
@@ -903,14 +899,6 @@ export interface StudioIpcActionMap {
     access: 'write';
     safeMode: 'blocked';
   };
-  'friend.pets.select': {
-    args: PetSelectArgs;
-    result: IpcRecord;
-    domain: 'home';
-    surface: 'host';
-    access: 'control';
-    safeMode: 'blocked';
-  };
   'friend.voice.disable': {
     args: EmptyArgs;
     result: IpcRecord;
@@ -1455,14 +1443,6 @@ export interface StudioIpcActionMap {
     access: 'control';
     safeMode: 'stop_or_backup';
   };
-  'pets.coop': {
-    args: EmptyArgs;
-    result: IpcRecord;
-    domain: 'home';
-    surface: 'host';
-    access: 'control';
-    safeMode: 'blocked';
-  };
   'pets.hideMain': {
     args: EmptyArgs;
     result: IpcRecord;
@@ -1472,14 +1452,6 @@ export interface StudioIpcActionMap {
     safeMode: 'blocked';
   };
   'pets.legacy': {
-    args: EmptyArgs;
-    result: IpcRecord;
-    domain: 'home';
-    surface: 'host';
-    access: 'control';
-    safeMode: 'blocked';
-  };
-  'pets.native': {
     args: EmptyArgs;
     result: IpcRecord;
     domain: 'home';

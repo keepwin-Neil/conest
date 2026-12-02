@@ -125,7 +125,7 @@ export const useStudioStore = defineStore('studio', () => {
 
   async function openDesktopPets() {
     try {
-      await invokeStudio('pets.legacy', {});
+      await invokeStudio('pets.open', {});
       pushToast('已打开透明桌面伙伴窗口', 'success');
     } catch (error) {
       pushToast(errorMessage(error), 'error');

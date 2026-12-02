@@ -22,7 +22,7 @@ const baseRules = {
 
 export default [
   {
-    ignores: ['node_modules/**', 'test/fixtures/**', 'ui/coop-motion/kit/**'],
+    ignores: ['node_modules/**', 'test/fixtures/**'],
   },
   {
     files: [

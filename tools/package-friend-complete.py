@@ -39,11 +39,8 @@ APP_META = {'name': 'conest-friend-complete', 'productName': PRODUCT,
             'version': VERSION, 'private': True, 'type': 'module',
             'main': 'desktop/friend-complete-main.mjs'}
 PROFILE = r'%LOCALAPPDATA%\CoNestFriendTest\profile'
-NATIVE_STAGE = PREVIEW / 'friends-native-stage'
 WORLD_STAGE = PREVIEW / 'friends-world-stage/windows-x64'
 RECALL_STAGE = PREVIEW / 'friends-recall-stage'
-NATIVE = 'resources/native-companion/'
-NATIVE_RUNTIME = NATIVE + 'runtime/'
 WORLD = 'resources/world/'
 NODE = 'resources/runtime/node/'
 RECALL = 'resources/recall-engine/'
@@ -55,14 +52,10 @@ NODE_DIGESTS = {
 WORLD_MEMBERS = frozenset('''ASSET-ATTRIBUTION.txt Cabin-World-LICENSE-NOTES.md
     Cabin-World-LICENSE.txt CoNestWorld.exe CoNestWorld.pck COPYRIGHT-Godot.txt LICENSE-Godot.txt'''.split())
 WORLD_TEMPLATE = 'd34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562'
-MORE_DESKTOP = '''friend-complete-main.mjs friend-extensions.mjs friend-pets.mjs friend-voice.mjs
-    friend-core-share.mjs friend-world.mjs friend-world-launch.mjs native-companion.mjs
-    coop-motion-window.mjs coop-motion-preload.cjs friend-qq.mjs friend-activities.mjs'''.split()
-MORE_UI = '''coop-motion/index.html coop-motion/motion.css coop-motion/desktop.mjs
-    coop-motion/whale-figure.mjs coop-motion/turn-fusion.mjs coop-motion/art/front-body.png
-    coop-motion/art/turn-eyes.png coop-motion/art/turn-feet.png coop-motion/art/turn-layers.json'''.split()
+MORE_DESKTOP = '''friend-complete-main.mjs friend-extensions.mjs friend-voice.mjs
+    friend-core-share.mjs friend-world.mjs friend-world-launch.mjs
+    friend-qq.mjs friend-activities.mjs'''.split()
 IPC = '''turn-wire.mjs core-share.mjs core-share-control.mjs pairing-input.mjs friend-share-cli.mjs'''.split()
-COOP_ENTRY = 'app/ui/coop-motion/desktop.mjs'
 RECALL_REQUIRED = frozenset('''worker.mjs model-manifest.json ATTRIBUTION.txt
     model/model_quantized.onnx model/tokenizer.json model/tokenizer_config.json model/MODEL-CARD.md model/LICENSE-Apache-2.0.txt
     node_modules/onnxruntime-web/package.json node_modules/onnxruntime-web/LICENSE
@@ -99,7 +92,6 @@ base = load_local_helper('package-friend-full.py', '_complete_base')
 # Mutate only the helper module objects loaded for this script, never their files.
 review, trial = base.review, base.trial
 BuildError = review.BuildError
-native_rules = load_local_helper('stage-friend-native.py', '_complete_native_contract')
 _original_source_table = review.source_table
 _original_text_check = review.check_project_text
 _original_licenses = review.third_party_index
@@ -108,7 +100,6 @@ review.EXE_NAME = trial.EXE_NAME = EXE_NAME
 review.QUICK_START = QUICK_START
 review.APP_META = APP_META
 review.DESKTOP = tuple(dict.fromkeys((*review.DESKTOP, *MORE_DESKTOP)))
-review.UI = tuple(dict.fromkeys((*review.UI, *MORE_UI)))
 
 
 def safe_member(name):
@@ -119,7 +110,7 @@ def safe_member(name):
     if (any(p in {'.', '..'} for p in parts) or BLOCK_DIRS.intersection(lower)
             or lower[-1] in BLOCK_NAMES or Path(lower[-1]).suffix in BLOCK_SUFFIXES):
         raise BuildError(f'候选白名单出现非分发成员：{name}')
-    if Path(lower[-1]).suffix == '.zip' and name != NATIVE_RUNTIME + 'python312.zip':
+    if Path(lower[-1]).suffix == '.zip':
         raise BuildError(f'候选白名单出现未审阅的嵌套归档：{name}')
     if lower[-1].endswith(('-wal', '-shm', '-journal', '.bak')):
         raise BuildError(f'候选白名单出现运行状态或备份：{name}')
@@ -149,15 +140,7 @@ def project_sources():
 
 
 def project_text(sources):
-    # The named Coop import is supplied by the runtime's same-origin kit
-    # handler, not by any member in this candidate. Permit this one literal
-    # only in the known entry; all other project imports use review rules.
-    _original_text_check({dest: name for dest, name in sources.items() if name != COOP_ENTRY})
-    with review.opened_file(REPO / COOP_ENTRY) as file:
-        text = file.read().decode('utf-8-sig')
-    if (review.PRIVATE_LITERAL.search(text) or text.count("import * as kit from '/kit/body.js';") != 1
-            or sorted(review.MODULE_REF.findall(text)) != ['./whale-figure.mjs', '/kit/body.js']):
-        raise BuildError('Coop 客户端入口的外部导入与审阅契约不符。')
+    _original_text_check(sources)
     with review.opened_file(REPO / 'tools/friend-share-cli.cmd') as file:
         text = file.read().decode('utf-8-sig')
     if (review.PRIVATE_LITERAL.search(text) or 'resources\\runtime\\node\\node.exe' not in text
@@ -236,38 +219,6 @@ def verify_component(tree, component_prefix, records):
     return sources, snapshots
 
 
-def verify_native(manifest, stage_dir=NATIVE_STAGE):
-    if (manifest.get('schemaVersion'), manifest.get('platform'), manifest.get('pythonPath'), manifest.get('artifacts')) != (
-            1, 'win32-x64', NATIVE_RUNTIME + 'python.exe', native_rules.ARTIFACTS):
-        raise BuildError('原生桌宠的暂存平台、运行时或来源与固定审核版本不符。')
-    sites = NATIVE_RUNTIME + 'Lib/site-packages/'
-    records = expected_records(manifest.get('files'), empty={sites + 'PIL/py.typed'})
-    reference = read_manifest(REPO / 'native-companion/source-fingerprints.json')['displayAssetsAndModules']
-    art = {name for name in reference if native_rules.ART_DIR.fullmatch(name)} | {'assets/blue-whale-pet.png'}
-    own = {NATIVE + name for name in {*native_rules.NATIVE_MODULES, *art, 'bridge.py'}}
-    runtime = {NATIVE_RUNTIME + name for name in native_rules.PYTHON_FILES}
-    pillow_meta = {sites + native_rules.WHEEL_META + '/' + name for name in native_rules.PILLOW_META_FILES}
-    want = own | runtime | pillow_meta
-    extras = set(records) - want
-    pil = re.compile(re.escape(sites) + r'PIL/(?:[A-Za-z0-9_]+\.(?:py|pyi)|py\.typed|_[a-z]+\.cp312-win_amd64\.pyd)\Z')
-    if (not want <= records.keys() or len(records) != 218 or not all(pil.fullmatch(x) for x in extras)
-            or not {sites + 'PIL/__init__.py', sites + 'PIL/_imaging.cp312-win_amd64.pyd'} <= records.keys()):
-        raise BuildError('原生桌宠清单必须匹配显示源码、官方嵌入 Python 和固定 Pillow 文件。')
-    prior_bridge = '2bd79e22290d2fef57ea86d4bf014202e6ea54330ae68348b16564b41f4f89ec'
-    for dest in own:
-        # An earlier release keeps its audited display-only bridge. The core
-        # edition stage must instead match the current source verbatim.
-        if stage_dir == NATIVE_STAGE and dest == NATIVE + 'bridge.py' and records[dest][1] == prior_bridge:
-            continue
-        with review.opened_file(REPO / 'native-companion' / dest.removeprefix(NATIVE)) as current:
-            if trial.measure(current)[:2] != records[dest]:
-                raise BuildError(f'原生桌宠暂存成员与当前显示源码不一致：{dest}')
-    tree = stage_dir / 'stage'
-    sources, snapshots = verify_component(tree, NATIVE, records)
-    review.check_exe(tree / (NATIVE_RUNTIME + 'python.exe'))
-    return records, sources, snapshots
-
-
 def verify_world(manifest):
     if (manifest.get('ok') is not True or manifest.get('stageOnly') is not True
             or manifest.get('target') != 'windows-x64' or manifest.get('templateSha256') != WORLD_TEMPLATE
@@ -313,7 +264,6 @@ def verify_recall(manifest):
 
 
 ASSETS = (
-    ('nativeCompanion', NATIVE_STAGE / 'stage-manifest.json', verify_native, True),
     ('world', WORLD_STAGE / 'stage.json', verify_world, True),
     ('node', RECALL_STAGE / 'node-manifest.json', verify_node, True),
     ('recall', RECALL_STAGE / 'recall-manifest.json', verify_recall, False),
@@ -388,7 +338,7 @@ def plan(require_recall):
               'assetCount': len(asset_records), 'missingSources': missing, 'entryPending': gates,
               'integrationPending': pending, 'components': components,
               'semanticRecall': ('staged' if linked_recall else 'not-wired') if recall_ready else 'concept-fallback',
-              'external': ['官方 Coopanion 可选', '测试者自己的本机 OneBot 11 可选', 'Windows 本地听写和朗读语言组件可选']}
+              'external': ['测试者自己的本机 OneBot 11 可选', 'Windows 本地听写和朗读语言组件可选']}
     return project, asset_records, asset_sources, asset_snapshots, detail
 
 
@@ -408,12 +358,9 @@ def check_inputs(require_recall):
 def license_index(has_recall):
     lines = _original_licenses().decode('utf-8').splitlines()
     lines[0] = PRODUCT + '随附第三方组件（内部验收）'
-    lines.extend(['', f"Python {native_rules.PYTHON_VERSION}：{NATIVE_RUNTIME}LICENSE.txt",
-                  f"Pillow {native_rules.PILLOW_VERSION}：{native_rules.ARTIFACTS['pillow']['licencePath']}",
-                  f'Node.js 22.23.3：{NODE}LICENSE',
+    lines.extend(['', f'Node.js 22.23.3：{NODE}LICENSE',
                   'Godot 4.7.2：resources/world/LICENSE-Godot.txt、COPYRIGHT-Godot.txt。',
-                  'Cabin World：resources/world/Cabin-World-LICENSE.txt、ASSET-ATTRIBUTION.txt 与许可说明。',
-                  'Coopanion 只读取用户自己安装的版本，第三方 kit 不随候选分发。'])
+                  'Cabin World：resources/world/Cabin-World-LICENSE.txt、ASSET-ATTRIBUTION.txt 与许可说明。'])
     if has_recall:
         lines.append('量化模型、Tokenizer 与 ONNX Runtime Web：resources/recall-engine/ATTRIBUTION.txt 与其列出的公告。')
     return ('\n'.join(lines) + '\n').encode('utf-8')

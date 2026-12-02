@@ -45,6 +45,14 @@ jobs:
         working-directory: app
         run: npm test
 
+      - name: Verify Vue 3 web workbench
+        working-directory: app/web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test
+          npm run build
+
       - name: Check Python syntax and packager source allowlist
         shell: pwsh
         run: |
@@ -57,4 +65,4 @@ jobs:
         shell: pwsh
         run: |
           pip install --quiet ruff
-          ruff check native-companion tools
+          ruff check tools

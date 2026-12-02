@@ -88,11 +88,14 @@
   - **落地动作**：统一收口至 `app/desktop/adapters/`，定义标准接口（`IVoiceAdapter`、`IRecallAdapter`、`IWorldAdapter`）与健康探测/优雅降级策略；评估语音改用更稳的本机/Web Speech 或轻量异步队列，避免 PowerShell SAPI 频繁超时。
   - **验收标准**：无外部依赖时主应用零报错启动并明确回报可用能力列表；外部依赖就绪时即插即用。
 
-- [ ] **CONSOL-04：桌面宠物 4 合 1（Vue 透明窗接管后砍掉 Python 桌宠与第三方外挂壳）**
-  - **前置条件**：Vue 3 前端（`app/web/`）完成轻量透明桌宠子页面。
-  - **现状问题**：同时维护 `pets.mjs`、`native-companion/`（3000+ 行 Python/Win32）、`coop-motion-window.mjs`（读 Coopanion 第三方目录）、`friend-pets.mjs`。
-  - **落地动作**：`app/desktop/pets.mjs` 加载 Vue 透明桌宠入口；完整删除 `native-companion/`、`app/desktop/native-companion.mjs`、`app/desktop/coop-motion-window.mjs`、`app/desktop/coop-motion-preload.cjs`、`app/desktop/friend-pets.mjs` 及对应旧脚本。
-  - **验收标准**：桌面宠物交互功能保持完整，代码仓库移除全部 Python 桌宠与 Win32 ctypes 依赖。
+- [x] **CONSOL-04：桌面宠物 4 合 1（Vue 透明窗接管后砍掉 Python 桌宠与第三方外挂壳）**
+  - **前置条件**：Vue 3 前端（`app/web/`）完成轻量透明桌宠子页面（`app/web/pet.html` + `PetApp.vue` 已就绪）。
+  - **现状问题**：原同时维护 `pets.mjs`、`native-companion/`（3000+ 行 Python/Win32）、`coop-motion-window.mjs`（读 Coopanion 第三方目录）、`friend-pets.mjs`。
+  - **落地动作**：
+    - `app/desktop/pets.mjs` 统一承载透明桌宠窗口，支持 Vite 开发态 `pet.html` 与生产态 `app/web/dist/pet.html`（缺省回退 `app/ui/pets.html`），收敛 `main.mjs`、`review-main.mjs`、`review-policy.mjs`、`friend-complete-main.mjs`、`friend-extensions.mjs` 全部桌宠命令至单一 `DesktopPets`；
+    - 完整删除 `native-companion/`、`app/ui/coop-motion/`、`app/desktop/native-companion.mjs`、`app/desktop/coop-motion-window.mjs`、`app/desktop/coop-motion-preload.cjs`、`app/desktop/friend-pets.mjs` 及对应旧验证/暂存脚本（顺带消除了 2 条 `desktop-no-tools-dependency` 警告，9 → 7）；
+    - 同步更新 IPC 契约目录、Ruff/CI、打包白名单并新增 `app/test/desktop-pets.test.mjs`。
+  - **验收标准**：桌面宠物交互功能完整，仓库移除全部 Python/Win32 桌宠与第三方 Coopanion 外挂壳，全量前后端与打包校验全绿。
 
 ---
 

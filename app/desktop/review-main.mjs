@@ -15,8 +15,6 @@ import {RecallLab} from '../core/recall-lab.mjs';
 import {createCoreLife} from '../core/life-service.mjs';
 import {createRecallEmbedder} from '../core/recall-embedding.mjs';
 import {createDraftCloseGate} from './draft-close-gate.mjs';
-import {NativeCompanion, resolvePackagedNativePython} from './native-companion.mjs';
-import {createFriendPetModes} from './friend-pets.mjs';
 import {createReviewDispatcher} from './review-policy.mjs';
 import {openRegisteredReviewRestore, registerReviewRestore} from './review-recovery.mjs';
 import {
@@ -96,7 +94,7 @@ protocol.registerSchemesAsPrivileged([
   {scheme: 'cohabit', privileges: {standard: true, secure: true, supportFetchAPI: true}},
 ]);
 
-let window, profile, pets, homeAway, extensions, drafts, dailyPets, native;
+let window, profile, pets, homeAway, extensions, drafts;
 let closing = false,
   shutdownPromise,
   mayExit = false,
@@ -172,7 +170,7 @@ function shutDown() {
       else win.destroy();
     }
     try {
-      if (daily) await Promise.all([dailyPets?.close(), profile?.studio.recallLab?.close()]);
+      if (daily) await profile?.studio.recallLab?.close();
       await extensions?.close();
     } finally {
       try {
@@ -291,31 +289,6 @@ async function boot(paths, verifyRoot, createExtensions) {
   if (coreEdition) studio.coreLife = createCoreLife(studio, homeAway);
   const ownerDialog = driver ? driver.fixtureDialog(verifyRoot, {daily}) : dialog;
   if (daily) {
-    const nativeAssets = verifyRoot
-      ? path.join(assets, 'preview', coreEdition ? 'core-initial-native' : 'friends-native-stage', 'stage', 'resources')
-      : assets;
-    const pythonPath = path.join(nativeAssets, 'native-companion', 'runtime', 'python.exe');
-    const bridgePath = path.join(nativeAssets, 'native-companion', 'bridge.py');
-    native = new NativeCompanion(studio, window, root, {
-      integrationState: integration,
-      pythonPath,
-      resourcesPath: nativeAssets,
-    });
-    dailyPets = createFriendPetModes({
-      studio,
-      window,
-      drivers: {desktop: pets, native},
-      available(mode) {
-        if (mode === 'desktop') return true;
-        if (mode !== 'native') return false;
-        try {
-          return Boolean(resolvePackagedNativePython(bridgePath, pythonPath));
-        } catch {
-          return false;
-        }
-      },
-    });
-    pets.modeController = dailyPets;
     drafts = createDraftCloseGate(window, dialog);
     window.on('close', event => {
       if (mayExit) return;
@@ -344,7 +317,6 @@ async function boot(paths, verifyRoot, createExtensions) {
     standalone,
     daily,
     coreEdition,
-    dailyPets,
     extensions,
     originalBinding: profile.binding,
     registerRestore: directory => registerReviewRestore(studio, directory),
@@ -378,7 +350,6 @@ async function boot(paths, verifyRoot, createExtensions) {
       homeAway,
       awayClock,
       daily,
-      native,
       coreEdition,
       originalBinding: profile.binding,
     });

@@ -1619,8 +1619,6 @@ api.onNavigate?.(
 
 if ($('#open-pets')) $('#open-pets').onclick = () => safe(() => call('pets.open'));
 
-if ($('#open-motion-pet')) $('#open-motion-pet').onclick = () => safe(() => call('pets.coop'));
-
 const sharedChatSelected = () =>
   view === 'chat' &&
   room === 'desktop' &&

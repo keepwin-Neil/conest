@@ -1004,32 +1004,6 @@ export function createFamilyView(appCtx) {
       if (!visible) markReview(toggle, 'pets-open');
       toggle.dataset.familyFocus = 'friends-pets-toggle';
       actions.append(toggle);
-      if (isDailyConvergence()) {
-        const native = button(
-          '打开原生小鲸鱼',
-          () =>
-            safe(async () => {
-              await call('pets.native');
-              if (appState.view === 'family') await draw();
-            }),
-          'quiet'
-        );
-        native.dataset.dailyNativePet = '';
-        native.dataset.familyFocus = 'daily-native-pet';
-        native.disabled = petStatus?.available?.native !== true;
-        const classic = button(
-          '打开旧三伙伴窗口',
-          () =>
-            safe(async () => {
-              await call('pets.legacy');
-              if (appState.view === 'family') await draw();
-            }),
-          'quiet'
-        );
-        classic.dataset.dailyLegacyPet = '';
-        classic.dataset.familyFocus = 'daily-legacy-pet';
-        actions.append(native, classic);
-      }
       tools.append(actions);
       content.append(tools);
       return;
@@ -1042,11 +1016,10 @@ export function createFamilyView(appCtx) {
           ['pets.close', '收起桌面伙伴', 'pets-close'],
         ]
       : [
-          ['pets.open', '打开原生小鲸鱼'],
+          ['pets.open', '打开桌面伙伴'],
           ['pets.hideMain', '隐藏小屋，保留桌宠'],
+          ['pets.restore', '找回桌面伙伴'],
           ['pets.close', '收起桌宠'],
-          ['pets.legacy', '打开旧三伙伴窗口'],
-          ...(usesHomeLanding() ? [['pets.coop', '试用 Coop 动作版']] : []),
         ];
     for (const [action, label, part] of choices) {
       const item = button(label, () => safe(() => call(action)), 'quiet');

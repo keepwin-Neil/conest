@@ -27,7 +27,6 @@ const originalTrialControls = new Set([
   'home.away.leave',
   'home.away.return',
   'integration.move',
-  'pets.native',
   'pets.open',
   'pets.legacy',
   'pets.close',
@@ -249,15 +248,6 @@ async function handleModelSave(args, {friend, dispatch}) {
   return await dispatch('model.save', args);
 }
 
-async function selectPetMode(mode, args, {pets, daily, dailyPets}) {
-  if (!empty(args)) return argumentError();
-  if (daily && dailyPets) {
-    await dailyPets.select(mode);
-    return ok(await dailyPets.open());
-  }
-  return mode === 'desktop' ? ok(await pets.open()) : unlabeled();
-}
-
 async function openReviewBackupDialog(args, state, {window, dialog, openRestore}) {
   if (!empty(args)) return argumentError();
   if (state.openingRestore) return fail('RESTORE_BUSY', '恢复副本选择窗口已打开。');
@@ -281,8 +271,7 @@ async function openReviewBackupDialog(args, state, {window, dialog, openRestore}
 }
 
 function createReviewSpecialHandlers(env, state) {
-  const {studio, pets, integration, friend, daily, dailyPets} = env;
-  const useDailyPets = () => Boolean(daily && dailyPets);
+  const {studio, pets, integration, friend} = env;
   const emptyPetCall = fn => async args => (empty(args) ? ok(await fn()) : argumentError());
 
   return Object.assign(Object.create(null), {
@@ -301,13 +290,12 @@ function createReviewSpecialHandlers(env, state) {
     'model.list': args => handleModelList(args, env),
     'model.save': args => handleModelSave(args, env),
     'runtime.budget': args => (args.policy?.automatic !== false ? argumentError() : FALLTHROUGH),
-    'pets.status': args => (empty(args) ? ok(useDailyPets() ? dailyPets.status() : pets.status()) : argumentError()),
-    'pets.open': emptyPetCall(() => (useDailyPets() ? dailyPets.open() : pets.open())),
-    'pets.legacy': args => selectPetMode('desktop', args, env),
-    'pets.native': args => selectPetMode('native', args, env),
-    'pets.restore': emptyPetCall(() => (useDailyPets() ? dailyPets.open({restore: true}) : pets.restore())),
-    'pets.hideMain': emptyPetCall(() => (useDailyPets() ? dailyPets.open({hideMain: true}) : pets.hideMain())),
-    'pets.close': emptyPetCall(() => (useDailyPets() ? dailyPets.stop() : pets.close())),
+    'pets.status': args => (empty(args) ? ok(pets.status()) : argumentError()),
+    'pets.open': emptyPetCall(() => pets.open()),
+    'pets.legacy': emptyPetCall(() => pets.open()),
+    'pets.restore': emptyPetCall(() => pets.restore()),
+    'pets.hideMain': emptyPetCall(() => pets.hideMain()),
+    'pets.close': emptyPetCall(() => pets.close()),
     'review.backup.open': args => openReviewBackupDialog(args, state, env),
   });
 }
@@ -345,7 +333,6 @@ export function createReviewDispatcher({
   standalone = false,
   daily = false,
   coreEdition = false,
-  dailyPets = null,
   originalBinding = null,
 }) {
   const continuity = daily ? createContinuityService(studio) : null;
@@ -365,7 +352,6 @@ export function createReviewDispatcher({
     standalone,
     daily,
     coreEdition,
-    dailyPets,
     originalBinding,
     continuity,
     portraits,

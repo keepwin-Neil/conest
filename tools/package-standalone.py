@@ -111,11 +111,7 @@ def daily_inputs():
         for label, manifest, verify, _ in module.ASSETS:
             if label == 'world':
                 continue
-            if CORE_EDITION and label == 'nativeCompanion':
-                native_dir = REPO / 'preview/core-initial-native'
-                expected, sources, identities = verify(module.read_manifest(native_dir / 'stage-manifest.json'), native_dir)
-            else:
-                expected, sources, identities = verify(module.read_manifest(manifest))
+            expected, sources, identities = verify(module.read_manifest(manifest))
             if paths.keys() & sources.keys():
                 raise BuildError('日用组件声明重复的包成员。')
             entries.update(expected)
@@ -154,8 +150,7 @@ def license_index():
     lines = _review_license_index().splitlines(keepends=True)
     lines[0] = "共栖随附第三方组件\n".encode("utf-8")
     if DAILY:
-        lines.append(("\n包内原生小鲸鱼运行时许可：resources/native-companion/runtime/LICENSE.txt 和 Lib/site-packages 中的 Pillow 许可。\n"
-                      "包内 Node 许可：resources/runtime/node/LICENSE。\n"
+        lines.append(("\n包内 Node 许可：resources/runtime/node/LICENSE。\n"
                       "本机召回模型与运行组件归属：resources/recall-engine/ATTRIBUTION.txt。\n").encode("utf-8"))
     return b"".join(lines)
 

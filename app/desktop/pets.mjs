@@ -3,60 +3,16 @@ import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import sharp from 'sharp';
 import {randomUUID} from 'node:crypto';
-import {ownedFrame, petBounds, petProjection} from './pet-policy.mjs';
+import {
+  PET_ALLOWED_PATHS,
+  buildPetAssetMap,
+  isAllowedPetDevUrl,
+  ownedFrame,
+  petBounds,
+  petProjection,
+} from './pet-policy.mjs';
 import {buildAppCsp, lockWindow, resolveWebTarget} from './window-shell.mjs';
 import {APP_VERSION} from '../core/schema.mjs';
-
-const PET_ALLOWED_PATHS = Object.freeze(['/', '/index.html', '/pet.html']);
-const PET_MEDIA_TYPES = new Map([
-  ['.html', 'text/html; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'],
-  ['.mjs', 'text/javascript; charset=utf-8'],
-  ['.css', 'text/css; charset=utf-8'],
-  ['.json', 'application/json; charset=utf-8'],
-  ['.svg', 'image/svg+xml'],
-  ['.webp', 'image/webp'],
-  ['.png', 'image/png'],
-  ['.woff2', 'font/woff2'],
-]);
-
-function buildPetAssetMap(root, target) {
-  if (target.source === 'web-dist' && target.filesMap?.has('/pet.html')) {
-    const map = new Map();
-    for (const [pathname, relative] of target.filesMap) {
-      const mime = PET_MEDIA_TYPES.get(path.extname(relative).toLowerCase());
-      if (mime) map.set(`cohabit://pets${pathname}`, [path.join(target.uiRoot, relative), mime]);
-    }
-    return {files: map, entryUrl: 'cohabit://pets/pet.html'};
-  }
-  return {
-    files: new Map([
-      ['cohabit://pets/index.html', [path.join(root, 'ui', 'pets.html'), 'text/html; charset=utf-8']],
-      ['cohabit://pets/pets.js', [path.join(root, 'ui', 'pets.js'), 'text/javascript; charset=utf-8']],
-      ['cohabit://pets/pets.css', [path.join(root, 'ui', 'pets.css'), 'text/css; charset=utf-8']],
-      [
-        'cohabit://pets/companion-figure.js',
-        [path.join(root, 'ui', 'companion-figure.js'), 'text/javascript; charset=utf-8'],
-      ],
-      [
-        'cohabit://pets/integration-pet-art/blue-whale-pet.png',
-        [path.join(root, 'ui', 'integration-pet-art', 'blue-whale-pet.png'), 'image/png'],
-      ],
-    ]),
-    entryUrl: 'cohabit://pets/index.html',
-  };
-}
-
-function isAllowedPetDevUrl(rawUrl, devOrigin, wsOrigin) {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol === 'http:') return parsed.origin === devOrigin;
-    if (parsed.protocol === 'ws:') return parsed.origin === wsOrigin;
-    return !/^(?:https?|wss?|ftp):$/i.test(parsed.protocol);
-  } catch {
-    return false;
-  }
-}
 
 export class DesktopPets {
   constructor(studio, main, root, {integrationState = null} = {}) {
@@ -159,20 +115,19 @@ export class DesktopPets {
         {
           label: '显示桌面伙伴',
           click: () => {
-            void (this.modeController?.open() ?? this.open()).catch(() => this.showHome());
+            void this.open().catch(() => this.showHome());
           },
         },
         {
           label: '找回桌面伙伴',
           click: () => {
-            void (this.modeController?.open({restore: true}) ?? this.restore()).catch(() => this.showHome());
+            void this.restore().catch(() => this.showHome());
           },
         },
         {
           label: '隐藏桌面伙伴',
           click: () => {
-            if (this.modeController) void this.modeController.stop().catch(() => this.showHome());
-            else this.hide();
+            this.hide();
           },
         },
         {label: '暂停全部', click: () => this.pause()},

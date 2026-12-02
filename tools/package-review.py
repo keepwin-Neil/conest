@@ -99,7 +99,7 @@ DESKTOP = """
     commands/runtime-model.mjs commands/home-plugins.mjs commands/study-bili.mjs
     credential-vault.mjs pets.mjs pet-policy.mjs pet-preload.cjs
     integration-state.mjs integration-archive.mjs memory-export.mjs friend-model.mjs
-    draft-close-gate.mjs native-companion.mjs friend-pets.mjs continuity-service.mjs portrait-service.mjs
+    draft-close-gate.mjs continuity-service.mjs portrait-service.mjs
     original-trial-import.mjs original-trial-profile.mjs
 """.split()
 UI = """

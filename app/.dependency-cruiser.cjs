@@ -44,7 +44,7 @@ module.exports = {
   ],
   options: {
     doNotFollow: {path: ['node_modules', '^test', '^\\.\\./tools']},
-    exclude: {path: ['node_modules', '^test', '^ui/coop-motion/kit']},
+    exclude: {path: ['node_modules', '^test']},
     moduleSystems: ['es6', 'cjs'],
     combinedDependencies: true,
     enhancedResolveOptions: {

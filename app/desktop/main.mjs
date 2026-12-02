@@ -8,8 +8,6 @@ import {createCoreTurnApi} from '../core/core-turn-api.mjs';
 import {inspectDatabase} from '../core/schema.mjs';
 import {acquireExecutionLock} from '../core/executor-lock.mjs';
 import {DesktopPets} from './pets.mjs';
-import {NativeCompanion} from './native-companion.mjs';
-import {CoopMotionWindow} from './coop-motion-window.mjs';
 import {ownedFrame} from './pet-policy.mjs';
 import {createCommandDispatcher} from './commands.mjs';
 import {IntegrationState} from './integration-state.mjs';
@@ -45,22 +43,12 @@ if (checkPhase) {
       candidatePhase ||
       coreTurnPhase ||
       coreSharePhase ||
-      [
-        'before-restart',
-        'after-restart',
-        'archive',
-        'native-pet',
-        'native-pet-archive',
-        'motion-pet',
-        'motion-pet-archive',
-        'recall-lab',
-        'recall-lab-reopen',
-      ].includes(checkPhase)
+      ['before-restart', 'after-restart', 'archive', 'recall-lab', 'recall-lab-reopen'].includes(checkPhase)
     )
   ) {
     throw Error('验收资料入口无效。');
   }
-  profile.archive = ['archive', 'native-pet-archive', 'motion-pet-archive'].includes(checkPhase);
+  profile.archive = checkPhase === 'archive';
 }
 const withRecallLab =
   !profile.archive && (profile.candidate || profile.name === 'recall-lab' || checkPhase?.startsWith('recall-lab'));
@@ -89,8 +77,7 @@ protocol.registerSchemesAsPrivileged([
   {scheme: 'cohabit', privileges: {standard: true, secure: true, supportFetchAPI: true}},
 ]);
 
-let window, studio, executionLock, pets, nativePet, coopMotion, integration, coreShare, homeAway;
-let petSwitch = Promise.resolve();
+let window, studio, executionLock, pets, integration, coreShare, homeAway;
 let cleaned = false;
 const vault = Object.freeze({
   async get() {
@@ -110,13 +97,8 @@ function shutdown() {
   try {
     studio?.recallLab?.close();
   } catch {}
-  const resources = [coopMotion, nativePet, pets];
   try {
-    for (const resource of resources) {
-      try {
-        resource?.dispose();
-      } catch {}
-    }
+    pets?.dispose();
   } finally {
     try {
       studio?.shutdown();
@@ -134,42 +116,6 @@ const failed = error => ({ok: false, error: String(error.message || error).slice
 const ok = value => ({ok: true, value});
 function projection() {
   return {...integration.view(), whale: integration.appearance().whale};
-}
-
-function queuePetSwitch(work) {
-  const pending = petSwitch.then(() => {
-    if (cleaned) throw Error('共栖正在退出。');
-    return work();
-  });
-  petSwitch = pending.catch(() => {});
-  return pending;
-}
-
-function showPet(mode, {hideMain = false, restore = false} = {}) {
-  return queuePetSwitch(async () => {
-    let result;
-    if (mode === 'native') {
-      result = await (restore ? nativePet.restore() : nativePet.open());
-      if (result.visible) {
-        coopMotion.close();
-        pets.close();
-      }
-    } else if (mode === 'coop') {
-      result = await coopMotion.open();
-      if (result.visible) {
-        await nativePet.close();
-        pets.close();
-      }
-    } else {
-      result = await pets.open();
-      if (result.visible) {
-        await nativePet.close();
-        coopMotion.close();
-      }
-    }
-    if (hideMain && result.visible) window.hide();
-    return {open: result.open, visible: result.visible, renderMode: mode};
-  });
 }
 
 function buildWindowTitle() {
@@ -226,27 +172,11 @@ async function prepareProfileStudio(checkedShare) {
 }
 
 function handlePetCommand(action) {
-  if (action === 'pets.legacy') return showPet('legacy');
-  if (action === 'pets.coop') return showPet('coop');
-  if (action === 'pets.status') {
-    const active = [nativePet.status(), coopMotion.status(), {...pets.status(), renderMode: 'legacy'}].find(
-      pet => pet.visible
-    );
-    return active
-      ? {open: true, visible: true, mainVisible: window.isVisible(), renderMode: active.renderMode}
-      : {open: false, visible: false, mainVisible: window.isVisible(), renderMode: null};
-  }
-  if (action === 'pets.close') {
-    return queuePetSwitch(async () => {
-      pets.close();
-      coopMotion.close();
-      await nativePet.close();
-      return true;
-    });
-  }
-  if (['pets.open', 'pets.restore', 'pets.hideMain'].includes(action)) {
-    return showPet('native', {restore: action === 'pets.restore', hideMain: action === 'pets.hideMain'});
-  }
+  if (action === 'pets.status') return {...pets.status(), renderMode: pets.status().visible ? 'desktop' : null};
+  if (action === 'pets.close') return pets.close();
+  if (action === 'pets.restore') return pets.restore();
+  if (action === 'pets.hideMain') return pets.hideMain();
+  if (action === 'pets.open' || action === 'pets.legacy') return pets.open();
   return undefined;
 }
 
@@ -355,7 +285,7 @@ async function runIntegrationWindowCheck(candidateIdentity) {
     await runDailyCandidateWindowCheck({
       window,
       studio,
-      nativePet,
+      pets,
       profile,
       phase: checkPhase,
       identity: candidateIdentity,
@@ -369,21 +299,6 @@ async function runIntegrationWindowCheck(candidateIdentity) {
   } else if (checkPhase.startsWith('recall-lab')) {
     const {runRecallWindowCheck} = await import('../../tools/verify-recall-window.mjs');
     await runRecallWindowCheck({window, studio, profile, phase: checkPhase});
-  } else if (checkPhase.startsWith('motion-pet')) {
-    const {runMotionWindowCheck} = await import('../../tools/verify-motion-pet.mjs');
-    await runMotionWindowCheck({
-      window,
-      studio,
-      pets,
-      nativePet,
-      coopMotion,
-      integration,
-      profile,
-      phase: checkPhase,
-    });
-  } else if (checkPhase.startsWith('native-pet')) {
-    const {runNativeWindowCheck} = await import('../../tools/verify-native-pet.mjs');
-    await runNativeWindowCheck({window, studio, pets, nativePet, integration, profile, phase: checkPhase});
   } else {
     const {runWindowCheck} = await import('../../tools/verify-window.mjs');
     await runWindowCheck({app, window, studio, pets, integration, profile, phase: checkPhase});
@@ -456,12 +371,6 @@ async function boot() {
       void coreShare.stop().catch(() => {});
     });
   pets = new DesktopPets(studio, window, root, {integrationState: integration});
-  nativePet = new NativeCompanion(studio, window, root, {integrationState: integration});
-  coopMotion = new CoopMotionWindow(studio, window, root, {
-    integrationState: integration,
-    testing: checkPhase?.startsWith('motion-pet'),
-    switchNative: () => showPet('native'),
-  });
   // DesktopPets already fans the shared Studio change event out to both windows.
   studio.on('turn:event', payload => {
     if (window && !window.isDestroyed()) window.webContents.send('studio:turn-event', payload);

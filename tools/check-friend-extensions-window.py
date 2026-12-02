@@ -31,8 +31,7 @@ EXTENSION_OVERLAY = (
     'desktop/friend-qq.mjs',
     'desktop/friend-world.mjs',
     'desktop/friend-world-launch.mjs',
-    'desktop/coop-motion-window.mjs', 'desktop/coop-motion-preload.cjs',
-    'desktop/friend-pets.mjs', 'desktop/native-companion.mjs', 'desktop/pets.mjs',
+    'desktop/pets.mjs',
     'core/budget.mjs',
     'local-ipc/core-share-control.mjs',
     'local-ipc/core-share.mjs',
@@ -53,12 +52,9 @@ def copy_source(staged_app, files):
 
 
 def stage_resources(package_root):
-    native = ROOT / 'preview' / 'friends-native-stage'
     world = ROOT / 'preview' / 'friends-world-stage' / 'windows-x64'
-    native_files = json.loads((native / 'stage-manifest.json').read_text(encoding='utf-8'))['files']
     world_files = json.loads((world / 'stage.json').read_text(encoding='utf-8'))['artifact']
-    for root, prefix, files in ((native / 'stage', 'resources/native-companion/', native_files),
-                                (world, 'resources/world/', {f'resources/world/{name}': info for name, info in world_files.items()})):
+    for root, prefix, files in ((world, 'resources/world/', {f'resources/world/{name}': info for name, info in world_files.items()}),):
         for name, record in files.items():
             rel = PurePosixPath(name)
             assert name.startswith(prefix) and not rel.is_absolute() and '..' not in rel.parts and ':' not in name and '\\' not in name

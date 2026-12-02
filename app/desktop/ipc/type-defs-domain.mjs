@@ -50,10 +50,6 @@ export interface PluginRunArgs extends RoleScopeArgs {
   args?: IpcRecord;
 }
 
-export interface PetSelectArgs {
-  mode: string;
-}
-
 export interface SimulationMessageArgs extends SceneScopeArgs {
   senderId: string;
   content: string;

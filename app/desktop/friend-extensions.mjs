@@ -15,15 +15,7 @@ const actions = new Set([
   'friend.world.start',
   'friend.world.stop',
 ]);
-const petActions = new Set([
-  'pets.status',
-  'pets.open',
-  'pets.legacy',
-  'pets.restore',
-  'pets.hideMain',
-  'pets.close',
-  'friend.pets.select',
-]);
+const petActions = new Set(['pets.status', 'pets.open', 'pets.legacy', 'pets.restore', 'pets.hideMain', 'pets.close']);
 const qqActions = new Map([
   ['qq.status', 'status'],
   ['qq.inbox', 'inbox'],
@@ -55,7 +47,7 @@ export function createFriendExtensions({
   worldFactory = null,
   resourcesPath = process.resourcesPath,
   profileDirectory,
-  petModes,
+  pets = null,
   activitiesFactory,
   qqFactory,
   recallWorker,
@@ -153,13 +145,24 @@ export function createFriendExtensions({
   };
   studio.on('change', onChange);
 
+  function petState() {
+    if (!pets) return null;
+    const status = pets.status();
+    return {
+      ...status,
+      selected: 'desktop',
+      active: status.visible ? 'desktop' : null,
+      available: {desktop: true},
+    };
+  }
+
   function state() {
     return {
       voice: {...voice.status(), enabled},
       share: share?.state() ?? null,
       shareScope: share?.scope ?? null,
       world: world?.status() ?? null,
-      pets: petModes?.status() ?? null,
+      pets: petState(),
       activities: activities?.status() ?? null,
       qq: qq?.status() ?? null,
       recall: recallWorker ? {available: recallWorker.available} : null,
@@ -195,7 +198,7 @@ export function createFriendExtensions({
   return Object.freeze({
     handles: action =>
       actions.has(action) ||
-      (!!petModes && petActions.has(action)) ||
+      (!!pets && petActions.has(action)) ||
       (!!qq && qqActions.has(action)) ||
       !!activities?.handles(action),
     state,
@@ -208,13 +211,13 @@ export function createFriendExtensions({
         exact(args, method === 'reply' ? ['messageId'] : []);
         return method === 'reply' ? qq.reply(args) : qq[method]();
       }
-      if (petModes && petActions.has(action)) {
-        exact(args, action === 'friend.pets.select' ? ['mode'] : []);
-        if (action === 'friend.pets.select') return petModes.select(args.mode);
-        if (action === 'pets.status') return petModes.status();
-        if (action === 'pets.close') return petModes.stop();
-        if (action === 'pets.legacy') await petModes.select('desktop');
-        return petModes.open({restore: action === 'pets.restore', hideMain: action === 'pets.hideMain'});
+      if (pets && petActions.has(action)) {
+        exact(args, []);
+        if (action === 'pets.status') return petState();
+        if (action === 'pets.close') return pets.close();
+        if (action === 'pets.restore') return pets.restore();
+        if (action === 'pets.hideMain') return pets.hideMain();
+        return pets.open();
       }
       switch (action) {
         case 'friend.voice.enable':
@@ -261,7 +264,7 @@ export function createFriendExtensions({
       epoch++;
       studio.off('change', onChange);
       const results = await Promise.allSettled(
-        [voice, share, world, petModes, activities, qq, recallWorker].map(service =>
+        [voice, share, world, activities, qq, recallWorker].map(service =>
           Promise.resolve().then(() => service?.close())
         )
       );
