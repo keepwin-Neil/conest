@@ -34,19 +34,19 @@ npm test
 ### 2. Python 文件改动（改动 `native-companion/` 或 `tools/` 时必跑）
 在仓库根目录执行：
 ```powershell
-uvx ruff check native-companion tools
+uvx ruff check tools
 ```
-若调整了 `.py` 语法或打包清单，再做语法编译与打包预检：
+若调整了 `.py` 语法，再做语法编译校验：
 ```powershell
 $pyFiles = Get-ChildItem -Recurse -File -Filter *.py | Where-Object { $_.FullName -notmatch '\\(\.git|node_modules|fixtures)\\' } | Select-Object -ExpandProperty FullName
 python -m py_compile $pyFiles
 ```
 
-### 3. 运行时文件增删改（Stage 4 切换 `electron-builder` 前必跑）
-凡新增、删除、移动 `app/core/`、`app/desktop/`、`app/ui/` 下的运行时文件，必须验证打包器白名单不变量：
+### 3. 安全预检与构建契约（每次增删改运行时或前端文件必跑）
+在 `app/` 目录运行安全预检（校验无明文密钥/个人路径、Electron 沙箱与生产 CSP 不变量、以及构建产物完整性）：
 ```powershell
-python -I -B -X utf8 -c "import importlib.util; s=importlib.util.spec_from_file_location('ps','tools/package-standalone.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.configure_daily(core_edition=True, origin_trial=True); m.review.check_project_text(m.source_table()); print('package-standalone OK')"
-python -I -B -X utf8 tools/package-friend-complete.py --plan
+Set-Location app
+npm run preflight:release
 ```
 
 ### 4. 工作区与 Diff 卫生核对（每次必跑）

@@ -112,11 +112,13 @@ npm run start:review      # 完整日用/评审宿主入口
 
 原档试接版面向已存在的旧日用资料。在新的本机目录保留原角色、原私聊和现有作品，用本机示例试续写。支持当前格式、闭合一致且尚未建立独立撤回账本的旧资料。试接产生的记录留在试接副本。已有恢复标记或独立账本的资料仍按既有恢复流程查阅。
 
-Windows 构建需准备本机固定运行时及组件。可先运行只读预检，输入齐备后再构建：
+Windows 桌面构建已统一至 `electron-builder` + 独立安全预检脚本 `tools/preflight-security.mjs`：
 
 ```powershell
-py -3.12 -I -B -X utf8 tools/package-standalone.py --origin-trial --check-inputs
-py -3.12 -I -B -X utf8 tools/package-standalone.py --origin-trial --build
+Set-Location app
+npm run preflight          # 源码安全与沙箱不变量预检
+npm run build:dir          # Vue 3 构建 + 安全预检 + Windows x64 解压版 + SHA-256 清单
+npm run build:win          # Vue 3 构建 + 安全预检 + Windows x64 免安装 ZIP + SHA-256 清单
 ```
 
 Git 仓库存放程序源码、测试与构建工具。程序包、用户资料、凭据和本机验收产物保存在各自目录。

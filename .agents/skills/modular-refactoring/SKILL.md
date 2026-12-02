@@ -66,7 +66,7 @@ export const exampleFeature = {
 1. **函数复杂度**：新增函数圈复杂度目标 `<= 15`、硬上限 `<= 25`；每当修改老函数时，优先抽离纯辅助函数、卫语句（early return）或策略表，确保复杂度只降不升。
 2. **文件体量**：新文件原则上控制在 `<= 400` 行内；禁止制造新的 `> 500` 行巨石文件。
 3. **死代码清零**：旧实现被合并或替代后，**同一提交内清理废弃文件、无用导出与失效测试**，不留注释掉的“尸体代码”。
-4. **遗留打包器同步（Stage 4 之前）**：增删或重命名 `app/core/`、`app/desktop/`、`app/ui/` 文件后，同步检查并更新 `tools/package-review.py` 及相关打包白名单。
+4. **安全预检同步**：增删或重命名 `app/core/`、`app/desktop/`、`app/ui/`、`app/web/` 文件后，执行 `npm run preflight`（及发布前 `npm run preflight:release`）验证无明文路径/密钥泄漏且沙箱与 CSP 不变量完好。
 
 ---
 

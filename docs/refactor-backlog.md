@@ -113,10 +113,13 @@
 
 > **阶段目标**：告别 5 个手写 150 个文件清单的 Python 打包脚本，回归标准 Electron 工程构建体系。
 
-- [ ] **BUILD-01：用 `electron-builder` + 轻量安全预检脚本替换 5 个 `tools/package-*.py`**
+- [x] **BUILD-01：用 `electron-builder` + 轻量安全预检脚本替换 5 个 `tools/package-*.py`**
   - **现状问题**：`tools/package-{friend-trial,review,friend-full,standalone,friend-complete}.py` 各自手工维护文件白名单，维护成本高且强耦合旧目录结构。
-  - **落地动作**：引入标准 `electron-builder` 配置产出 Windows 绿色免安装包/安装包；保留 1 个独立的 `tools/preflight-security.mjs`（约 150 行），负责执行原打包器中最有价值的审计项（禁止明文密钥、禁止个人路径、生成文件清单 SHA-256、校验生产 CSP 与沙箱配置）。
-  - **验收标准**：单条命令完成 `app/web` 构建 + 安全预检 + Electron 打包；下线 5 个旧 Python 打包脚本并更新 CI。
+  - **落地动作**：
+    - 引入 `electron-builder` 与声明式配置 `app/electron-builder.yml`（启用 ASAR 并自动解包 `sharp`/`@img` 原生二进制，产出 Windows x64 免安装目录与便携 ZIP），在 `app/package.json` 提供单命令 `npm run preflight` / `preflight:release` / `build:dir` / `build:win`；
+    - 新增独立安全预检与清单脚本 `tools/preflight-security.mjs`（含 `app/test/preflight-security.test.mjs` 回归测试），守住明文密钥/个人路径扫描、Electron 沙箱与生产 CSP 不变量校验、禁止状态文件入包检查与确定性 SHA-256 `build-manifest.json` + `SHA256SUMS.txt` 生成；
+    - 解耦 `tools/stage-friend-recall.py`，正式下线 5 个手写白名单 Python 打包器（`package-{friend-trial,review,friend-full,standalone,friend-complete}.py`）及 2 个绑定旧打包器的归档验收脚本，同步更新 `.github/workflows/ci.yml`、`README.md`、`AGENTS.md` 与项目技能文档。
+  - **验收标准**：单条命令完成 `app/web` 构建 + 安全预检 + Electron 打包 + SHA-256 清单生成；5 个旧 Python 打包脚本下线且 CI / 测试全绿。
 
 ---
 

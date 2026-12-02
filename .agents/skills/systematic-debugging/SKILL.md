@@ -47,4 +47,4 @@ description: >-
 - **模型调用报错模糊**：检查 `app/core/model.mjs`（`complete()` 的提交前校验与 `beforeSubmit` 门禁）及 `app/core/model-outcome.mjs`。
 - **写操作冲突或锁异常**：检查独立执行锁 `.cohabit-executor.sqlite` 单写锁与 `BEGIN IMMEDIATE` 事务边界，严禁为图省事去掉锁或改成忽略锁失败。
 - **记忆/撤回测试失败**：撤回账本（库内 + 库外 witness）和内容哈希核对是核心安全不变量，失败时必须查清哪一步篡改或漏校验，绝不可放宽核对条件。
-- **打包预检失败**：增删或移动 `app/core`、`app/desktop`、`app/ui` 文件后，在 Stage 4 完成前必须同步更新 `tools/package-review.py`（及关联打包脚本）的源码清单与文本不变量。
+- **发布安全预检失败**：运行 `npm run preflight` 查看具体违规项（疑似密钥/个人绝对路径、运行时目录残留 `.sqlite`/`.env`、Electron 沙箱或生产 CSP 不变量被削弱），必须修根因而非绕过规则。

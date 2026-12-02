@@ -1,5 +1,7 @@
 # 本地资料与构建产物
 node_modules/
+__pycache__/
+*.pyc
 app/web/dist/
 profiles/
 reports/

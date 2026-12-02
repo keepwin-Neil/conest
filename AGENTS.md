@@ -89,18 +89,21 @@ CoNest 最核心的资产是本地数据完整性与安全边界，**任何重�
 在 `e:\codexwork\conest` 下完成代码改动后，按改动范围执行以下检查并确认全部通过：
 
 ```powershell
-# 1. JS 格式、静态检查、架构边界与测试（在 app/ 目录）
+# 1. JS 格式、静态检查、架构边界、安全预检与测试（在 app/ 目录）
 Set-Location app
 npm run format:check
 npm run lint
 npm run arch:check
+npm run preflight
 npm test
 
-# 2. Python 检查（改动 native-companion/ 或 tools/ 时必跑，在仓库根目录）
-uvx ruff check native-companion tools
+# 2. Vue 3 前端检查（改动 app/web/ 或 IPC 契约时必跑，在 app/ 目录）
+npm run web:typecheck
+npm run web:test
+npm run web:build
 
-# 3. 遗留打包白名单同步校验（在 Stage 4 移除手写打包器前，凡增删改运行时文件必跑）
-python -I -B -X utf8 -c "import importlib.util; s=importlib.util.spec_from_file_location('ps','tools/package-standalone.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.configure_daily(core_edition=True, origin_trial=True); m.review.check_project_text(m.source_table()); print('packager check OK')"
+# 3. Python 检查（改动 tools/ 时必跑，在仓库根目录）
+uvx ruff check tools
 ```
 
 > **并行测试说明**：Windows 下 105 个测试文件并发跑时，`test/friend-voice.test.mjs` 偶发系统 SAPI 语音进程 CPU 争用超时（`VOICE_TIMEOUT`）；如遇该单项超时，需单独运行 `node --test test/friend-voice.test.mjs` 复核确认是否真通过，禁止直接跳过或删测试。

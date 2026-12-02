@@ -53,13 +53,15 @@ jobs:
           npm run test
           npm run build
 
-      - name: Check Python syntax and packager source allowlist
+      - name: Run release security preflight
+        working-directory: app
+        run: npm run preflight:release
+
+      - name: Check Python syntax
         shell: pwsh
         run: |
           $pyFiles = Get-ChildItem -Recurse -File -Filter *.py | Where-Object { $_.FullName -notmatch '\\(\.git|node_modules|fixtures)\\' } | Select-Object -ExpandProperty FullName
           python -m py_compile $pyFiles
-          python -I -B -X utf8 -c "import importlib.util; s=importlib.util.spec_from_file_location('ps','tools/package-standalone.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.configure_daily(core_edition=True, origin_trial=True); m.review.check_project_text(m.source_table()); print('packager source check OK')"
-          python -I -B -X utf8 tools/package-friend-complete.py --plan
 
       - name: Lint Python sources with Ruff
         shell: pwsh

@@ -2,6 +2,7 @@
   "name": "cohabit-studio",
   "productName": "共栖 · AI生活工作台",
   "version": "0.27.0",
+  "author": "CoNest",
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",
@@ -29,6 +30,10 @@
     "web:build": "npm --prefix web run build",
     "web:typecheck": "npm --prefix web run typecheck",
     "web:test": "npm --prefix web run test",
+    "preflight": "node ../tools/preflight-security.mjs",
+    "preflight:release": "node ../tools/preflight-security.mjs --require-dist",
+    "build:dir": "npm run web:build && npm run preflight:release && electron-builder --config electron-builder.yml --win dir && node ../tools/preflight-security.mjs --manifest ../release/electron-builder/win-unpacked",
+    "build:win": "npm run web:build && npm run preflight:release && electron-builder --config electron-builder.yml --win zip && node ../tools/preflight-security.mjs --manifest ../release/electron-builder",
     "maintenance": "node scripts/maintenance.mjs"
   },
   "dependencies": {
@@ -40,6 +45,7 @@
   "devDependencies": {
     "dependency-cruiser": "^18.9.0",
     "electron": "45.2.1",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "prettier": "^3.10.1"

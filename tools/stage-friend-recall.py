@@ -5,11 +5,13 @@ py -3.12 -I -B tools/stage-friend-recall.py [--node OFFICIAL_EXE] [--fetch] [--r
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
+import stat
+import struct
 import subprocess
 import sys
+from contextlib import contextmanager
 from hashlib import file_digest, sha256
 from pathlib import Path
 from tarfile import open as tar_open
@@ -79,16 +81,72 @@ NPM = {
 }
 
 
-def load_checks():
-    spec = importlib.util.spec_from_file_location('conest_recall_stage_checks', ROOT / 'tools/package-friend-trial.py')
-    module = importlib.util.module_from_spec(spec)
-    sys.dont_write_bytecode = True
-    spec.loader.exec_module(module)
-    return module
+class StageError(Exception):
+    pass
 
 
-checks = load_checks()
-StageError = checks.BuildError
+class _StageChecks:
+    BuildError = StageError
+
+    @staticmethod
+    def checked_path(path, *, directory=False, missing=False):
+        for part in [*reversed(path.parents), path]:
+            try:
+                info = part.lstat()
+            except FileNotFoundError:
+                if missing:
+                    return None
+                raise
+            wants_dir = part != path or directory
+            if (getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    or stat.S_ISLNK(info.st_mode)):
+                raise StageError(f'路径含符号链接、目录联接或其他重解析点：{part}')
+            if wants_dir and not stat.S_ISDIR(info.st_mode):
+                raise StageError(f'应为普通目录：{part}')
+            if not wants_dir and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
+                raise StageError(f'应为无硬链接的普通文件：{part}')
+        return info
+
+    @staticmethod
+    def _identity(info):
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_nlink
+
+    @classmethod
+    @contextmanager
+    def opened_file(cls, path):
+        before = cls._identity(cls.checked_path(path))
+        with path.open('rb') as handle:
+            if cls._identity(os.fstat(handle.fileno())) != before:
+                raise StageError(f'读取前文件已变化：{path}')
+            yield handle
+            if (cls._identity(os.fstat(handle.fileno())) != before
+                    or cls._identity(cls.checked_path(path)) != before):
+                raise StageError(f'读取期间文件已变化：{path}')
+
+    @classmethod
+    def make_directory(cls, path):
+        cls.checked_path(path.parent, directory=True)
+        if cls.checked_path(path, directory=True, missing=True) is None:
+            path.mkdir(exist_ok=True)
+        cls.checked_path(path, directory=True)
+
+    @classmethod
+    def check_exe(cls, path):
+        with cls.opened_file(path) as exe:
+            dos = exe.read(64)
+            if len(dos) != 64 or dos[:2] != b'MZ':
+                raise StageError(f'未找到 DOS/PE 头：{path}')
+            exe.seek(struct.unpack_from('<I', dos, 0x3C)[0])
+            pe = exe.read(26)
+        if len(pe) != 26:
+            raise StageError(f'PE 头不完整：{path}')
+        signature, machine, _, _, _, _, optional_size, flags, magic = struct.unpack('<4sHHIIIHHH', pe)
+        if (signature != b'PE\0\0' or machine != 0x8664 or optional_size < 2 or magic != 0x20B
+                or not flags & 0x0002 or flags & 0x2000):
+            raise StageError(f'预期 Windows x64 PE32+ 可执行文件：{path}')
+
+
+checks = _StageChecks()
 
 
 class NoRedirect(HTTPRedirectHandler):
