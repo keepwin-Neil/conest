@@ -172,7 +172,7 @@ function cli() {
         COHABIT_DATA_DIR: path.join(root, 'legacy-do-not-open'), LOCALAPPDATA: root, APPDATA: root};
       delete env.ELECTRON_RUN_AS_NODE;
       delete env.NODE_OPTIONS;
-      const result = spawnSync(electron, [path.join(repo, 'app', 'trial', 'main.mjs')], {cwd: root, env, timeout: 45000, windowsHide: true, encoding: 'utf8'});
+      const result = spawnSync(electron, [path.join(repo, 'tools', 'run-host-verify.mjs')], {cwd: root, env, timeout: 45000, windowsHide: true, encoding: 'utf8'});
       const reportFile = path.join(root, `window-${phase}.json`);
       if (!fs.existsSync(reportFile)) {
         const details = /"error":"(TRIAL_[A-Z_]+)"/u.exec(result.stderr || '');

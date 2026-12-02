@@ -33,7 +33,7 @@ def main():
         print('正在验收', phase, profile, flush=True)
         output = OUTPUT / f'{phase}.json'
         output.unlink(missing_ok=True)
-        args = [str(EXE), str(ROOT / 'app'), f'--conest-profile={profile}', f'--integration-check={phase}']
+        args = [str(EXE), str(ROOT / 'tools' / 'run-host-verify.mjs'), f'--conest-profile={profile}', f'--integration-check={phase}']
         with (OUTPUT / (phase + '.log')).open('wb') as stream:
             code = subprocess.run(args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                   stdout=stream, stderr=stream, timeout=70).returncode

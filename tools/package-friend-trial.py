@@ -39,7 +39,7 @@ APP_META = {
     "productName": "共栖试玩",
     "version": VERSION,
     "type": "module",
-    "main": "trial/main.mjs",
+    "main": "desktop/main.mjs",
 }
 
 # 更换 Electron 后须审阅名单。源目录中的 default_app、说明和启动器不在名单内。
@@ -54,7 +54,8 @@ LOCALES = """
     hi hr hu id it ja kn ko lt lv ml mr ms nb nl pl pt-BR pt-PT ro ru sk sl
     sr sv sw ta te th tr uk ur vi zh-CN zh-TW
 """.split()
-TRIAL_FILES = "main.mjs session.mjs preload.cjs ui/index.html ui/app.js ui/style.css".split()
+DESKTOP_ENTRY = ("main.mjs", "host-profile.mjs")
+TRIAL_FILES = "host.mjs session.mjs preload.cjs ui/index.html ui/app.js ui/style.css".split()
 CORE = """
     backup.mjs bili-feedback.mjs bili-publish.mjs bili-storyboard.mjs bili-view.mjs
     budget.mjs contact-answer.mjs contact-time.mjs core-turn-api.mjs database.mjs
@@ -178,6 +179,7 @@ def source_table():
     pairs = [(EXE_NAME, "runtime/CohabitStudio.exe"), (QUICK_START, f"app/trial/{QUICK_START}")]
     pairs += [(name, f"runtime/{name}") for name in RUNTIME]
     pairs += [(f"locales/{locale}.pak", f"runtime/locales/{locale}.pak") for locale in LOCALES]
+    pairs += [(f"{APP_DIR}/desktop/{name}", f"app/desktop/{name}") for name in DESKTOP_ENTRY]
     pairs += [(f"{APP_DIR}/trial/{name}", f"app/trial/{name}") for name in TRIAL_FILES]
     pairs += [(f"{APP_DIR}/trial/ui/art/{name}", f"app/ui/integration-art/{name}")
               for name in ("whale.png", "living.webp")]
@@ -265,7 +267,11 @@ def check_inputs(sources):
         if metadata.get("name") != package or metadata.get("version") != version:
             raise BuildError(f"依赖版本与已审阅的白名单不符：{package}@{version}")
     # 纯 JS 包不随附 sharp。允许功能分支内按需 import('sharp')，静态导入会使主进程加载失败。
-    modules = [f"app/core/{name}" for name in CORE] + [f"app/trial/{n}" for n in TRIAL_FILES[:2]]
+    modules = (
+        [f"app/core/{name}" for name in CORE]
+        + [f"app/desktop/{name}" for name in DESKTOP_ENTRY]
+        + [f"app/trial/{n}" for n in TRIAL_FILES[:2]]
+    )
     for relative in modules:
         with opened_file(REPO / relative) as source:
             if SHARP_STATIC.search(source.read().decode("utf-8-sig")):

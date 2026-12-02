@@ -1,418 +1,113 @@
-import {app, BrowserWindow, ipcMain, dialog, protocol, net, powerMonitor, session} from 'electron';
+import {app, dialog, protocol} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import '../core/features/index.mjs';
-import {Studio} from '../core/service.mjs';
-import {createCoreTurnApi} from '../core/core-turn-api.mjs';
-import {inspectDatabase} from '../core/schema.mjs';
-import {acquireExecutionLock} from '../core/executor-lock.mjs';
-import {DesktopPets} from './pets.mjs';
-import {ownedFrame} from './pet-policy.mjs';
-import {createCommandDispatcher} from './commands.mjs';
-import {IntegrationState} from './integration-state.mjs';
-import {isHomeAwayCommand, mountHomeAway} from './home-away-host.mjs';
-import {allowsCommand, integrationProfile, prepareRehearsal, rehearsalModel} from './integration-profile.mjs';
-import {archiveStoryStop, archiveStoryView} from './integration-archive.mjs';
-import {
-  candidateAuthority,
-  candidateVault,
-  prepareDailyCandidate,
-  preflightDailyCandidate,
-} from './daily-candidate.mjs';
-import {assertSafeModeCommand} from '../core/safe-mode.mjs';
-import {RecallLab} from '../core/recall-lab.mjs';
-import {createRecallEmbedder} from '../core/recall-embedding.mjs';
-import {prepareRecallLab, recallRehearsalModel} from './integration-recall.mjs';
-import {prepareCoreTurnLab, bindCoreTurnLab, describeCoreTurnLab} from './integration-core-turn.mjs';
-import {preflightCoreShareLibrary, prepareCoreShareLab, createCoreShareControl} from './integration-core-share.mjs';
-import {createWebPreferences, installRendererSecurity, lockWindow, resolveWebTarget} from './window-shell.mjs';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {resolveEarlyWindowData, resolveHostProfile} from './host-profile.mjs';
 
-const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const selfPath = fileURLToPath(import.meta.url);
+const defaultRoot = path.resolve(path.dirname(selfPath), '..');
 
-const profile = integrationProfile(root, process.argv);
-const checkPhase = process.argv.find(arg => arg.startsWith('--integration-check='))?.split('=')[1];
-const coreTurnPhase = ['core-turn-submit', 'core-turn-reopen'].includes(checkPhase);
-const coreSharePhase = ['core-share-live', 'core-share-reopen'].includes(checkPhase);
-const candidatePhase = ['candidate-first', 'candidate-reopen'].includes(checkPhase);
-if (checkPhase) {
-  if (
-    !profile.smoke ||
-    profile.candidate !== candidatePhase ||
-    !(
-      candidatePhase ||
-      coreTurnPhase ||
-      coreSharePhase ||
-      ['before-restart', 'after-restart', 'archive', 'recall-lab', 'recall-lab-reopen'].includes(checkPhase)
-    )
-  ) {
-    throw Error('验收资料入口无效。');
-  }
-  profile.archive = checkPhase === 'archive';
-}
-const withRecallLab =
-  !profile.archive && (profile.candidate || profile.name === 'recall-lab' || checkPhase?.startsWith('recall-lab'));
-const withCoreShare = !profile.archive && (profile.name === 'core-share-lab' || coreSharePhase);
-const withCoreTurnLab = !profile.archive && (profile.name === 'core-api-lab' || coreTurnPhase || withCoreShare);
-const coreTurnMethods = Object.freeze({
-  'core.turn.submit': 'submit',
-  'core.turn.status': 'status',
-  'core.turn.read': 'read',
-});
-const coreShareMethods = Object.freeze({
-  'core.share.state': 'state',
-  'core.share.open': 'open',
-  'core.share.stop': 'stop',
-});
-const diagnostic = path.join(profile.directory, 'integration-startup-error.txt');
-app.setName('CoNestIntegrated');
-app.setPath('userData', profile.directory);
-app.setPath('sessionData', profile.directory);
-fs.mkdirSync(path.join(profile.directory, 'crash'), {recursive: true});
-app.setPath('crashDumps', path.join(profile.directory, 'crash'));
-app.setAppLogsPath(path.join(profile.directory, 'logs'));
-app.commandLine.appendSwitch('disable-background-networking');
-app.commandLine.appendSwitch('disable-component-update');
-protocol.registerSchemesAsPrivileged([
-  {scheme: 'cohabit', privileges: {standard: true, secure: true, supportFetchAPI: true}},
-]);
-
-let window, studio, executionLock, pets, integration, coreShare, homeAway;
-let cleaned = false;
-const vault = Object.freeze({
-  async get() {
-    return '';
-  },
+const HOST_MODULES = Object.freeze({
+  standard: Object.freeze({segments: ['desktop', 'hosts', 'standard-host.mjs'], starter: 'startStandardHost'}),
+  rehearsal: Object.freeze({segments: ['desktop', 'hosts', 'rehearsal-host.mjs'], starter: 'startRehearsalHost'}),
+  trial: Object.freeze({segments: ['trial', 'host.mjs'], starter: 'startTrialHost'}),
 });
 
-function shutdown() {
-  if (cleaned) return;
-  cleaned = true;
+const registeredSchemes = new Set();
+let started = false;
+
+function samePath(a, b) {
+  const left = path.resolve(a);
+  const right = path.resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function readPackageName(root) {
   try {
-    homeAway?.close();
-  } catch {}
-  try {
-    void coreShare?.close().catch(() => {});
-  } catch {}
-  try {
-    studio?.recallLab?.close();
-  } catch {}
-  try {
-    pets?.dispose();
-  } finally {
-    try {
-      studio?.shutdown();
-      studio?.db.close();
-    } finally {
-      executionLock?.close();
-    }
+    return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name || 'cohabit-studio';
+  } catch {
+    return 'cohabit-studio';
   }
 }
-function fileIsLocal(file) {
-  const relative = path.relative(profile.directory, fs.realpathSync.native(file));
-  return relative !== '' && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
-}
-const failed = error => ({ok: false, error: String(error.message || error).slice(0, 240)});
-const ok = value => ({ok: true, value});
-function projection() {
-  return {...integration.view(), whale: integration.appearance().whale};
-}
 
-function buildWindowTitle() {
-  if (profile.candidate) return '共栖 · 整合版 · 自用候选（合成）';
-  if (profile.archive) return '共栖 · 整合版 · 原档副本';
-  if (withCoreShare) return '共栖 · 整合版 · 本机共享演练';
-  if (withRecallLab) return '共栖 · 整合版 · 记忆召回演练';
-  return '共栖 · 整合版 · 本地演练';
-}
-
-async function prepareProfileStudio(checkedShare) {
-  let coreTurn = null,
-    coreTurnScope = null,
-    candidateIdentity = null;
-  if (profile.candidate) {
-    const fish = prepareDailyCandidate(studio).members.find(member => member.key === 'fish');
-    candidateIdentity = coreTurnScope = {roleId: fish.roleId, conversationId: fish.conversationId};
-    coreTurn = createCoreTurnApi(studio, {...candidateIdentity, principal: 'human:local-owner'});
-    studio.recallLab = new RecallLab(studio.db, createRecallEmbedder(path.dirname(root)));
-  } else if (profile.archive) {
-    if (studio.db.recoveryStatus()?.isolated !== true) throw Error('请通过原版恢复流程准备隔离的查阅副本。');
-  } else if (withCoreTurnLab) {
-    if (withCoreShare) await prepareCoreShareLab(studio, {fresh: checkedShare === null});
-    else await prepareCoreTurnLab(studio);
-    coreTurnScope = describeCoreTurnLab(studio);
-    coreTurn = bindCoreTurnLab(studio);
-    if (withCoreShare) {
-      const guarded = Object.freeze(
-        Object.fromEntries(
-          ['submit', 'status', 'read'].map(method => [
-            method,
-            args => {
-              assertSafeModeCommand(studio.db, 'core.turn.' + method, args);
-              return coreTurn[method](args);
-            },
-          ])
-        )
-      );
-      coreShare = createCoreShareControl(guarded, {
-        beforeOpen() {
-          studio.db.assertExternalAllowed();
-          coreTurn.status({});
-        },
-      });
-    }
-  } else if (withRecallLab) {
-    await prepareRecallLab(studio);
-    // The encoder is lazy and uses only fixed, local assets.
-    studio.recallLab = new RecallLab(studio.db, createRecallEmbedder(path.dirname(root)));
-  } else {
-    await prepareRehearsal(studio);
+function hasNoSymlinkAncestor(targetPath) {
+  let current = path.resolve(targetPath);
+  for (;;) {
+    const stat = fs.lstatSync(current, {throwIfNoEntry: false});
+    if (stat?.isSymbolicLink()) return false;
+    const parent = path.dirname(current);
+    if (parent === current) return true;
+    current = parent;
   }
-  return {coreTurn, coreTurnScope, candidateIdentity};
 }
 
-function handlePetCommand(action) {
-  if (action === 'pets.status') return {...pets.status(), renderMode: pets.status().visible ? 'desktop' : null};
-  if (action === 'pets.close') return pets.close();
-  if (action === 'pets.restore') return pets.restore();
-  if (action === 'pets.hideMain') return pets.hideMain();
-  if (action === 'pets.open' || action === 'pets.legacy') return pets.open();
-  return undefined;
-}
-
-function createIntegrationSpecialHandlers({coreTurn, coreTurnScope, candidateIdentity}) {
-  return Object.assign(Object.create(null), {
-    'integration.view': () => ok(projection()),
-    'integration.move': args => {
-      integration.move(args);
-      return ok(projection());
-    },
-    'integration.appearance': args => {
-      integration.appearance(args);
-      return ok(projection());
-    },
-    'recall.mode': args =>
-      withRecallLab && studio.recallLab
-        ? ok(studio.recallLab.mode(args.mode))
-        : failed(Error('记忆召回对照可在独立演练档打开。')),
-    'recall.basis': args =>
-      withRecallLab && studio.recallLab
-        ? ok(studio.recallLab.basis(args))
-        : failed(Error('记忆召回对照可在独立演练档打开。')),
-    'recall.source': args =>
-      withRecallLab && studio.recallLab
-        ? ok(studio.recallLab.source(args))
-        : failed(Error('记忆召回对照可在独立演练档打开。')),
-    'core.turn.submit': args => invokeCoreTurn(coreTurn, 'core.turn.submit', args),
-    'core.turn.status': args => invokeCoreTurn(coreTurn, 'core.turn.status', args),
-    'core.turn.read': args => invokeCoreTurn(coreTurn, 'core.turn.read', args),
-    snapshot: () =>
-      ok({
-        ...studio.snapshot(),
-        integration: {
-          archive: profile.archive,
-          recallLab: !!withRecallLab,
-          candidate: candidateIdentity,
-          coreTurn: coreTurnScope,
-          coreShare: !!coreShare,
-          homeAway: homeAway?.status() ?? null,
-        },
-      }),
-  });
-}
-
-async function invokeCoreShare(action, args = {}) {
-  if (!coreShare) return {ok: false, code: 'CORE_SHARE_LAB_ONLY', error: '请从本机共享演练档打开共享。'};
-  if (Reflect.ownKeys(args).length) return {ok: false, code: 'TURN_ARGUMENTS', error: '共享命令不接受外部会话或地址。'};
-  return ok(await coreShare[coreShareMethods[action]]());
-}
-
-function invokeCoreTurn(coreTurn, action, args) {
-  if (!coreTurn) return {ok: false, code: 'CORE_TURN_LAB_ONLY', error: '请从接口演练档打开回合接口。'};
-  return ok(coreTurn[coreTurnMethods[action]](args));
-}
-
-function createIntegrationIpcHandler({dispatch, coreTurn, coreTurnScope, candidateIdentity, allowedOrigin = null}) {
-  const specials = createIntegrationSpecialHandlers({coreTurn, coreTurnScope, candidateIdentity});
-  return async (event, action, args) => {
-    if (!ownedFrame(event, window, 'app', {allowedOrigin})) throw Error('请求来源不匹配。');
-    if (
-      typeof action !== 'string' ||
-      !args ||
-      typeof args !== 'object' ||
-      Array.isArray(args) ||
-      JSON.stringify(args).length > 50000
-    )
-      return failed(Error('请求参数无效。'));
-    try {
-      assertSafeModeCommand(studio.db, action, args);
-      if (isHomeAwayCommand(action)) {
-        return homeAway ? ok(homeAway.invoke(action, args)) : failed(Error('小屋日常仅在已接通的本机入口使用。'));
-      }
-      const petResult = handlePetCommand(action);
-      if (petResult !== undefined) return ok(await petResult);
-      if (Object.hasOwn(coreShareMethods, action)) return await invokeCoreShare(action, args);
-      if (action in specials && action !== 'snapshot') return await specials[action](args);
-      if (!allowsCommand(profile, action, args)) return failed(Error('当前入口保留历史查阅和本地功能。'));
-      // Owner lookup of an existing record must not quietly create a new chat.
-      if (profile.archive && ['history', 'story.view'].includes(action)) {
-        const existing = studio.db.db
-          .prepare('SELECT 1 FROM conversations WHERE role_id=? AND room=?')
-          .get(args.roleId, args.room || 'desktop');
-        if (!existing) return failed(Error('这份副本里没有对应的原会话。'));
-      }
-      if (profile.archive && action === 'story.homeResume') return ok(archiveStoryStop(studio, args));
-      if (profile.archive && action === 'story.view') return ok(archiveStoryView(studio, args));
-      if (action === 'persona.revision' && profile.candidate)
-        return ok(studio.db.personaRevision(args.roleId, args.version));
-      if (action === 'snapshot') return specials.snapshot(args);
-      const result = await dispatch(action, args);
-      if (action === 'history' && withRecallLab && result.ok && (!args.room || args.room === 'desktop')) {
-        result.value.recallMessageIds = studio.recallLab.ids(args.roleId, 'desktop', result.value.messages);
-      }
-      return result;
-    } catch (error) {
-      if (Object.hasOwn(coreShareMethods, action) || Object.hasOwn(coreTurnMethods, action))
-        return {...failed(error), code: typeof error.code === 'string' ? error.code : 'CORE_TURN_FAILED'};
-      return {...failed(error), ...(typeof error.code === 'string' ? {code: error.code} : {})};
-    }
-  };
-}
-
-async function runIntegrationWindowCheck(candidateIdentity) {
-  if (candidatePhase) {
-    const {runDailyCandidateWindowCheck} = await import('../../tools/verify-daily-candidate.mjs');
-    await runDailyCandidateWindowCheck({
-      window,
-      studio,
-      pets,
-      profile,
-      phase: checkPhase,
-      identity: candidateIdentity,
-    });
-  } else if (coreSharePhase) {
-    const {runCoreShareWindowCheck} = await import('../../tools/verify-core-share-window.mjs');
-    await runCoreShareWindowCheck({window, studio, profile, phase: checkPhase});
-  } else if (coreTurnPhase) {
-    const {runCoreTurnWindowCheck} = await import('../../tools/verify-core-turn-window.mjs');
-    await runCoreTurnWindowCheck({window, studio, profile, phase: checkPhase});
-  } else if (checkPhase.startsWith('recall-lab')) {
-    const {runRecallWindowCheck} = await import('../../tools/verify-recall-window.mjs');
-    await runRecallWindowCheck({window, studio, profile, phase: checkPhase});
-  } else {
-    const {runWindowCheck} = await import('../../tools/verify-window.mjs');
-    await runWindowCheck({app, window, studio, pets, integration, profile, phase: checkPhase});
+function configurePreReadyElectron(root, hostProfile, env) {
+  if (!registeredSchemes.has(hostProfile.scheme)) {
+    protocol.registerSchemesAsPrivileged([
+      {scheme: hostProfile.scheme, privileges: {standard: true, secure: true, supportFetchAPI: true}},
+    ]);
+    registeredSchemes.add(hostProfile.scheme);
   }
-  app.quit();
+  app.setName(hostProfile.appName);
+  if (hostProfile.appUserModelId) app.setAppUserModelId(hostProfile.appUserModelId);
+  for (const option of ['disable-background-networking', 'disable-component-update', 'disable-sync', 'no-pings']) {
+    app.commandLine.appendSwitch(option);
+  }
+  if (hostProfile.runtime === 'trial') app.commandLine.appendSwitch('no-default-browser-check');
+  for (const option of ['remote-debugging-port', 'remote-debugging-pipe']) app.commandLine.removeSwitch(option);
+  const earlyWindowData = resolveEarlyWindowData({root, hostProfile, env});
+  if (earlyWindowData && hasNoSymlinkAncestor(earlyWindowData)) {
+    app.setPath('userData', earlyWindowData);
+    app.setPath('sessionData', earlyWindowData);
+  }
 }
 
-async function boot() {
-  const directory = path.join(profile.directory, 'library');
-  const file = path.join(directory, 'life.sqlite');
-  if (profile.archive && !fs.existsSync(file)) throw Error('未找到已核对的日用资料副本。');
-  fs.mkdirSync(directory, {recursive: true});
-  if (!fileIsLocal(directory) || (fs.existsSync(file) && (!fileIsLocal(file) || !fs.lstatSync(file).isFile())))
-    throw Error('请在整合版自身目录使用资料库。');
-  const checkedShare = withCoreShare ? preflightCoreShareLibrary(directory) : null;
-  const checkedCandidate = profile.candidate ? preflightDailyCandidate(directory) : null;
-  if (!withCoreShare && !profile.candidate && fs.existsSync(file)) {
-    const probe = inspectDatabase(file);
-    if (!probe.canOpen || probe.migrationRequired) throw Error('资料格式需要核对。整合版保持现有文件原样。');
+function isDirectLaunch(argv = process.argv) {
+  if (app.isPackaged) return true;
+  const entry = argv[1];
+  if (!entry) return false;
+  return samePath(entry, selfPath) || samePath(entry, defaultRoot);
+}
+
+export function startDesktopHost({
+  appRoot = defaultRoot,
+  argv = process.argv,
+  env = process.env,
+  edition = null,
+  createExtensions = null,
+  driver = null,
+  loadDriver = null,
+} = {}) {
+  if (started) throw Error('CoNest 桌面宿主已在运行，不可重复启动。');
+  started = true;
+  const root = path.resolve(appRoot);
+  const packageName = edition || readPackageName(root);
+  const hostProfile = resolveHostProfile({packageName, argv, env, isDefaultApp: process.defaultApp === true});
+  configurePreReadyElectron(root, hostProfile, env);
+
+  const spec = HOST_MODULES[hostProfile.runtime];
+  const hostFile = path.join(root, ...spec.segments);
+  if (!fs.existsSync(hostFile)) {
+    const reason = `当前安装包不包含 ${hostProfile.runtime} 启动宿主模块。`;
+    dialog.showErrorBox(hostProfile.displayName, reason);
+    app.exit(1);
+    return Promise.resolve();
   }
-  executionLock = acquireExecutionLock(directory);
-  if (withCoreShare && preflightCoreShareLibrary(directory) !== checkedShare)
-    throw Error('共享演练资料在取得执行权时发生变化。');
-  if (profile.candidate && JSON.stringify(preflightDailyCandidate(directory)) !== JSON.stringify(checkedCandidate))
-    throw Error('自用候选在取得执行权时发生变化。');
-  studio = new Studio({
-    directory,
-    vault: profile.candidate ? candidateVault : vault,
-    executionLock,
-    privateCandidate: profile.candidate ? candidateAuthority(directory, checkedCandidate) : undefined,
-    trackBoot: profile.candidate && checkedCandidate?.ready === true,
-    autoEnrollNewWithdrawals: !profile.archive,
-    model: profile.archive
-      ? async () => {
-          throw Error('历史副本仅供查阅。');
-        }
-      : withRecallLab
-        ? recallRehearsalModel
-        : rehearsalModel,
-    connectorFactory: () => {
-      throw Error('整合候选使用本地窗口。');
-    },
-  });
-  const {coreTurn, coreTurnScope, candidateIdentity} = await prepareProfileStudio(checkedShare);
-  integration = new IntegrationState(studio, {coreHome: profile.candidate});
-  if (!profile.archive && (profile.candidate || profile.name === 'rehearsal'))
-    homeAway = mountHomeAway(studio, integration, {power: powerMonitor});
-  if (!profile.archive && !studio.db.setting('safe.mode', null)?.active && integration.view().revision === 0)
-    integration.appearance({whale: true, revision: 0});
-  const webTarget = resolveWebTarget({
-    appRoot: root,
-    isPackaged: app.isPackaged,
-    hash: '#family',
-  });
-  installRendererSecurity({protocol, session, target: webTarget, net});
-  window = new BrowserWindow({
-    width: 1240,
-    height: 840,
-    minWidth: 920,
-    minHeight: 650,
-    show: false,
-    backgroundColor: '#f5f3ed',
-    title: buildWindowTitle(),
-    autoHideMenuBar: true,
-    webPreferences: createWebPreferences(path.join(root, 'desktop', 'preload.cjs')),
-  });
-  lockWindow(window, {allowedOrigin: webTarget.devOrigin});
-  if (coreShare)
-    window.webContents.on('render-process-gone', () => {
-      void coreShare.stop().catch(() => {});
-    });
-  pets = new DesktopPets(studio, window, root, {integrationState: integration});
-  // DesktopPets already fans the shared Studio change event out to both windows.
-  studio.on('turn:event', payload => {
-    if (window && !window.isDestroyed()) window.webContents.send('studio:turn-event', payload);
-  });
-  const dispatch = createCommandDispatcher({studio, dialog, window, bili: null});
-  ipcMain.handle(
-    'studio:command',
-    createIntegrationIpcHandler({
-      dispatch,
-      coreTurn,
-      coreTurnScope,
-      candidateIdentity,
-      allowedOrigin: webTarget.devOrigin,
+
+  return import(pathToFileURL(hostFile).href)
+    .then(mod => {
+      const start = mod[spec.starter];
+      if (typeof start !== 'function') throw Error(`宿主模块缺少入口函数 ${spec.starter}。`);
+      return start({root, hostProfile, argv, createExtensions, driver, loadDriver});
     })
-  );
-  window.on('closed', () => app.quit());
-  await window.loadURL(webTarget.url);
-  window.show();
-  if (checkPhase) await runIntegrationWindowCheck(candidateIdentity);
-}
-
-app.on('before-quit', shutdown);
-app.on('window-all-closed', () => app.quit());
-app.on('second-instance', () => {
-  if (window && !window.isDestroyed()) {
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
-  }
-});
-if (!app.requestSingleInstanceLock()) app.quit();
-else
-  app
-    .whenReady()
-    .then(boot)
     .catch(error => {
-      try {
-        fs.writeFileSync(diagnostic, String(error.stack || error), 'utf8');
-      } catch {}
-      try {
-        shutdown();
-      } catch {}
-      if (!profile.smoke) dialog.showErrorBox('共栖整合版启动未完成', String(error.message || error));
+      const reason = String(error?.message || error || '启动失败。').slice(0, 300);
+      if (hostProfile.verification) process.stderr.write(`宿主启动失败 ${reason}\n`);
+      else dialog.showErrorBox(hostProfile.displayName, reason);
       app.exit(1);
     });
+}
+
+if (isDirectLaunch(process.argv)) {
+  void startDesktopHost();
+}

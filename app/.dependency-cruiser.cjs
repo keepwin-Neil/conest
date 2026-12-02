@@ -24,8 +24,8 @@ module.exports = {
     },
     {
       name: 'desktop-no-tools-dependency',
-      severity: 'warn',
-      comment: 'Track remaining dynamic verification hooks from desktop/trial into ../tools.',
+      severity: 'error',
+      comment: 'Desktop hosts and trial runtime must never depend on ../tools; verification drivers invert control from tools/.',
       from: {path: '^(desktop|trial)/'},
       to: {path: '^\\.\\./tools/'},
     },

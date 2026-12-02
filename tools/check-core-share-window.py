@@ -40,7 +40,7 @@ def read_report(phase: str, profile: str) -> dict:
 def run_phase(profile: str, phase: str, env: dict[str, str], expected_exit: int) -> dict:
     report_path = OUTPUT / f'{phase}.json'
     report_path.unlink(missing_ok=True)
-    args = [str(EXE), str(ROOT / 'app'), f'--conest-profile={profile}', f'--integration-check={phase}']
+    args = [str(EXE), str(ROOT / 'tools' / 'run-host-verify.mjs'), f'--conest-profile={profile}', f'--integration-check={phase}']
     try:
         result = subprocess.run(args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150)

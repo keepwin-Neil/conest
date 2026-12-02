@@ -39,7 +39,7 @@ APP_META = {
     "version": VERSION,
     "private": True,
     "type": "module",
-    "main": "desktop/review-main.mjs",
+    "main": "desktop/main.mjs",
 }
 
 # The review list predates these current Studio imports. The production core
@@ -119,13 +119,13 @@ def wiring_pending(sources):
         if review.checked_path(REPO / name, missing=True) is not None:
             with review.opened_file(REPO / name) as file:
                 texts[name] = file.read().decode("utf-8-sig")
-    entry = texts.get("app/desktop/review-main.mjs", "")
+    entry = texts.get("app/desktop/host-profile.mjs", "")
     boot = "\n".join(text for name, text in texts.items() if not name.endswith("/friend-model.mjs"))
     pending = []
     if APP_META["name"] not in entry:
-        pending.append("review-main.mjs 尚未识别朋友版 manifest 名称")
-    if not any("./friend-model.mjs" in review.MODULE_REF.findall(text)
-               for name, text in texts.items() if not name.endswith("/friend-model.mjs")):
+        pending.append("host-profile.mjs 尚未识别朋友版 manifest 名称")
+    if not any(ref.endswith("/friend-model.mjs") for name, text in texts.items()
+               if not name.endswith("/friend-model.mjs") for ref in review.MODULE_REF.findall(text)):
         pending.append("尚未发现朋友版模型适配器导入")
     if PROFILE_ROOT not in boot:
         pending.append(f"尚未发现独立资料根 {PROFILE_ROOT}")

@@ -37,7 +37,7 @@ ZIP_NAME = f'CoNest-{VERSION}-friends-complete-win-x64.internal.zip'
 SHA_NAME = ZIP_NAME + '.sha256'
 APP_META = {'name': 'conest-friend-complete', 'productName': PRODUCT,
             'version': VERSION, 'private': True, 'type': 'module',
-            'main': 'desktop/friend-complete-main.mjs'}
+            'main': 'desktop/main.mjs'}
 PROFILE = r'%LOCALAPPDATA%\CoNestFriendTest\profile'
 WORLD_STAGE = PREVIEW / 'friends-world-stage/windows-x64'
 RECALL_STAGE = PREVIEW / 'friends-recall-stage'
@@ -52,7 +52,7 @@ NODE_DIGESTS = {
 WORLD_MEMBERS = frozenset('''ASSET-ATTRIBUTION.txt Cabin-World-LICENSE-NOTES.md
     Cabin-World-LICENSE.txt CoNestWorld.exe CoNestWorld.pck COPYRIGHT-Godot.txt LICENSE-Godot.txt'''.split())
 WORLD_TEMPLATE = 'd34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562'
-MORE_DESKTOP = '''friend-complete-main.mjs friend-extensions.mjs friend-voice.mjs
+MORE_DESKTOP = '''hosts/complete-extensions.mjs friend-extensions.mjs friend-voice.mjs
     friend-core-share.mjs friend-world.mjs friend-world-launch.mjs
     friend-qq.mjs friend-activities.mjs'''.split()
 IPC = '''turn-wire.mjs core-share.mjs core-share-control.mjs pairing-input.mjs friend-share-cli.mjs'''.split()
@@ -303,19 +303,23 @@ def read_project(path):
 
 
 def wiring():
-    main = read_project('app/desktop/friend-complete-main.mjs')
-    host = read_project('app/desktop/review-main.mjs')
+    entry = read_project('app/desktop/main.mjs')
+    host_profile = read_project('app/desktop/host-profile.mjs')
+    complete_ext = read_project('app/desktop/hosts/complete-extensions.mjs')
+    host = read_project('app/desktop/hosts/standard-host.mjs')
     profile = read_project('app/desktop/review-profile.mjs')
     extensions = read_project('app/desktop/friend-extensions.mjs')
-    joined = '\n'.join((main, host, extensions))
+    joined = '\n'.join((entry, host_profile, complete_ext, host, extensions))
     gates = []
-    if 'startReview' not in main or './review-main.mjs' not in main or 'createFriendExtensions' not in main:
-        gates.append('没有独立全装宿主入口和 startReview 接线')
-    if APP_META['name'] not in host or 'CoNestFriendTest' not in profile:
+    if ('startDesktopHost' not in entry or 'startStandardHost' not in host
+            or 'createCompleteFriendExtensions' not in complete_ext or 'createFriendExtensions' not in complete_ext):
+        gates.append('没有统一桌面宿主和全装扩展接线')
+    if APP_META['name'] not in host_profile or 'CoNestFriendTest' not in profile:
         gates.append('全装身份或朋友资料根尚未绑定')
     pending = []
+    refs = review.MODULE_REF.findall(joined)
     for module in ('friend-qq.mjs', 'friend-activities.mjs'):
-        if './' + module not in review.MODULE_REF.findall(joined):
+        if not any(ref.endswith('/' + module) for ref in refs):
             pending.append(f'{module} 尚未在全装宿主/扩展导入')
     linked_recall = 'createRecallEmbedder' in joined and 'execPath:' in joined and 'node.exe' in joined
     return gates, pending, linked_recall

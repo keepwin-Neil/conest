@@ -42,7 +42,7 @@ APP_META = {
     "version": VERSION,
     "private": True,
     "type": "module",
-    "main": "desktop/review-main.mjs",
+    "main": "desktop/main.mjs",
 }
 
 
@@ -160,7 +160,7 @@ review.third_party_index = license_index
 
 def wiring_pending():
     expected = {
-        f"app/{APP_META['main']}": (APP_META["name"], "CoNest.OriginTrial" if ORIGIN_TRIAL else "CoNest.CoreInitial" if CORE_EDITION else "CoNest.DailyCandidate" if DAILY else "CoNest.Standalone"),
+        "app/desktop/host-profile.mjs": (APP_META["name"], "CoNest.OriginTrial" if ORIGIN_TRIAL else "CoNest.CoreInitial" if CORE_EDITION else "CoNest.DailyCandidate" if DAILY else "CoNest.Standalone"),
         "app/desktop/review-profile.mjs": (
             f"const {'originalRootName' if ORIGIN_TRIAL else 'coreRootName' if CORE_EDITION else 'dailyRootName' if DAILY else 'standaloneRootName'} = '{PROFILE_ROOT}'",),
     }

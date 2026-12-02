@@ -44,7 +44,9 @@ export function integrationProfile(appRoot, argv) {
   const smoke = /^(?:verify-ui|daily-candidate-verify)-[a-f\d]{12}$/.test(name);
   const candidate = /^daily-candidate(?:-verify-[a-f\d]{12})?$/.test(name);
   if (
-    !['daily-copy', 'rehearsal', 'recall-lab', 'core-api-lab', 'core-share-lab', 'home'].includes(name) &&
+    !['daily-copy', 'readonly-recovery', 'rehearsal', 'recall-lab', 'core-api-lab', 'core-share-lab', 'home'].includes(
+      name
+    ) &&
     !smoke &&
     !candidate
   )
@@ -54,7 +56,7 @@ export function integrationProfile(appRoot, argv) {
   const real = fs.realpathSync.native(directory);
   if (path.normalize(real).toLowerCase() !== path.normalize(directory).toLowerCase())
     throw Error('整合版资料须位于自身目录。');
-  return {name, directory, archive: name === 'daily-copy', smoke, candidate};
+  return {name, directory, archive: name === 'daily-copy' || name === 'readonly-recovery', smoke, candidate};
 }
 
 const candidateCommands = new Set([

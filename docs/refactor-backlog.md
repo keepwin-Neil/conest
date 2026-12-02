@@ -73,10 +73,14 @@
 
 > **阶段目标**：消除 4 套桌面入口、23 个历史阶段补丁壳、3 套对话回合接口、9 条 `desktop-no-tools-dependency` 警告，并在 Vue 3 透明桌宠就绪后移除冗余桌宠栈。
 
-- [ ] **CONSOL-01：合并 4 套桌面入口与 23 个历史阶段外壳 → 1 套 `main.mjs` + `Capabilities`**
-  - **现状问题**：`app/desktop/main.mjs`、`review-main.mjs`、`friend-complete-main.mjs`、`app/trial/main.mjs` 四套入口并存，外加 `review-*` / `friend-*` / `integration-*` / `original-trial-*` / `daily-candidate.mjs` 共 23 个历史阶段壳文件，以及 9 条 `desktop -> ../tools/verify-*.mjs` 依赖警告。
-  - **落地动作**：提炼统一的 `Profile / Capabilities` 模型（`standard`、`rehearsal`、`readonly-recovery`），收敛启动流程与窗口壳；把验证脚本改为反向测试驱动（由 `tools/` 启动应用，而非 `desktop/` 反向 `import ../tools/`）。
-  - **验收标准**：桌面入口收敛为 1 个；`desktop-no-tools-dependency` 警告清零并升级为 `error`；所有启动模式与恢复安全测试全绿。
+- [x] **CONSOL-01：合并 4 套桌面入口与历史阶段外壳 → 1 套 `main.mjs` + `Capabilities`**
+  - **现状问题**：`app/desktop/main.mjs`、`review-main.mjs`、`friend-complete-main.mjs`、`app/trial/main.mjs` 四套入口并存，以及 7 条剩余 `desktop/trial -> ../tools/verify-*.mjs` 依赖警告。
+  - **落地动作**：
+    - 提炼纯 ESM 声明式配置 `app/desktop/host-profile.mjs`（零 Electron 依赖，覆盖 `standard` / `rehearsal` / `readonly-recovery` / `review` / `friend` / `friend-complete` / `standalone` / `daily` / `core-edition` / `origin-trial` / `trial` 全档位与 `capabilities`、`resolveEarlyWindowData`）；
+    - 将 4 套桌面入口收敛为单一 `app/desktop/main.mjs`（`startDesktopHost`，同步完成协议注册、AppUserModelId、安全开关与早期 `userData` 绑定，再按 `runtime` 路由至 `desktop/hosts/standard-host.mjs`、`desktop/hosts/rehearsal-host.mjs`、`trial/host.mjs` 与可选 `desktop/hosts/complete-extensions.mjs`），删除 `review-main.mjs`、`friend-complete-main.mjs`、`trial/main.mjs`；
+    - 实窗验收全部改为控制反转（IoC）：新增 `tools/run-host-verify.mjs` 由 `tools/` 主动导入 `../app/desktop/main.mjs` 并注入 `loadDriver`，彻底消除 `app/desktop/` 与 `app/trial/` 对 `../tools/` 的全部反向依赖，将 `desktop-no-tools-dependency` 从 `warn` 升级为 `error`（全仓库 `depcruise` 达成 **0 errors, 0 warnings**）；
+    - 同步更新 `app/package.json`、5 个历史打包白名单与实窗验收脚本，新增 `app/test/host-profile.test.mjs`。
+  - **验收标准**：桌面入口收敛为 1 个；`desktop-no-tools-dependency` 警告清零并升级为 `error`；所有启动模式、恢复安全测试与打包校验全绿。
 
 - [ ] **CONSOL-02：收敛 3 套对话/回合提交 API → 统一 `TurnService`**
   - **现状问题**：`chat.send`、`core.turn.*`、`review.turn.*` 与 `private.draft.*` 并行维护各自的校验与读取逻辑。

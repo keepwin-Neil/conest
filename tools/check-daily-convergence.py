@@ -42,7 +42,7 @@ def main():
         tomorrow = datetime.now(zone).date() + timedelta(days=1)
         wall = datetime.combine(tomorrow, time(8, 29, 45), zone)
         (fixture / 'core-clock.json').write_text(json.dumps({'start': round(wall.timestamp() * 1000)}), encoding='utf-8')
-    cli = [str(ROOT / 'runtime/CohabitStudio.exe'), str(ROOT / 'app/desktop/review-main.mjs'), '--no-proxy-server']
+    cli = [str(ROOT / 'runtime/CohabitStudio.exe'), str(ROOT / 'tools/run-host-verify.mjs'), '--no-proxy-server']
     reports = []
     for phase in ('first', 'reopen'):
         marker = fixture / (phase + '.json')

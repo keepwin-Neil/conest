@@ -50,7 +50,7 @@ def launch(staged_app, profile, phase, logs):
         'CONEST_REVIEW_VERIFY': '1', 'CONEST_FRIEND_POLISH_PHASE': phase,
         'ELECTRON_ENABLE_LOGGING': '1',
     }
-    command = [str(target), str(staged_app)]
+    command = [str(target), str(ROOT / 'tools' / 'run-host-verify.mjs'), f'--app-root={staged_app}']
     logfile = logs / (phase + '.log')
     with logfile.open('wb') as log:
         result = subprocess.run(command, cwd=staged_app, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=45)

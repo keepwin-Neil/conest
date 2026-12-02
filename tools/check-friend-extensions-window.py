@@ -18,12 +18,14 @@ loader.loader.exec_module(polish)
 
 BASE_OVERLAY = (
     'core/safe-mode.mjs',
-    'desktop/review-main.mjs',
+    'desktop/main.mjs',
+    'desktop/host-profile.mjs',
+    'desktop/hosts/standard-host.mjs',
     'desktop/review-policy.mjs',
     'ui/app.js', 'ui/home-theme.css', 'ui/review.css',
 )
 EXTENSION_OVERLAY = (
-    'desktop/friend-complete-main.mjs',
+    'desktop/hosts/complete-extensions.mjs',
     'desktop/friend-extensions.mjs',
     'desktop/friend-core-share.mjs',
     'desktop/friend-voice.mjs',
@@ -94,7 +96,7 @@ def main():
         manifest = app / 'package.json'
         metadata = json.loads(manifest.read_text(encoding='utf-8'))
         metadata['name'] = 'conest-friend-complete'
-        metadata['main'] = 'desktop/friend-complete-main.mjs'
+        metadata['main'] = 'desktop/main.mjs'
         manifest.write_text(json.dumps(metadata)+'\n', encoding='utf-8')
         initial = polish.launch(app, combined, 'extension-first', result)
         reopened = polish.launch(app, combined, 'extension-reopen', result)

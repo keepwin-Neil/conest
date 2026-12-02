@@ -22,7 +22,7 @@ def run_phase(profile, phase, env):
     report = OUTPUT / f'{phase}.json'
     report.unlink(missing_ok=True)
     with log.open('wb') as stream:
-        code = subprocess.run([str(EXE), str(ROOT/'app'), f'--conest-profile={profile}',
+        code = subprocess.run([str(EXE), str(ROOT/'tools'/'run-host-verify.mjs'), f'--conest-profile={profile}',
                                f'--integration-check={phase}'], cwd=ROOT, env=env,
                               stdin=subprocess.DEVNULL, stdout=stream, stderr=stream, timeout=75).returncode
     if code or not report.is_file():

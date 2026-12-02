@@ -56,7 +56,7 @@ APP_META = {
     "version": VERSION,
     "private": True,
     "type": "module",
-    "main": "desktop/review-main.mjs",
+    "main": "desktop/main.mjs",
 }
 
 
@@ -94,7 +94,8 @@ CORE = (
     "life-service.mjs", "life-memory.mjs", "life-state.mjs", "life-days.mjs",
 )
 DESKTOP = """
-    review-main.mjs review-profile.mjs review-policy.mjs review-recovery.mjs window-shell.mjs home-away-host.mjs
+    main.mjs host-profile.mjs hosts/standard-host.mjs
+    review-profile.mjs review-policy.mjs review-recovery.mjs window-shell.mjs home-away-host.mjs
     preload.cjs commands.mjs ipc/catalog.mjs ipc/registry.mjs commands/conversation.mjs commands/social.mjs
     commands/runtime-model.mjs commands/home-plugins.mjs commands/study-bili.mjs
     credential-vault.mjs pets.mjs pet-policy.mjs pet-preload.cjs
@@ -243,14 +244,6 @@ def check_project_text(sources):
             raise BuildError(f"{name} 未列出入口 {EXE_NAME}")
         if suffix in {".mjs", ".cjs", ".js"}:
             for specifier in MODULE_REF.findall(text):
-                if (name == "app/desktop/review-main.mjs" and specifier == "../../tools/verify-review-window.mjs"
-                        and text.count(specifier) == 1
-                        and "const verification = process.defaultApp === true &&" in text
-                        and "if (!verification) return null;" in text
-                        and "const verifyRoot = verificationRoot();" in text
-                        and f"const driver = verifyRoot ? await import('{specifier}') : null;" in text):
-                    # The packaged Electron runtime excludes default_app and the source-only acceptance driver.
-                    continue
                 if specifier.startswith(("./", "../")):
                     target = posixpath.normpath(posixpath.join(posixpath.dirname(name), specifier))
                     if target not in by_source:

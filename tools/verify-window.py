@@ -19,7 +19,7 @@ VERIFY_LOGS = PROFILES / 'verify-logs'
 
 
 def run(profile: str, phase: str):
-    argv = [str(EXE), str(ROOT / 'app'), f'--conest-profile={profile}', f'--integration-check={phase}']
+    argv = [str(EXE), str(ROOT / 'tools' / 'run-host-verify.mjs'), f'--conest-profile={profile}', f'--integration-check={phase}']
     with (VERIFY_LOGS / f'{profile}-{phase}.log').open('wb') as log:
         return subprocess.run(argv, cwd=ROOT, env=ENV, stdin=subprocess.DEVNULL,
                               stdout=log, stderr=log, timeout=32).returncode

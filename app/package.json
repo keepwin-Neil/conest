@@ -8,9 +8,11 @@
   "description": "CoNest 共栖：本地优先的多角色 AI 小家，独立身份、私有记忆与共同纪事；QQ 为可选接入。",
   "scripts": {
     "start": "electron .",
+    "start:standard": "electron . --conest-profile=standard",
     "start:rehearsal": "electron . --conest-profile=rehearsal",
     "start:candidate": "electron . --conest-profile=daily-candidate",
-    "start:review": "electron desktop/review-main.mjs",
+    "start:review": "electron . --conest-profile=review",
+    "start:trial": "electron . --conest-profile=trial",
     "start:recall": "electron . --conest-profile=recall-lab",
     "start:core-api": "electron . --conest-profile=core-api-lab",
     "start:core-share": "electron . --conest-profile=core-share-lab",
