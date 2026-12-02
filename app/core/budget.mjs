@@ -64,7 +64,7 @@ const integer = (value, label, max = 1e12) => {
   return value;
 };
 const amount = input => Object.fromEntries(metrics.map(k => [k, integer(input?.[k] ?? 0, k)]));
-export function normalizeBudgetPolicy(input) {
+function normalizeBudgetPolicy(input) {
   if (!input || !['limited', 'amount'].includes(input.mode) || typeof input.automatic !== 'boolean')
     throw error('BUDGET_MODE', '请选择限量或金额预留模式，并明确是否开启自动回复');
   const mode = input.mode,

@@ -22,14 +22,14 @@ export const exactFields = (record, fields) =>
 export const failure = (id, error) => ({id, ok: false, error: {code: error.code, message: error.message}});
 export const validId = value =>
   typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[^A-Za-z0-9._:-]/u.test(value);
-export const validRequestId = value => validId(value) || (Number.isSafeInteger(value) && value >= 0);
+const validRequestId = value => validId(value) || (Number.isSafeInteger(value) && value >= 0);
 
 const methods = new Map([
   ['turn.submit', 'submit'],
   ['turn.status', 'status'],
   ['turn.read', 'read'],
 ]);
-export const isTurnMethod = method => methods.has(method);
+const isTurnMethod = method => methods.has(method);
 const methodNotAllowed = () => new LocalError('METHOD_NOT_ALLOWED', '仅接受 turn.submit、turn.status 和 turn.read。');
 const turnFailure = () => new LocalError('TURN_ERROR', '核心回合请求未完成。');
 const unbound = () => new LocalError('TURN_UNBOUND', '宿主尚未绑定回合接口。');

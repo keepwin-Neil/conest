@@ -116,7 +116,7 @@ const fail = (code, message) => ({ok: false, code, error: message});
 const unlabeled = () => fail('REVIEW_COMMAND', '评审版入口未开放此命令。');
 const argumentError = () => fail('REVIEW_ARGUMENTS', '请求参数有误，请刷新后再试。');
 
-export function reviewArguments(args) {
+function reviewArguments(args) {
   return (
     args !== null &&
     typeof args === 'object' &&

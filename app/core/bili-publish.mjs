@@ -33,7 +33,7 @@ const descriptions = {
   expired: '预览已过期，需要重新准备。',
 };
 
-export function publishInput({kind, text, atMs = null}) {
+function publishInput({kind, text, atMs = null}) {
   if (!['comment', 'danmaku'].includes(kind)) throw Error('请选择顶层评论或弹幕。');
   if (
     typeof text !== 'string' ||

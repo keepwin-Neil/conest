@@ -24,7 +24,7 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 export const uid = () => randomUUID();
-export const day = (now = Date.now()) => new Date(now + 28800000).toISOString().slice(0, 10);
+const day = (now = Date.now()) => new Date(now + 28800000).toISOString().slice(0, 10);
 export const text = (v, n = 8000) =>
   String(v ?? '')
     .trim()

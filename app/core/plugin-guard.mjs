@@ -226,5 +226,3 @@ export class PluginGuard {
     this.pending.clear();
   }
 }
-
-export {STATE as PLUGIN_GUARD_STATE};

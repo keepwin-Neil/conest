@@ -21,7 +21,7 @@ import {TURN_SCHEMA_SQL, TURN_TABLE_COLUMNS, migrateTurnOrder, turnOrderStatus} 
 
 export const SCHEMA_VERSION = 12;
 export const APP_VERSION = '0.27.0';
-export const V1_TABLE_COLUMNS = Object.freeze({
+const V1_TABLE_COLUMNS = Object.freeze({
   roles: ['id', 'name', 'persona', 'color', 'daily_limit', 'created'],
   messages: ['id', 'role_id', 'room', 'speaker', 'content', 'source', 'external_id', 'created'],
   attachments: ['id', 'message_id', 'role_id', 'kind', 'url', 'speaker'],
@@ -32,16 +32,16 @@ export const V1_TABLE_COLUMNS = Object.freeze({
   settings: ['key', 'value'],
   outgoing: ['id', 'account_id', 'room', 'content', 'state', 'receipt', 'created'],
 });
-export const V2_TABLE_COLUMNS = Object.freeze({...V1_TABLE_COLUMNS, ...MODEL_TABLE_COLUMNS});
-export const V3_TABLE_COLUMNS = Object.freeze({...V2_TABLE_COLUMNS, ...MEMORY_TABLE_COLUMNS});
-export const V4_TABLE_COLUMNS = Object.freeze({...V3_TABLE_COLUMNS, ...RUNTIME_TABLE_COLUMNS});
-export const V5_TABLE_COLUMNS = Object.freeze({...V4_TABLE_COLUMNS, ...TURN_TABLE_COLUMNS});
-export const V6_TABLE_COLUMNS = Object.freeze({...V5_TABLE_COLUMNS, ...GROUP_TABLE_COLUMNS});
-export const V7_TABLE_COLUMNS = Object.freeze({...V6_TABLE_COLUMNS, ...SIMULATION_TABLE_COLUMNS});
-export const V8_TABLE_COLUMNS = Object.freeze({...V7_TABLE_COLUMNS, ...REPAIR_TABLE_COLUMNS});
-export const V9_TABLE_COLUMNS = Object.freeze({...V8_TABLE_COLUMNS, ...WITHDRAWAL_TABLE_COLUMNS});
-export const V10_TABLE_COLUMNS = Object.freeze({...V9_TABLE_COLUMNS, ...PLAN_COLUMNS});
-export const V11_TABLE_COLUMNS = Object.freeze({...V10_TABLE_COLUMNS, ...DRAFT_COLUMNS});
+const V2_TABLE_COLUMNS = Object.freeze({...V1_TABLE_COLUMNS, ...MODEL_TABLE_COLUMNS});
+const V3_TABLE_COLUMNS = Object.freeze({...V2_TABLE_COLUMNS, ...MEMORY_TABLE_COLUMNS});
+const V4_TABLE_COLUMNS = Object.freeze({...V3_TABLE_COLUMNS, ...RUNTIME_TABLE_COLUMNS});
+const V5_TABLE_COLUMNS = Object.freeze({...V4_TABLE_COLUMNS, ...TURN_TABLE_COLUMNS});
+const V6_TABLE_COLUMNS = Object.freeze({...V5_TABLE_COLUMNS, ...GROUP_TABLE_COLUMNS});
+const V7_TABLE_COLUMNS = Object.freeze({...V6_TABLE_COLUMNS, ...SIMULATION_TABLE_COLUMNS});
+const V8_TABLE_COLUMNS = Object.freeze({...V7_TABLE_COLUMNS, ...REPAIR_TABLE_COLUMNS});
+const V9_TABLE_COLUMNS = Object.freeze({...V8_TABLE_COLUMNS, ...WITHDRAWAL_TABLE_COLUMNS});
+const V10_TABLE_COLUMNS = Object.freeze({...V9_TABLE_COLUMNS, ...PLAN_COLUMNS});
+const V11_TABLE_COLUMNS = Object.freeze({...V10_TABLE_COLUMNS, ...DRAFT_COLUMNS});
 export const TABLE_COLUMNS = Object.freeze({...V11_TABLE_COLUMNS, ...FAMILY_COLUMNS});
 export const INITIAL_SCHEMA = `
 CREATE TABLE roles(id TEXT PRIMARY KEY,name TEXT NOT NULL,persona TEXT NOT NULL,color TEXT NOT NULL,daily_limit INTEGER NOT NULL,created INTEGER NOT NULL);
@@ -176,7 +176,7 @@ function expectedSignature(version) {
   }
   return supportedSignatures.get(version);
 }
-export function checkVersion(db) {
+function checkVersion(db) {
   const version = databaseVersion(db);
   if (version > SCHEMA_VERSION)
     throw databaseError(

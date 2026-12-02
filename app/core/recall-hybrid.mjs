@@ -130,7 +130,7 @@ function detailsSupported(required, body) {
   );
 }
 
-export function isMemoryStatement(row) {
+function isMemoryStatement(row) {
   const claim = row.memory.claim;
   return (
     row.kind === 'personal' &&

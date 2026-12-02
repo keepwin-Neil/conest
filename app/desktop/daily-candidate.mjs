@@ -121,7 +121,7 @@ export const candidateVault = Object.freeze({
   },
 });
 
-export async function dailyCandidateModel(request) {
+async function dailyCandidateModel(request) {
   request.signal?.throwIfAborted();
   for (const message of request.messages)
     if (Array.isArray(message.content) && message.content.some(part => part.type !== 'text')) throw unavailable();

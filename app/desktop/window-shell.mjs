@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-export const BASE_UI_FILES = Object.freeze([
+const BASE_UI_FILES = Object.freeze([
   'index.html',
   'app.js',
   'views/chat.js',
@@ -47,7 +47,7 @@ export const REVIEW_EXTRA_UI_FILES = Object.freeze([
   'review-recovery.css',
 ]);
 
-export const MEDIA_TYPES = new Map([
+const MEDIA_TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'],
@@ -55,7 +55,7 @@ export const MEDIA_TYPES = new Map([
   ['.png', 'image/png'],
 ]);
 
-export const APP_CSP =
+const APP_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
   "connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
@@ -92,7 +92,7 @@ export function lockWindow(win, {hardened = false} = {}) {
   }
 }
 
-export function resolveAppResource(url, method, filesMap) {
+function resolveAppResource(url, method, filesMap) {
   if (method !== 'GET') return null;
   try {
     const parsed = new URL(url);

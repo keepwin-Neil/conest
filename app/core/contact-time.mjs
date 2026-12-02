@@ -1,5 +1,5 @@
 const cache = new Map();
-export function zoneName(value) {
+function zoneName(value) {
   if (
     typeof value !== 'string' ||
     value.length > 80 ||

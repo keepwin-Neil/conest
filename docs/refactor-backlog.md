@@ -19,19 +19,19 @@
   - **落地动作**：支持通过显式开发环境变量（仅限 `127.0.0.1` 本地端口）加载 Vite dev server，并仅在开发态按需放行 localhost HMR CSP；生产态严格加载 `app/web/dist/`（或过渡期回退 `app/ui/`），保持 `connect-src 'none'` 与零 Node 暴露。
   - **验收标准**：`window-shell` 单测覆盖 dev/prod CSP 差异、禁止非 localhost URL、生产态绝不放宽 CSP。
 
-- [ ] **MODEL-01：修复 `app/core/model.mjs` 提交前吞错并增加可选流式输出通道**
+- [x] **MODEL-01：修复 `app/core/model.mjs` 提交前吞错并增加可选流式输出通道**
   - **现状问题**：
     1. `app/core/model.mjs:86-96` 的 `catch {}` 把真实错误（`请先在设置里配置模型`、`远程模型请使用 HTTPS`、URL 非法、序列化异常）全部吞成泛化的 `模型请求在提交前未通过本地检查`。
     2. `app/core/model.mjs:79` 硬编码 `stream: false`，前端只能死等整段回复生成。
-  - **落地动作**：保留 `ModelCallError('LOCAL_NOT_SUBMITTED', ...)` 错误码，同时透传真实可读原因；在 `complete()` 增加可选 `onDelta` SSE 流式解析通道（仍严格遵守取消信号、超时、重定向禁止与落盘前核对，未知结果不自动重试）。
-  - **验收标准**：新增单测验证各类提交前校验错误消息准确透传，且 SSE 流式分片、取消与错误回退测试全绿。
+  - **落地动作**：保留 `ModelCallError('LOCAL_NOT_SUBMITTED', ...)` 错误码，同时透传真实可读原因（并对报错中意外出现的凭证脱敏）；在 `complete()` 增加可选 `onDelta` SSE 流式解析通道（支持跨分片 UTF-8/CRLF、跨分片凭证防泄漏回溯缓存、JSON 回退、取消/超时清理与未知结果不自动重试）。
+  - **验收标准**：新增 `app/test/model-complete.test.mjs` 10 个单测验证各类提交前校验错误消息准确透传，且 SSE 流式分片、凭证防泄漏、取消、超时与错误回退测试全绿。
 
-- [ ] **DEBT-01：清理剩余硬编码个人路径、补全 CI 门禁与清理无用后端导出**（4 项已完成 3 项，仅剩 Knip 死导出清理）
+- [x] **DEBT-01：清理剩余硬编码个人路径、补全 CI 门禁与清理无用后端导出**（4/4 已全部完成）
   - **进展**：
     - [x] `tools/verify-continuity.mjs` 与 `tools/verify-review-window.mjs` 移除硬编码 `E:\` / `共栖_整合版` 路径
     - [x] `.github/workflows/ci.yml` 补全 `npm run format:check` 与 `package-friend-complete.py --plan`
     - [x] 拆分 `app/core/turn-repair-state.mjs :: explainTurnIssue`（原 CC=70），消除全库最后一个 CC ≥ 60 函数
-    - [ ] 清理 Knip 检出的无外部引用后端死导出（含部分 `V1..V11_TABLE_COLUMNS`）
+    - [x] 清理 18 个后端模块中 33 处无外部引用的死导出（含 `V1..V11_TABLE_COLUMNS`、`checkVersion` 等）
   - **验收标准**：全仓库业务/验证脚本零硬编码个人盘符路径；全库 JS max CC < 60；CI 覆盖格式/Lint/架构/测试/Python 全链路；无用后端导出清零。
 
 ---

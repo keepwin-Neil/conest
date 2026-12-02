@@ -190,5 +190,3 @@ export function autoSafeModeIfNeeded(store) {
   if (crashes >= THRESHOLD) return enterSafeMode(store, '连续 ' + crashes + ' 次异常退出');
   return safeModeStatus(store);
 }
-
-export {THRESHOLD as SAFE_MODE_CRASH_THRESHOLD};

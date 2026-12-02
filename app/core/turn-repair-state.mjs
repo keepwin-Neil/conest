@@ -54,7 +54,7 @@ export function repairLibraryId(db) {
     return null;
   }
 }
-export function rawTurnIssues(db, {roleId = null, room = null} = {}) {
+function rawTurnIssues(db, {roleId = null, room = null} = {}) {
   return db
     .prepare(
       "SELECT tm.message_id AS messageId,tm.task_id AS retryTaskId,t.role_id AS roleId,t.room,t.scene_id AS sceneId,t.parent_id AS parentTaskId FROM runtime_tasks t JOIN task_messages tm ON tm.message_id=t.input_id AND tm.task_id=t.id WHERE t.source='retry_send' AND (? IS NULL OR t.role_id=?) AND (? IS NULL OR t.room=?) ORDER BY tm.message_id"

@@ -4,7 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import {imageType, validateStaticImage} from '../core/media.mjs';
 
-export const PORTRAIT_PREFIX = 'conest.avatar.v1.';
+const PORTRAIT_PREFIX = 'conest.avatar.v1.';
 const ROLE_PREFIX = PORTRAIT_PREFIX + 'role:';
 const BRAND_KEY = PORTRAIT_PREFIX + 'brand';
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;

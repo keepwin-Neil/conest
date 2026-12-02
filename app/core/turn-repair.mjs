@@ -18,7 +18,7 @@ import {
 const fail = (code, message) => {
   throw Object.assign(Error(message), {code});
 };
-export function makeTurnRepairPlan(db) {
+function makeTurnRepairPlan(db) {
   if (!repairTablesAvailable(db)) fail('TURN_REPAIR_SCHEMA', '请先通过备份升级资料格式');
   const libraryId = repairLibraryId(db),
     state = turnRepairState(db);

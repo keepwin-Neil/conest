@@ -10,7 +10,7 @@ import {transaction} from '../core/role-models.mjs';
 import {enrollmentSetting} from '../core/withdrawal-ledger.mjs';
 
 export const PROFILE_ROOT = 'CoNestFriendTrial';
-export const TRIAL_VERSION = '0.1.0';
+const TRIAL_VERSION = '0.1.0';
 const markerName = 'friend-trial-profile.json';
 const profileKey = 'friendTrial.profile.v1';
 const createdAtRole = '小鲸鱼';

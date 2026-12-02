@@ -2,14 +2,7 @@ import {createHash} from 'node:crypto';
 import {outcomeLabel} from './model-outcome.mjs';
 
 export const MEMORY_KINDS = Object.freeze(['observation', 'external', 'inference', 'fiction']);
-export const OPERATION_STATES = Object.freeze([
-  'proposed',
-  'authorized',
-  'submitted',
-  'succeeded',
-  'failed',
-  'unknown',
-]);
+const OPERATION_STATES = Object.freeze(['proposed', 'authorized', 'submitted', 'succeeded', 'failed', 'unknown']);
 const clean = (value, max = 1600) =>
   String(value ?? '')
     .trim()

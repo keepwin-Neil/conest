@@ -1,7 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import path from 'node:path';
 
-export const biliHome = 'https://www.bilibili.com/';
+const biliHome = 'https://www.bilibili.com/';
 export function siteUrl(value) {
   if (typeof value !== 'string' || value.length > 4096) return null;
   try {
