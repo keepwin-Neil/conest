@@ -178,28 +178,30 @@ async function renderGifStoryboardWithSharp(buffer, timeline, signal) {
     .png({compressionLevel: 9})
     .toBuffer();
 }
-export async function prepareImage(buffer, {ffmpeg = 'ffmpeg', signal} = {}) {
-  if (buffer.length > 10 * 1024 * 1024) throw new Error('单张图片请控制在10MB以内');
-  const type = imageType(buffer);
-  if (type !== 'gif') {
-    await validateStaticImage(buffer, type);
-    signal?.throwIfAborted();
-    return {url: 'data:image/' + type + ';base64,' + buffer.toString('base64'), note: '静态图片'};
+async function renderGifStoryboard(buffer, timeline, {ffmpeg, signal}) {
+  const customFfmpeg = typeof ffmpeg === 'string' && ffmpeg.trim() && ffmpeg.trim() !== 'ffmpeg';
+  if (!customFfmpeg) {
+    try {
+      const png = await renderGifStoryboardWithSharp(buffer, timeline, signal);
+      if (!png || png.length > 6 * 1024 * 1024) throw new Error('没有生成可用的动图画面');
+      return png;
+    } catch (sharpError) {
+      if (signal?.aborted) throw new Error('媒体处理已停止');
+      throw new Error('图片转换失败，未假装完成识别', {cause: sharpError});
+    }
   }
-  const timeline = gifTimeline(buffer),
-    n = timeline.selected.length,
+  const n = timeline.selected.length,
     columns = Math.min(3, n),
     rows = Math.ceil(n / columns);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cohabit-gif-')),
     input = path.join(dir, 'input.gif'),
     output = path.join(dir, 'storyboard.png');
   try {
-    let png;
     try {
       fs.writeFileSync(input, buffer);
       const select = timeline.selected.map(f => 'eq(n\\,' + f.index + ')').join('+');
       await run(
-        ffmpeg,
+        ffmpeg.trim(),
         [
           '-hide_banner',
           '-nostdin',
@@ -227,23 +229,18 @@ export async function prepareImage(buffer, {ffmpeg = 'ffmpeg', signal} = {}) {
       );
       if (!fs.existsSync(output) || fs.statSync(output).size > 6 * 1024 * 1024)
         throw new Error('没有生成可用的动图画面');
-      png = fs.readFileSync(output);
+      return fs.readFileSync(output);
     } catch (error) {
       if (error?.code !== 'FFMPEG_NOT_FOUND') throw error;
       try {
-        png = await renderGifStoryboardWithSharp(buffer, timeline, signal);
+        const png = await renderGifStoryboardWithSharp(buffer, timeline, signal);
+        if (!png || png.length > 6 * 1024 * 1024) throw new Error('没有生成可用的动图画面');
+        return png;
       } catch (sharpError) {
         if (signal?.aborted) throw new Error('媒体处理已停止');
         throw new Error('图片转换失败，未假装完成识别', {cause: sharpError});
       }
-      if (!png || png.length > 6 * 1024 * 1024) throw new Error('没有生成可用的动图画面');
     }
-    const coverage = n === timeline.frames ? '全部' + n + '帧' : '抽取的' + n + '帧';
-    return {
-      url: 'data:image/png;base64,' + png.toString('base64'),
-      note: `GIF多帧观察，原图${timeline.frames}帧，时长${timeline.duration.toFixed(2)}秒。按从左到右、从上到下的顺序拼接${coverage}，时间点为${timeline.selected.map(f => f.at.toFixed(2) + '秒').join('、')}。请依据所附画面描述变化。`,
-      timeline,
-    };
   } finally {
     for (const f of [input, output])
       try {
@@ -253,6 +250,25 @@ export async function prepareImage(buffer, {ffmpeg = 'ffmpeg', signal} = {}) {
       fs.rmdirSync(dir);
     } catch {}
   }
+}
+
+export async function prepareImage(buffer, {ffmpeg = 'ffmpeg', signal} = {}) {
+  if (buffer.length > 10 * 1024 * 1024) throw new Error('单张图片请控制在10MB以内');
+  const type = imageType(buffer);
+  if (type !== 'gif') {
+    await validateStaticImage(buffer, type);
+    signal?.throwIfAborted();
+    return {url: 'data:image/' + type + ';base64,' + buffer.toString('base64'), note: '静态图片'};
+  }
+  const timeline = gifTimeline(buffer),
+    n = timeline.selected.length;
+  const png = await renderGifStoryboard(buffer, timeline, {ffmpeg, signal});
+  const coverage = n === timeline.frames ? '全部' + n + '帧' : '抽取的' + n + '帧';
+  return {
+    url: 'data:image/png;base64,' + png.toString('base64'),
+    note: `GIF多帧观察，原图${timeline.frames}帧，时长${timeline.duration.toFixed(2)}秒。按从左到右、从上到下的顺序拼接${coverage}，时间点为${timeline.selected.map(f => f.at.toFixed(2) + '秒').join('、')}。请依据所附画面描述变化。`,
+    timeline,
+  };
 }
 const privateIP = address =>
   /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address) || address.includes(':');

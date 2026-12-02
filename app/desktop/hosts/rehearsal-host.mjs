@@ -21,7 +21,9 @@ import {
 } from '../daily-candidate.mjs';
 import {assertSafeModeCommand} from '../../core/safe-mode.mjs';
 import {RecallLab} from '../../core/recall-lab.mjs';
-import {createRecallEmbedder} from '../../core/recall-embedding.mjs';
+import {createAdapterRegistry, createUnavailableAdapter} from '../adapters/index.mjs';
+import {createMediaAdapter} from '../adapters/media-adapter.mjs';
+import {createRecallAdapter} from '../adapters/recall-adapter.mjs';
 import {prepareRecallLab, recallRehearsalModel} from '../integration-recall.mjs';
 import {prepareCoreTurnLab, bindCoreTurnLab, describeCoreTurnLab} from '../integration-core-turn.mjs';
 import {preflightCoreShareLibrary, prepareCoreShareLab, createCoreShareControl} from '../integration-core-share.mjs';
@@ -114,10 +116,12 @@ function createRehearsalIpcHandler({
   coreTurn,
   coreTurnScope,
   candidateIdentity,
+  adapters,
   allowedOrigin,
 }) {
   const projection = () => ({...integration.view(), whale: integration.appearance().whale});
   const specials = Object.assign(Object.create(null), {
+    'adapters.health': () => ok(adapters.health()),
     'integration.view': () => ok(projection()),
     'integration.move': args => {
       integration.move(args);
@@ -152,6 +156,7 @@ function createRehearsalIpcHandler({
           coreTurn: coreTurnScope,
           coreShare: !!coreShare,
           homeAway: homeAway?.status() ?? null,
+          adapters: adapters.health(),
         },
       }),
   });
@@ -250,7 +255,7 @@ export function startRehearsalHost({root, argv = process.argv, driver = null, lo
     }
   }
 
-  async function prepareProfileStudio(checkedShare) {
+  async function prepareProfileStudio(checkedShare, adapters) {
     let coreTurn = null,
       coreTurnScope = null,
       candidateIdentity = null;
@@ -258,7 +263,9 @@ export function startRehearsalHost({root, argv = process.argv, driver = null, lo
       const fish = prepareDailyCandidate(studio).members.find(member => member.key === 'fish');
       candidateIdentity = coreTurnScope = {roleId: fish.roleId, conversationId: fish.conversationId};
       coreTurn = createCoreTurnApi(studio, {...candidateIdentity, principal: 'human:local-owner'});
-      studio.recallLab = new RecallLab(studio.db, createRecallEmbedder(path.dirname(root)));
+      const recall = createRecallAdapter(path.dirname(root));
+      studio.recallLab = new RecallLab(studio.db, recall);
+      adapters.register(recall);
     } else if (profile.archive) {
       if (studio.db.recoveryStatus()?.isolated !== true) throw Error('请通过原版恢复流程准备隔离的查阅副本。');
     } else if (withCoreTurnLab) {
@@ -287,7 +294,9 @@ export function startRehearsalHost({root, argv = process.argv, driver = null, lo
       }
     } else if (withRecallLab) {
       await prepareRecallLab(studio);
-      studio.recallLab = new RecallLab(studio.db, createRecallEmbedder(path.dirname(root)));
+      const recall = createRecallAdapter(path.dirname(root));
+      studio.recallLab = new RecallLab(studio.db, recall);
+      adapters.register(recall);
     } else {
       await prepareRehearsal(studio);
     }
@@ -333,7 +342,17 @@ export function startRehearsalHost({root, argv = process.argv, driver = null, lo
         throw Error('整合候选使用本地窗口。');
       },
     });
-    const {coreTurn, coreTurnScope, candidateIdentity} = await prepareProfileStudio(checkedShare);
+    const adapters = createAdapterRegistry([
+      createMediaAdapter(),
+      createUnavailableAdapter('recall', '当前模式未启用本地向量召回，使用概念与词匹配召回。', {
+        semantic: false,
+        conceptFallback: true,
+      }),
+      createUnavailableAdapter('voice', '演练模式未挂载本机语音适配器。'),
+      createUnavailableAdapter('world', '演练模式未挂载小屋世界客户端。'),
+      createUnavailableAdapter('qq', '演练模式保持本机离线，不连接 QQ。'),
+    ]);
+    const {coreTurn, coreTurnScope, candidateIdentity} = await prepareProfileStudio(checkedShare, adapters);
     integration = new IntegrationState(studio, {coreHome: profile.candidate});
     if (!profile.archive && (profile.candidate || profile.name === 'rehearsal')) {
       homeAway = mountHomeAway(studio, integration, {power: powerMonitor});
@@ -380,6 +399,7 @@ export function startRehearsalHost({root, argv = process.argv, driver = null, lo
         coreTurn,
         coreTurnScope,
         candidateIdentity,
+        adapters,
         allowedOrigin: webTarget.devOrigin,
       })
     );

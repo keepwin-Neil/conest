@@ -280,6 +280,7 @@ const DOMAIN_SPECS = {
       ['safe.exit', C, S_STOP, 'EmptyArgs', 'SafeModeStatusResult'],
     ],
     host: [
+      ['adapters.health', R, S_READ, 'EmptyArgs', 'AdapterRegistryHealth'],
       ['friend.demo.enable', W, S_BLOCK, 'RoleScopeArgs', 'IpcRecord'],
       ['review.backup.open', R, S_READ, 'EmptyArgs', 'ReviewBackupOpenResult'],
       ['core.share.state', R, S_READ, 'EmptyArgs', 'IpcRecord'],

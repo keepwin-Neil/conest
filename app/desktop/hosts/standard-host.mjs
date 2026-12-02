@@ -13,7 +13,9 @@ import {openOriginalTrialProfile} from '../original-trial-profile.mjs';
 import {friendComplete, friendDemoSettings} from '../friend-model.mjs';
 import {RecallLab} from '../../core/recall-lab.mjs';
 import {createCoreLife} from '../../core/life-service.mjs';
-import {createRecallEmbedder} from '../../core/recall-embedding.mjs';
+import {createAdapterRegistry, createUnavailableAdapter} from '../adapters/index.mjs';
+import {createMediaAdapter} from '../adapters/media-adapter.mjs';
+import {createRecallAdapter} from '../adapters/recall-adapter.mjs';
 import {createDraftCloseGate} from '../draft-close-gate.mjs';
 import {createReviewDispatcher} from '../review-policy.mjs';
 import {openRegisteredReviewRestore, registerReviewRestore} from '../review-recovery.mjs';
@@ -203,16 +205,28 @@ export function startStandardHost({root, hostProfile, createExtensions = null, d
     profile = await openProfileInstance(paths, capabilities, {verifyRoot, awayClock});
     if (!profile) return;
     const {studio} = profile;
+    const adapters = createAdapterRegistry([
+      createMediaAdapter(),
+      createUnavailableAdapter('recall', '当前模式未启用本地向量召回，使用概念与词匹配召回。', {
+        semantic: false,
+        conceptFallback: true,
+      }),
+      createUnavailableAdapter('voice', '当前模式未挂载本机语音适配器。'),
+      createUnavailableAdapter('world', '当前模式未安装小屋世界客户端，主应用可正常运行。'),
+      createUnavailableAdapter('qq', '本机 OneBot 11（QQ）为可选接入，未配置时不影响主应用运行。'),
+    ]);
     if (friend) studio.recallLab = new RecallLab(studio.db);
     const assets = path.dirname(root);
     if (daily) {
       const recallAssets = verifyRoot
         ? path.join(assets, 'preview', 'friends-recall-stage', 'stage', 'resources')
         : assets;
-      studio.recallLab.embedder = createRecallEmbedder(recallAssets, {
+      const recall = createRecallAdapter(recallAssets, {
         execPath: path.join(recallAssets, 'runtime', 'node', 'node.exe'),
         timeoutMs: 20000,
       });
+      studio.recallLab.embedder = recall;
+      adapters.register(recall);
     }
     const integration = new IntegrationState(studio, {coreHome: friend});
     if (
@@ -264,6 +278,7 @@ export function startStandardHost({root, hostProfile, createExtensions = null, d
         paths,
         integration,
         pets,
+        adapters,
         voiceFactory: activeDriver?.fixtureVoice,
       });
       const stopVoice = () => {
@@ -289,6 +304,7 @@ export function startStandardHost({root, hostProfile, createExtensions = null, d
       daily,
       coreEdition,
       extensions,
+      adapters,
       originalBinding: profile.binding,
       registerRestore: directory => registerReviewRestore(studio, directory),
       openRestore: file => openRecovery(studio, file),

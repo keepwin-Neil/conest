@@ -266,6 +266,21 @@ export interface RecallSourceArgs extends RoleScopeArgs {
   sourceId: string;
 }
 
+export interface AdapterHealth {
+  id: string;
+  available: boolean;
+  status: 'available' | 'degraded' | 'unavailable' | 'unchecked';
+  detail?: string;
+  capabilities: IpcRecord;
+}
+
+export interface AdapterRegistryHealth {
+  adapters: Record<string, AdapterHealth>;
+  available: string[];
+  degraded: string[];
+  unavailable: string[];
+}
+
 export interface FamilyViewArgs {
   mode?: string;
   before?: string | number | null;
@@ -555,6 +570,14 @@ export interface StudioIpcActionMap {
     surface: 'host';
     access: 'write';
     safeMode: 'blocked';
+  };
+  'adapters.health': {
+    args: EmptyArgs;
+    result: AdapterRegistryHealth;
+    domain: 'runtime';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
   };
   'bili.capture': {
     args: IpcRecord;

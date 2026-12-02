@@ -262,4 +262,19 @@ export interface RecallLookupArgs extends RoleScopeArgs {
 
 export interface RecallSourceArgs extends RoleScopeArgs {
   sourceId: string;
+}
+
+export interface AdapterHealth {
+  id: string;
+  available: boolean;
+  status: 'available' | 'degraded' | 'unavailable' | 'unchecked';
+  detail?: string;
+  capabilities: IpcRecord;
+}
+
+export interface AdapterRegistryHealth {
+  adapters: Record<string, AdapterHealth>;
+  available: string[];
+  degraded: string[];
+  unavailable: string[];
 }`;

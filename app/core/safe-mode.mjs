@@ -56,6 +56,7 @@ const inspectionCommands = new Set([
   'home.away.status',
   'home.away.read',
   'integration.view',
+  'adapters.health',
   'pets.status',
   'review.backup.open',
   'turn.status',

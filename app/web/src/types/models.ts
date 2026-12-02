@@ -114,6 +114,21 @@ export interface GroupSummary {
   participants?: Array<{role_id: string; name?: string}>;
 }
 
+export interface AdapterHealthItem {
+  id: string;
+  available: boolean;
+  status: 'available' | 'degraded' | 'unavailable' | 'unchecked';
+  detail?: string;
+  capabilities?: Record<string, unknown>;
+}
+
+export interface AdapterRegistrySummary {
+  adapters: Record<string, AdapterHealthItem>;
+  available: string[];
+  degraded: string[];
+  unavailable: string[];
+}
+
 export interface StudioSnapshot {
   roles: RoleRecord[];
   accounts: AccountRecord[];
@@ -137,6 +152,7 @@ export interface StudioSnapshot {
     friend?: boolean;
     coreEdition?: boolean;
     candidate?: {roleId: string; conversationId: string} | null;
+    adapters?: AdapterRegistrySummary | null;
   };
 }
 

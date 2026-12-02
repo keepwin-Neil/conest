@@ -95,6 +95,7 @@ CORE = (
 )
 DESKTOP = """
     main.mjs host-profile.mjs hosts/standard-host.mjs
+    adapters/index.mjs adapters/media-adapter.mjs adapters/recall-adapter.mjs
     review-profile.mjs review-policy.mjs review-recovery.mjs window-shell.mjs home-away-host.mjs
     preload.cjs commands.mjs ipc/catalog.mjs ipc/registry.mjs commands/conversation.mjs commands/social.mjs
     commands/runtime-model.mjs commands/home-plugins.mjs commands/study-bili.mjs

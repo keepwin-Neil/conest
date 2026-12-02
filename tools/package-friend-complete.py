@@ -52,7 +52,9 @@ NODE_DIGESTS = {
 WORLD_MEMBERS = frozenset('''ASSET-ATTRIBUTION.txt Cabin-World-LICENSE-NOTES.md
     Cabin-World-LICENSE.txt CoNestWorld.exe CoNestWorld.pck COPYRIGHT-Godot.txt LICENSE-Godot.txt'''.split())
 WORLD_TEMPLATE = 'd34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562'
-MORE_DESKTOP = '''hosts/complete-extensions.mjs friend-extensions.mjs friend-voice.mjs
+MORE_DESKTOP = '''hosts/complete-extensions.mjs
+    adapters/voice-adapter.mjs adapters/world-adapter.mjs adapters/qq-adapter.mjs
+    friend-extensions.mjs friend-voice.mjs
     friend-core-share.mjs friend-world.mjs friend-world-launch.mjs
     friend-qq.mjs friend-activities.mjs'''.split()
 IPC = '''turn-wire.mjs core-share.mjs core-share-control.mjs pairing-input.mjs friend-share-cli.mjs'''.split()
@@ -306,10 +308,12 @@ def wiring():
     entry = read_project('app/desktop/main.mjs')
     host_profile = read_project('app/desktop/host-profile.mjs')
     complete_ext = read_project('app/desktop/hosts/complete-extensions.mjs')
+    recall_adapter = read_project('app/desktop/adapters/recall-adapter.mjs')
+    qq_adapter = read_project('app/desktop/adapters/qq-adapter.mjs')
     host = read_project('app/desktop/hosts/standard-host.mjs')
     profile = read_project('app/desktop/review-profile.mjs')
     extensions = read_project('app/desktop/friend-extensions.mjs')
-    joined = '\n'.join((entry, host_profile, complete_ext, host, extensions))
+    joined = '\n'.join((entry, host_profile, complete_ext, recall_adapter, qq_adapter, host, extensions))
     gates = []
     if ('startDesktopHost' not in entry or 'startStandardHost' not in host
             or 'createCompleteFriendExtensions' not in complete_ext or 'createFriendExtensions' not in complete_ext):

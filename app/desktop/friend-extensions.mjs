@@ -1,6 +1,6 @@
 import {prepareRead} from '../core/read-statement.mjs';
 import {createFriendCoreShare} from './friend-core-share.mjs';
-import {createFriendVoice, FRIEND_VOICE_MAX_TEXT} from './friend-voice.mjs';
+import {createVoiceAdapter, FRIEND_VOICE_MAX_TEXT} from './adapters/voice-adapter.mjs';
 
 const actions = new Set([
   'friend.voice.enable',
@@ -42,7 +42,7 @@ function exact(args, fields) {
 /** All services borrow Studio's existing execution lock and conversation identities. */
 export function createFriendExtensions({
   studio,
-  voiceFactory = createFriendVoice,
+  voiceFactory,
   worldFactory = null,
   resourcesPath = process.resourcesPath,
   profileDirectory,
@@ -50,6 +50,7 @@ export function createFriendExtensions({
   activitiesFactory,
   qqFactory,
   recallWorker,
+  adapters = null,
 } = {}) {
   const store = studio.db;
   let closed = false,
@@ -59,10 +60,19 @@ export function createFriendExtensions({
   const notify = () => {
     if (!closed && !studio.closed) studio.update();
   };
-  const voice = voiceFactory({onChange: notify});
+  const voice = createVoiceAdapter({
+    ...(voiceFactory ? {voiceFactory} : {}),
+    onChange: notify,
+  });
   const world = worldFactory?.(studio, {resourcesPath, profileDirectory});
   const activities = activitiesFactory?.(studio),
     qq = qqFactory?.(studio);
+  if (adapters) {
+    adapters.register(voice);
+    if (world && typeof world.health === 'function') adapters.register(world);
+    if (qq && typeof qq.health === 'function') adapters.register(qq);
+    if (recallWorker && typeof recallWorker.health === 'function') adapters.register(recallWorker);
+  }
   // A previously closed primary conversation must not prevent the app from starting.
   let share;
   try {

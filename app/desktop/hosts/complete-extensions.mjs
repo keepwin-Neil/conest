@@ -1,24 +1,25 @@
 import path from 'node:path';
 import {createFriendExtensions} from '../friend-extensions.mjs';
-import {createFriendWorldLauncher} from '../friend-world-launch.mjs';
 import {createFriendActivities} from '../friend-activities.mjs';
-import {createFriendQq} from '../friend-qq.mjs';
-import {createRecallEmbedder} from '../../core/recall-embedding.mjs';
+import {createRecallAdapter} from '../adapters/recall-adapter.mjs';
+import {createWorldAdapter} from '../adapters/world-adapter.mjs';
+import {createQqAdapter} from '../adapters/qq-adapter.mjs';
 
 export function createCompleteFriendExtensions(options) {
-  const {studio, root} = options;
+  const {studio, root, adapters} = options;
   const resourcesPath = path.dirname(root);
-  const embedder = createRecallEmbedder(resourcesPath, {
+  const recall = createRecallAdapter(resourcesPath, {
     execPath: path.join(resourcesPath, 'runtime', 'node', 'node.exe'),
     timeoutMs: 20000,
   });
-  studio.recallLab.embedder = embedder;
+  studio.recallLab.embedder = recall;
+  adapters?.register(recall);
   return createFriendExtensions({
     ...options,
-    worldFactory: createFriendWorldLauncher,
+    worldFactory: (s, opts) => createWorldAdapter(s, opts),
     activitiesFactory: createFriendActivities,
-    qqFactory: createFriendQq,
-    recallWorker: embedder,
+    qqFactory: s => createQqAdapter(s),
+    recallWorker: recall,
     resourcesPath,
     profileDirectory: options.paths.profile,
   });

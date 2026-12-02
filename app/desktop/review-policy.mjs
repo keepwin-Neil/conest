@@ -6,6 +6,8 @@ import {FRIEND_DEMO_ID, friendDemoSettings, isFriendDemoAddress} from './friend-
 import {modelBase} from '../core/model.mjs';
 import {createContinuityService, PRIVATE_READ_METHODS} from './continuity-service.mjs';
 import {createPortraitService} from './portrait-service.mjs';
+import {createAdapterRegistry} from './adapters/index.mjs';
+import {createMediaAdapter} from './adapters/media-adapter.mjs';
 
 const FALLTHROUGH = Symbol('fallthrough');
 const dailyMethods = new Map([...Object.entries(PRIVATE_READ_METHODS), ['private.draft.put', 'putDraft']]);
@@ -16,7 +18,7 @@ const originalTrialReads = new Set(
   story.view story.homeResume story.draft memory.source memory.candidates memory.candidate.source
   home.snapshot home.events home.memory home.digest home.away.status home.away.read
   life.state.view life.memory.view life.days.view
-  integration.view pets.status portraits.read model.requests recall.mode recall.basis recall.source
+  integration.view pets.status portraits.read adapters.health model.requests recall.mode recall.basis recall.source
   runtime.status maintenance.status maintenance.withdrawals.status safe.status
 `
     .trim()
@@ -148,7 +150,19 @@ function checkReviewAccess(action, args, {originalBinding, previewScene, friend,
 
 function buildReviewSnapshot(
   args,
-  {studio, portraits, previewScene, friend, standalone, daily, coreEdition, originalBinding, extensions, homeAway}
+  {
+    studio,
+    portraits,
+    previewScene,
+    friend,
+    standalone,
+    daily,
+    coreEdition,
+    originalBinding,
+    extensions,
+    homeAway,
+    adapters,
+  }
 ) {
   if (!empty(args)) return argumentError();
   const value = studio.snapshot();
@@ -179,6 +193,7 @@ function buildReviewSnapshot(
       ...(friend ? {friend: true, recallLab: !!studio.recallLab} : {}),
       ...(standalone ? {standalone: true} : {}),
       homeAway: homeAway?.status() ?? null,
+      adapters: adapters.health(),
     },
   });
 }
@@ -253,6 +268,7 @@ function createReviewSpecialHandlers(env, state) {
 
   return Object.assign(Object.create(null), {
     snapshot: args => buildReviewSnapshot(args, env),
+    'adapters.health': args => (empty(args) ? ok(env.adapters.health()) : argumentError()),
     'integration.view': args => (empty(args) ? ok(env.projection()) : argumentError()),
     'integration.move': args => ok(integration.move(args)),
     'integration.appearance': args => ok(integration.appearance(args)),
@@ -306,12 +322,14 @@ export function createReviewDispatcher({
   registerRestore,
   openRestore,
   extensions,
+  adapters = null,
   friend = false,
   standalone = false,
   daily = false,
   coreEdition = false,
   originalBinding = null,
 }) {
+  const adapterRegistry = adapters ?? createAdapterRegistry([createMediaAdapter()]);
   const continuity = daily ? createContinuityService(studio) : null;
   const portraits = daily ? createPortraitService({studio, window, dialog}) : null;
   const dispatch = createCommandDispatcher({studio, window, dialog, bili: null, continuity});
@@ -325,6 +343,7 @@ export function createReviewDispatcher({
     registerRestore,
     openRestore,
     extensions,
+    adapters: adapterRegistry,
     friend,
     standalone,
     daily,

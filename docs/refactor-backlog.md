@@ -90,9 +90,12 @@
     - 同步修复 `TurnStatusArgs` / `TurnReadArgs` 类型契约并重生成 `studio-api.d.ts`，`createIpcDispatcher` 透传结构化领域错误码，新增 `app/test/turn-service.test.mjs`。
   - **验收标准**：回合提交核心路径只有 1 套实现；幂等性、单写锁、崩溃恢复、安全模式与草稿连续性测试全部通过。
 
-- [ ] **CONSOL-03：外部可选能力统一适配器化（语音 / 向量检索 / Godot 世界 / 媒体）**
+- [x] **CONSOL-03：外部可选能力统一适配器化（语音 / 向量检索 / Godot 世界 / 媒体）**
   - **现状问题**：`friend-voice.mjs`、`integration-recall.mjs`、`friend-world*.mjs`、`friend-qq.mjs` 散落在 `desktop/` 中与宿主紧耦合；设置里仍残留对外部 `ffmpeg` 的历史心智负担（实际 GIF 已由内置 `sharp` 支持）。
-  - **落地动作**：统一收口至 `app/desktop/adapters/`，定义标准接口（`IVoiceAdapter`、`IRecallAdapter`、`IWorldAdapter`）与健康探测/优雅降级策略；评估语音改用更稳的本机/Web Speech 或轻量异步队列，避免 PowerShell SAPI 频繁超时。
+  - **落地动作**：
+    - 在 `app/desktop/adapters/` 统一建立 `createAdapterRegistry` 标准健康探测契约（`index.mjs`）及 5 个标准外部能力适配器：`media-adapter.mjs`（`IMediaAdapter`）、`recall-adapter.mjs`（`IRecallAdapter`）、`voice-adapter.mjs`（`IVoiceAdapter`，并发 `probe()` 合并去重避免重复冷启动 PowerShell）、`world-adapter.mjs`（`IWorldAdapter`）与 `qq-adapter.mjs`（`IQqAdapter`），全部支持缺失依赖零报错优雅降级；
+    - 接入 `standard-host.mjs`、`rehearsal-host.mjs`、`complete-extensions.mjs`、`friend-extensions.mjs` 与 `review-policy.mjs`，新增只读 IPC `adapters.health`（安全模式可读）并在 `snapshot.integration.adapters` 与 Vue 3 `SettingsView.vue` 实时回报能力状态；
+    - `app/core/media.mjs` 将默认 GIF 分镜调整为优先走内置 `sharp`（仅在显式配置自定义路径时尝试外部 FFmpeg），并更新旧设置页提示与评审说明文档；新增 `app/test/desktop-adapters.test.mjs`。
   - **验收标准**：无外部依赖时主应用零报错启动并明确回报可用能力列表；外部依赖就绪时即插即用。
 
 - [x] **CONSOL-04：桌面宠物 4 合 1（Vue 透明窗接管后砍掉 Python 桌宠与第三方外挂壳）**

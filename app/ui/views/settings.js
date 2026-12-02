@@ -254,9 +254,9 @@ export function createSettingsView(appCtx) {
     const ffmpeg = field(
       form,
       '本角色的FFmpeg程序路径',
-      reviewWritable() ? (c.ffmpeg === 'ffmpeg' ? '' : c.ffmpeg || '') : c.ffmpeg || 'ffmpeg',
+      reviewWritable() ? (c.ffmpeg === 'ffmpeg' ? '' : c.ffmpeg || '') : c.ffmpeg === 'ffmpeg' ? '' : c.ffmpeg || '',
       'text',
-      reviewWritable() ? '选填，留空使用系统 PATH' : ''
+      '无需填写（GIF 已内置支持）；仅在需自定义覆盖时填写'
     );
     if (reviewWritable()) {
       markReview(form, 'model-form');

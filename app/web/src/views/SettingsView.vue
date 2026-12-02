@@ -20,6 +20,20 @@ const credentialStatus = ref<string>('');
 
 const canWrite = computed(() => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated);
 const selectedPreset = computed(() => MODEL_PRESETS.find(p => p.id === provider.value) ?? MODEL_PRESETS[0]);
+const adapterList = computed(() => Object.values(studio.snapshot.integration?.adapters?.adapters ?? {}));
+const adapterLabel: Record<string, string> = {
+  media: '媒体解码（内置 sharp）',
+  recall: '本地向量召回',
+  voice: '本机桌面语音',
+  world: 'Godot 小屋世界',
+  qq: '本机 OneBot 11（QQ）',
+};
+const adapterStatusLabel: Record<string, string> = {
+  available: '就绪',
+  degraded: '已降级',
+  unavailable: '未启用',
+  unchecked: '按需探测',
+};
 
 function syncFromSelectedRole() {
   const settings = studio.selectedRole?.modelConfig?.settings;
@@ -225,6 +239,25 @@ async function saveConfig() {
             {{ studio.selectedRole.modelConfig?.status === 'configured' ? '已配置' : '未配置' }}
           </span>
         </div>
+      </section>
+
+      <section class="card stack-sm">
+        <h3>本机可选能力状态</h3>
+        <div v-if="adapterList.length" class="stack-sm">
+          <div v-for="item in adapterList" :key="item.id" class="usage-row">
+            <div>
+              <div>{{ adapterLabel[item.id] ?? item.id }}</div>
+              <small v-if="item.detail" class="muted">{{ item.detail }}</small>
+            </div>
+            <span
+              class="pill"
+              :class="item.status === 'available' ? 'pill-ok' : item.status === 'degraded' ? 'pill-warn' : ''"
+            >
+              {{ adapterStatusLabel[item.status] ?? item.status }}
+            </span>
+          </div>
+        </div>
+        <p v-else class="muted">静态图与 GIF 动图已由内置 sharp 支持，无需配置外部 FFmpeg。</p>
       </section>
 
       <section class="card stack-sm">

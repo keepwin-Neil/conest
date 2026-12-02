@@ -21,11 +21,17 @@ BASE_OVERLAY = (
     'desktop/main.mjs',
     'desktop/host-profile.mjs',
     'desktop/hosts/standard-host.mjs',
+    'desktop/adapters/index.mjs',
+    'desktop/adapters/media-adapter.mjs',
+    'desktop/adapters/recall-adapter.mjs',
     'desktop/review-policy.mjs',
     'ui/app.js', 'ui/home-theme.css', 'ui/review.css',
 )
 EXTENSION_OVERLAY = (
     'desktop/hosts/complete-extensions.mjs',
+    'desktop/adapters/voice-adapter.mjs',
+    'desktop/adapters/world-adapter.mjs',
+    'desktop/adapters/qq-adapter.mjs',
     'desktop/friend-extensions.mjs',
     'desktop/friend-core-share.mjs',
     'desktop/friend-voice.mjs',
