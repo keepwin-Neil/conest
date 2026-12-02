@@ -4,7 +4,9 @@ import {createMemoryHistory, createRouter} from 'vue-router';
 import {flushPromises, mount} from '@vue/test-utils';
 import CommandPalette from '@/components/ui/CommandPalette.vue';
 import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
+import SegmentedControl from '@/components/ui/SegmentedControl.vue';
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue';
+import {useChatStore} from '@/stores/chat';
 import {useStudioStore} from '@/stores/studio';
 import {useThemeStore} from '@/stores/theme';
 
@@ -107,5 +109,32 @@ describe('Sanctuary theme store, UI primitives, and command palette', () => {
     expect(theme.commandPaletteOpen).toBe(false);
 
     wrapper.unmount();
+  });
+
+  it('switches SegmentedControl tabs and supports interactive preview memory candidate approval', async () => {
+    const seg = mount(SegmentedControl, {
+      props: {
+        modelValue: 'all',
+        options: [
+          {value: 'all', label: '全部', count: 3},
+          {value: 'active', label: '生效中', count: 2},
+        ],
+      },
+    });
+    const tabs = seg.findAll('button[role="tab"]');
+    expect(tabs).toHaveLength(2);
+    await tabs[1].trigger('click');
+    expect(seg.emitted('update:modelValue')?.[0]).toEqual(['active']);
+
+    const studio = useStudioStore();
+    const chat = useChatStore();
+    studio.togglePreviewDemo();
+    await chat.loadHistory('demo-fish', 'desktop');
+    const initialMemCount = chat.memories.length;
+    expect(chat.candidates.length).toBeGreaterThanOrEqual(1);
+
+    await chat.reviewCandidate(chat.candidates[0].id, 'accepted');
+    expect(chat.candidates).toHaveLength(0);
+    expect(chat.memories.length).toBe(initialMemCount + 1);
   });
 });

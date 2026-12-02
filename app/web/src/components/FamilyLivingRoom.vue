@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import {computed, onMounted, ref, watch} from 'vue';
+import {computed, nextTick, onMounted, ref, watch} from 'vue';
+import {AnimatePresence, motion} from 'motion-v';
+import {vAutoAnimate} from '@formkit/auto-animate/vue';
 import {
   Clock,
   CornerDownRight,
@@ -21,6 +23,7 @@ import {formatShortTime} from '@/utils/format';
 const studio = useStudioStore();
 const family = useFamilyStore();
 
+const streamEl = ref<HTMLElement | null>(null);
 const newNoteText = ref('');
 const newNoteTime = ref('');
 const addingNote = ref(false);
@@ -28,7 +31,11 @@ const addingNote = ref(false);
 const visible = computed(() => studio.hostConnected || studio.previewDemo);
 
 const canWrite = computed(
-  () => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated
+  () =>
+    (studio.hostConnected || studio.previewDemo) &&
+    !studio.safeModeActive &&
+    !studio.isArchive &&
+    !studio.isIsolated
 );
 
 const modeOptions = [
@@ -55,6 +62,16 @@ async function handleSaveNote() {
 }
 
 watch(
+  () => family.view?.posts.length ?? 0,
+  async () => {
+    await nextTick();
+    if (streamEl.value) {
+      streamEl.value.scrollTo({top: streamEl.value.scrollHeight, behavior: 'smooth'});
+    }
+  }
+);
+
+watch(
   () => [studio.hostConnected, studio.previewDemo] as const,
   ([connected, demo]) => {
     if (connected || demo) {
@@ -77,12 +94,12 @@ onMounted(() => {
     <div class="card living-card stack-md">
       <div class="living-head">
         <div class="head-title-wrap">
-          <span class="medallion medallion-iris" aria-hidden="true">
+          <span class="medallion medallion-clay" aria-hidden="true">
             <Sofa :size="17" />
           </span>
           <div class="head-copy">
             <div class="row">
-              <h3>家庭客厅 · 共同接话</h3>
+              <h3 class="display-serif">家庭客厅 · 共同接话</h3>
               <span v-if="family.view?.busy" class="pill pill-accent">
                 <span class="status-dot pulse" />
                 <span>{{ family.view.speaker || '接话中' }}</span>
@@ -121,7 +138,7 @@ onMounted(() => {
       </EmptyState>
 
       <template v-else>
-        <div class="living-stream">
+        <div ref="streamEl" v-auto-animate="{duration: 240}" class="living-stream">
           <div v-if="!family.view.posts.length" class="stream-empty faint">
             客厅里很安静，抛出第一句开场白吧。
           </div>
@@ -147,7 +164,7 @@ onMounted(() => {
                   <CornerDownRight :size="11" />
                   <span>{{ post.replyTo }}</span>
                 </span>
-                <small class="faint post-time">{{ formatShortTime(post.created) }}</small>
+                <small class="faint post-time mono">{{ formatShortTime(post.created) }}</small>
               </div>
               <p class="post-body">{{ post.body }}</p>
             </div>
@@ -157,27 +174,30 @@ onMounted(() => {
         <!-- Target Member Pills + Floating Input Bar -->
         <div class="living-composer stack-sm">
           <div class="target-pills" role="group" aria-label="指定先回应的伙伴">
-            <button
+            <motion.button
               type="button"
               class="target-chip"
               :class="{active: family.targetRoleId === ''}"
               :disabled="!canWrite"
+              :while-press="{scale: 0.96}"
               @click="family.targetRoleId = ''"
             >
               <span>大家自然接话</span>
-            </button>
-            <button
+            </motion.button>
+            <motion.button
               v-for="member in family.view.members"
               :key="member.id"
               type="button"
               class="target-chip"
               :class="{active: family.targetRoleId === member.id}"
               :disabled="!canWrite"
+              :while-hover="{y: -1}"
+              :while-press="{scale: 0.96}"
               @click="family.targetRoleId = member.id"
             >
               <CompanionAvatar :name="member.name" :seed="member.id" size="xs" />
               <span>@{{ member.name }}</span>
-            </button>
+            </motion.button>
           </div>
 
           <div class="composer-bar">
@@ -186,7 +206,7 @@ onMounted(() => {
               type="text"
               class="topic-input"
               :disabled="!canWrite || family.sending"
-              :placeholder="canWrite ? '在客厅抛个话头，回车直接发话...' : '只读示例模式（在桌面端可实时发话互动）'"
+              placeholder="在客厅抛个话头，回车让伙伴们自然接话..."
               @keydown.enter.prevent="family.sendTopic()"
             />
             <button
@@ -205,7 +225,7 @@ onMounted(() => {
               @click="family.sendTopic()"
             >
               <Send :size="13" />
-              <span>{{ family.sending ? '发送中...' : '发话' }}</span>
+              <span>{{ family.sending ? '接话中...' : '发话' }}</span>
             </button>
           </div>
         </div>
@@ -216,11 +236,11 @@ onMounted(() => {
     <aside class="card notes-card stack-md">
       <div class="row-between">
         <div class="head-title-wrap">
-          <span class="medallion medallion-warm" aria-hidden="true">
+          <span class="medallion medallion-ochre" aria-hidden="true">
             <StickyNote :size="16" />
           </span>
           <div>
-            <h3>家庭记事本</h3>
+            <h3 class="display-serif">家庭记事本</h3>
             <small class="faint">{{ activeNoteCount }} 条共同生效</small>
           </div>
         </div>
@@ -240,35 +260,45 @@ onMounted(() => {
       </p>
 
       <template v-else>
-        <div v-if="canWrite && addingNote" class="note-editor stack-sm">
-          <textarea
-            v-model="newNoteText"
-            rows="2"
-            maxlength="1600"
-            placeholder="记下一件家里发生的事或约定..."
-          />
-          <div class="row-nowrap">
-            <input
-              v-model="newNoteTime"
-              type="text"
-              placeholder="时间口语（可选，如：昨晚饭后）"
+        <AnimatePresence>
+          <motion.div
+            v-if="canWrite && addingNote"
+            key="note-editor"
+            class="note-editor stack-sm"
+            :initial="{opacity: 0, y: -8, scale: 0.98}"
+            :animate="{opacity: 1, y: 0, scale: 1}"
+            :exit="{opacity: 0, y: -6, scale: 0.98}"
+            :transition="{type: 'spring', stiffness: 420, damping: 32}"
+          >
+            <textarea
+              v-model="newNoteText"
+              rows="2"
+              maxlength="1600"
+              placeholder="记下一件家里发生的事或约定..."
             />
-            <button
-              type="button"
-              class="btn-primary btn-sm"
-              :disabled="!newNoteText.trim()"
-              @click="handleSaveNote"
-            >
-              保存
-            </button>
-          </div>
-        </div>
+            <div class="row-nowrap">
+              <input
+                v-model="newNoteTime"
+                type="text"
+                placeholder="时间口语（可选，如：昨晚饭后）"
+              />
+              <button
+                type="button"
+                class="btn-primary btn-sm"
+                :disabled="!newNoteText.trim()"
+                @click="handleSaveNote"
+              >
+                保存
+              </button>
+            </div>
+          </motion.div>
+        </AnimatePresence>
 
         <div v-if="!family.notesState.notes.length" class="stream-empty faint">
           还没有家庭记事，点右上角随时记下生活琐事。
         </div>
 
-        <div v-else class="notes-list stack-sm">
+        <div v-else v-auto-animate="{duration: 220}" class="notes-list stack-sm">
           <article
             v-for="note in family.notesState.notes.slice(0, 10)"
             :key="note.id"
@@ -340,26 +370,26 @@ onMounted(() => {
 
 .head-copy h3,
 .notes-card h3 {
-  font-size: 15px;
-  font-weight: 640;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .medallion {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
 }
 
-.medallion-iris {
+.medallion-clay {
   background: var(--accent-primary-soft);
   color: var(--accent-primary);
 }
 
-.medallion-warm {
+.medallion-ochre {
   background: var(--accent-warm-soft);
   color: var(--accent-warm);
 }
@@ -369,11 +399,12 @@ onMounted(() => {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
   padding: 14px;
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 3px rgba(26, 25, 23, 0.03);
 }
 
 .stream-empty {
@@ -396,7 +427,7 @@ onMounted(() => {
   flex: 1;
   min-width: 0;
   padding: 10px 13px;
-  border-radius: 4px 14px 14px 14px;
+  border-radius: 4px 12px 12px 12px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-xs);
@@ -417,6 +448,7 @@ onMounted(() => {
 .post-author {
   font-size: 12.5px;
   font-weight: 620;
+  color: var(--ink-primary);
 }
 
 .reply-tag {
@@ -437,7 +469,7 @@ onMounted(() => {
 
 .post-body {
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.62;
   white-space: pre-wrap;
   color: var(--ink-primary);
 }
@@ -534,7 +566,7 @@ onMounted(() => {
 
 .note-item.inactive {
   border-left-color: var(--border-strong);
-  opacity: 0.6;
+  opacity: 0.58;
 }
 
 .note-meta {
@@ -554,7 +586,7 @@ onMounted(() => {
 
 .note-body {
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.62;
   white-space: pre-wrap;
   color: var(--ink-primary);
 }

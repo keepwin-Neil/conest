@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next';
 import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import InteractiveCard from '@/components/ui/InteractiveCard.vue';
 import type {RoleRecord} from '@/types/models';
 import {useStudioStore} from '@/stores/studio';
 import {formatDateTime, formatNumber} from '@/utils/format';
@@ -26,7 +27,9 @@ const emit = defineEmits<{
 const router = useRouter();
 const studio = useStudioStore();
 
-const canEdit = computed(() => studio.hostConnected && !studio.safeModeActive && !studio.isArchive);
+const canEdit = computed(
+  () => (studio.hostConnected || studio.previewDemo) && !studio.safeModeActive && !studio.isArchive
+);
 
 function goTo(path: string, roleId: string) {
   studio.selectRole(roleId, 'desktop');
@@ -65,7 +68,12 @@ function goTo(path: string, roleId: string) {
     </EmptyState>
 
     <div v-else class="roster-grid">
-      <article v-for="role in studio.roles" :key="role.id" class="card card-interactive dossier-card">
+      <InteractiveCard
+        v-for="(role, idx) in studio.roles"
+        :key="role.id"
+        :delay="idx * 0.055"
+        class="dossier-card"
+      >
         <div class="dossier-head">
           <div class="dossier-identity">
             <CompanionAvatar
@@ -136,7 +144,7 @@ function goTo(path: string, roleId: string) {
             <span>编辑设定</span>
           </button>
         </div>
-      </article>
+      </InteractiveCard>
     </div>
   </div>
 </template>

@@ -12,7 +12,7 @@ import type {
   ToastNotice,
 } from '@/types/models';
 import {errorMessage} from '@/utils/format';
-import {buildPreviewDemoSnapshot} from './previewDemo';
+import {buildPreviewDemoSnapshot, clearPreviewDemoCache} from './previewDemo';
 
 const EMPTY_SNAPSHOT: StudioSnapshot = {
   roles: [],
@@ -160,18 +160,20 @@ export const useStudioStore = defineStore('studio', () => {
     if (hostConnected.value) return;
     if (previewDemo.value) {
       previewDemo.value = false;
+      clearPreviewDemoCache();
       snapshot.value = EMPTY_SNAPSHOT;
       selectedRoleId.value = '';
       selectedRoom.value = 'desktop';
       pushToast('已退出示例预览', 'info');
       return;
     }
+    clearPreviewDemoCache();
     const demo = buildPreviewDemoSnapshot();
     previewDemo.value = true;
     snapshot.value = demo;
     selectedRoleId.value = demo.roles[0]?.id ?? '';
     selectedRoom.value = 'desktop';
-    pushToast('已载入只读示例数据，可完整浏览各页面交互效果', 'success');
+    pushToast('已开启互动示例沙箱（仅内存演示，不写本机库）', 'success');
   }
 
   return {

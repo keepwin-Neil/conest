@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, onUnmounted, ref, watch, type Component} from 'vue';
 import {useRouter} from 'vue-router';
+import {AnimatePresence, motion} from 'motion-v';
+import {vAutoAnimate} from '@formkit/auto-animate/vue';
 import {
   Activity,
   Bell,
@@ -79,10 +81,10 @@ const allActions = computed<PaletteAction[]>(() => {
     {
       id: 'act-theme',
       group: '快捷操作',
-      label: theme.mode === 'dark' ? '切换为瓷白浅色主题' : '切换为夜墨深色主题',
+      label: theme.mode === 'dark' ? '切换为和纸浅色主题' : '切换为炭黑深色主题',
       hint: 'Theme',
       icon: theme.mode === 'dark' ? Sun : Moon,
-      keywords: 'theme dark light 主题 深色 浅色',
+      keywords: 'theme dark light 主题 深色 浅色 炭黑 和纸',
       run: () => theme.toggleTheme(),
     },
   ];
@@ -113,10 +115,10 @@ const allActions = computed<PaletteAction[]>(() => {
     quick.push({
       id: 'act-demo',
       group: '快捷操作',
-      label: studio.previewDemo ? '退出浏览器示例数据' : '载入浏览器示例数据预览',
-      hint: 'Preview',
+      label: studio.previewDemo ? '退出互动示例沙箱' : '开启互动示例沙箱',
+      hint: 'Sandbox',
       icon: Plus,
-      keywords: 'demo preview 示例 预览',
+      keywords: 'demo preview sandbox 示例 预览 互动',
       run: () => studio.togglePreviewDemo(),
     });
   }
@@ -186,43 +188,75 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 </script>
 
 <template>
-  <div v-if="theme.commandPaletteOpen" class="palette-backdrop" @click.self="theme.closeCommandPalette()">
-    <div class="palette-panel" role="dialog" aria-modal="true" aria-label="快速命令面板">
-      <div class="palette-input-row">
-        <Search :size="17" class="faint" />
-        <input
-          ref="inputEl"
-          v-model="query"
-          type="text"
-          class="palette-input"
-          placeholder="搜索页面、切换伙伴、切换主题或执行快捷操作..."
-        />
-        <span class="kbd">ESC</span>
-      </div>
+  <AnimatePresence>
+    <motion.div
+      v-if="theme.commandPaletteOpen"
+      key="palette-backdrop"
+      class="palette-backdrop"
+      :initial="{opacity: 0}"
+      :animate="{opacity: 1}"
+      :exit="{opacity: 0}"
+      :transition="{duration: 0.15}"
+      @click.self="theme.closeCommandPalette()"
+    >
+      <motion.div
+        class="palette-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="快速命令面板"
+        :initial="{opacity: 0, y: -14, scale: 0.96}"
+        :animate="{opacity: 1, y: 0, scale: 1}"
+        :exit="{opacity: 0, y: -8, scale: 0.97}"
+        :transition="{type: 'spring', stiffness: 460, damping: 32}"
+      >
+        <div class="palette-input-row">
+          <Search :size="17" class="faint" />
+          <input
+            ref="inputEl"
+            v-model="query"
+            type="text"
+            class="palette-input"
+            placeholder="搜索页面、切换伙伴、切换主题或执行快捷操作..."
+          />
+          <span class="kbd">ESC</span>
+        </div>
 
-      <div class="palette-list">
-        <div v-if="!filtered.length" class="palette-empty">未找到匹配指令</div>
-        <button
-          v-for="(item, idx) in filtered"
-          :key="item.id"
-          type="button"
-          class="palette-item"
-          :class="{active: idx === activeIndex}"
-          @mouseenter="activeIndex = idx"
-          @click="execute(item)"
-        >
-          <span class="palette-item-left">
-            <component :is="item.icon" :size="16" :stroke-width="1.8" class="palette-icon" />
-            <span>{{ item.label }}</span>
-          </span>
-          <span class="palette-item-right">
-            <span class="palette-group">{{ item.group }}</span>
-            <span v-if="item.hint" class="kbd">{{ item.hint }}</span>
-          </span>
-        </button>
-      </div>
-    </div>
-  </div>
+        <div v-auto-animate="{duration: 150}" class="palette-list">
+          <div v-if="!filtered.length" class="palette-empty">未找到匹配指令</div>
+          <button
+            v-for="(item, idx) in filtered"
+            :key="item.id"
+            type="button"
+            class="palette-item"
+            :class="{active: idx === activeIndex}"
+            @mouseenter="activeIndex = idx"
+            @click="execute(item)"
+          >
+            <motion.span
+              v-if="idx === activeIndex"
+              layout-id="palette-active-bg"
+              class="palette-active-bg"
+              :transition="{type: 'spring', stiffness: 520, damping: 36}"
+              aria-hidden="true"
+            />
+            <span class="palette-item-left">
+              <component :is="item.icon" :size="16" :stroke-width="1.8" class="palette-icon" />
+              <span>{{ item.label }}</span>
+            </span>
+            <span class="palette-item-right">
+              <span class="palette-group">{{ item.group }}</span>
+              <span v-if="item.hint" class="kbd">{{ item.hint }}</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="palette-footer">
+          <span class="faint"><span class="kbd">↑</span> <span class="kbd">↓</span> 移动</span>
+          <span class="faint"><span class="kbd">↵</span> 执行</span>
+        </div>
+      </motion.div>
+    </motion.div>
+  </AnimatePresence>
 </template>
 
 <style scoped>
@@ -231,30 +265,28 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
   inset: 0;
   z-index: 100;
   background: var(--bg-backdrop);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding: 12vh 20px 20px;
-  animation: fade-in 0.14s var(--ease-smooth);
 }
 
 .palette-panel {
-  width: min(580px, 100%);
+  width: min(560px, 100%);
   background: var(--bg-elevated);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
-  animation: pop-in 0.18s var(--ease-spring);
 }
 
 .palette-input-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 16px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -267,7 +299,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 }
 
 .palette-list {
-  max-height: 360px;
+  max-height: 350px;
   overflow-y: auto;
   padding: 8px;
   display: flex;
@@ -283,26 +315,41 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 }
 
 .palette-item {
+  position: relative;
   width: 100%;
   justify-content: space-between;
   border: none;
   box-shadow: none;
   background: transparent;
-  padding: 8px 10px;
-  min-height: 38px;
-  border-radius: 9px;
+  padding: 8px 11px;
+  min-height: 39px;
+  border-radius: 8px;
   color: var(--ink-primary);
   font-weight: 480;
 }
 
-.palette-item:hover:not(:disabled),
+.palette-item:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+}
+
 .palette-item.active {
-  background: var(--bg-active);
   color: var(--accent-primary);
+}
+
+.palette-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--bg-active);
+  border: 1px solid var(--accent-primary-border);
+  z-index: 0;
 }
 
 .palette-item-left,
 .palette-item-right {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -316,5 +363,15 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 .palette-group {
   font-size: 11.5px;
   color: var(--ink-muted);
+}
+
+.palette-footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  font-size: 11.5px;
 }
 </style>

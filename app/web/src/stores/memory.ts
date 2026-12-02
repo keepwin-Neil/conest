@@ -3,7 +3,7 @@ import {defineStore} from 'pinia';
 import {hasStudioBridge, invokeStudio} from '@/api/studio';
 import type {HistoryPayload, MemoryRecord, SourceInspection} from '@/types/models';
 import {errorMessage} from '@/utils/format';
-import {buildPreviewDemoChat, buildPreviewDemoSource} from './previewDemo';
+import {buildPreviewDemoSource, getOrCreatePreviewDemoChat} from './previewDemo';
 import {useStudioStore} from './studio';
 
 export const useMemoryStore = defineStore('memory', () => {
@@ -22,7 +22,7 @@ export const useMemoryStore = defineStore('memory', () => {
     const targetRoom = room ?? studio.selectedRoom;
     if (!targetRole || !hasStudioBridge()) {
       if (targetRole && studio.previewDemo) {
-        const demo = buildPreviewDemoChat(targetRole);
+        const demo = getOrCreatePreviewDemoChat(targetRole);
         items.value = demo.memories;
         rooms.value = demo.rooms.map(r => ({room: r.room, name: r.name || r.room}));
         return;
@@ -51,6 +51,26 @@ export const useMemoryStore = defineStore('memory', () => {
   async function saveManual(content: string, kind: 'observation' | 'fiction' = 'observation'): Promise<boolean> {
     const role = studio.selectedRole;
     if (!role || !content.trim()) return false;
+    if (!hasStudioBridge() && studio.previewDemo) {
+      const next: MemoryRecord = {
+        id: `mem-${Date.now()}`,
+        role_id: role.id,
+        room: studio.selectedRoom,
+        content: content.trim(),
+        status: 'active',
+        usable: true,
+        label: kind === 'fiction' ? '剧情设定' : '现实观察',
+        version: 1,
+        version_id: `ver-${Date.now()}`,
+        sourceIds: [`src-${Date.now().toString(16).slice(-8)}`],
+        created: Date.now(),
+      };
+      const cache = getOrCreatePreviewDemoChat(role.id);
+      cache.memories = [next, ...cache.memories];
+      items.value = cache.memories;
+      studio.pushToast('已保存新记忆并建立来源记录（示例沙箱）', 'success');
+      return true;
+    }
     try {
       await invokeStudio('memory.save', {
         roleId: role.id,
@@ -70,6 +90,17 @@ export const useMemoryStore = defineStore('memory', () => {
   async function revise(memory: MemoryRecord, nextContent: string): Promise<boolean> {
     const role = studio.selectedRole;
     if (!role || !nextContent.trim()) return false;
+    if (!hasStudioBridge() && studio.previewDemo) {
+      const cache = getOrCreatePreviewDemoChat(role.id);
+      cache.memories = cache.memories.map(item =>
+        item.id === memory.id
+          ? {...item, content: nextContent.trim(), version: (item.version ?? 1) + 1}
+          : item
+      );
+      items.value = cache.memories;
+      studio.pushToast('记忆已更正并生成新版本（示例沙箱）', 'success');
+      return true;
+    }
     try {
       await invokeStudio('memory.revise', {
         roleId: role.id,
@@ -90,6 +121,17 @@ export const useMemoryStore = defineStore('memory', () => {
   async function retract(memory: MemoryRecord): Promise<boolean> {
     const role = studio.selectedRole;
     if (!role) return false;
+    if (!hasStudioBridge() && studio.previewDemo) {
+      const cache = getOrCreatePreviewDemoChat(role.id);
+      cache.memories = cache.memories.map(item =>
+        item.id === memory.id
+          ? {...item, status: 'retracted', usable: false, withdrawalRecorded: true}
+          : item
+      );
+      items.value = cache.memories;
+      studio.pushToast('已撤回该记忆，相关上下文已失效（示例沙箱）', 'info');
+      return true;
+    }
     try {
       await invokeStudio('memory.revise', {
         roleId: role.id,

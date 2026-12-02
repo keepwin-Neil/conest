@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue';
 import {useRoute} from 'vue-router';
-import {Pause, Play, Plus, Sparkles, Wand2} from 'lucide-vue-next';
+import {FlaskConical, Pause, Play, Plus, Sparkles} from 'lucide-vue-next';
 import {useStudioStore} from '@/stores/studio';
 
 defineEmits<{
@@ -17,7 +17,7 @@ const pageEyebrow = computed(() => String(route.meta.eyebrow ?? 'CONEST'));
 const statusBadge = computed(() => {
   if (!studio.hostConnected) {
     return studio.previewDemo
-      ? {tone: 'pill-accent', text: '示例数据预览中', pulse: false}
+      ? {tone: 'pill-accent', text: '互动示例沙箱', pulse: false}
       : {tone: 'pill-warn', text: '浏览器预览态', pulse: false};
   }
   if (studio.safeModeActive) return {tone: 'pill-danger', text: '安全模式（只读保护）', pulse: false};
@@ -38,8 +38,8 @@ const statusBadge = computed(() => {
   <header class="topbar">
     <div class="topbar-left">
       <div class="title-group">
-        <h1 class="page-title">{{ pageTitle }}</h1>
-        <span class="page-eyebrow">{{ pageEyebrow }}</span>
+        <h1 class="page-title display-serif">{{ pageTitle }}</h1>
+        <span class="page-eyebrow mono">{{ pageEyebrow }}</span>
       </div>
     </div>
 
@@ -53,11 +53,11 @@ const statusBadge = computed(() => {
         v-if="!studio.hostConnected"
         type="button"
         class="btn-sm"
-        :class="studio.previewDemo ? '' : 'btn-soft'"
+        :class="studio.previewDemo ? '' : 'btn-primary'"
         @click="studio.togglePreviewDemo()"
       >
-        <Wand2 :size="14" />
-        {{ studio.previewDemo ? '清空示例' : '载入示例体验' }}
+        <FlaskConical :size="14" />
+        {{ studio.previewDemo ? '退出示例' : '开启互动示例' }}
       </button>
 
       <button
@@ -106,10 +106,10 @@ const statusBadge = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 28px;
+  padding: 11px 28px;
   background: var(--bg-topbar);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -128,14 +128,13 @@ const statusBadge = computed(() => {
 }
 
 .page-title {
-  font-size: 18px;
-  font-weight: 660;
-  letter-spacing: -0.02em;
+  font-size: 19px;
+  font-weight: 700;
 }
 
 .page-eyebrow {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 500;
   letter-spacing: 0.1em;
   color: var(--ink-muted);
 }

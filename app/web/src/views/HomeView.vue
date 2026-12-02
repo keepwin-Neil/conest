@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import {computed} from 'vue';
 import {useRouter} from 'vue-router';
+import {motion} from 'motion-v';
 import {
   ArrowRight,
   BookMarked,
-  Cpu,
-  Layers,
+  FlaskConical,
   MessageSquare,
   Pencil,
   Plus,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Users,
 } from 'lucide-vue-next';
 import FamilyLivingRoom from '@/components/FamilyLivingRoom.vue';
 import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import InteractiveCard from '@/components/ui/InteractiveCard.vue';
 import type {RoleRecord} from '@/types/models';
 import {useStudioStore} from '@/stores/studio';
 import {useThemeStore} from '@/stores/theme';
@@ -33,10 +33,22 @@ const theme = useThemeStore();
 
 const greeting = computed(() => {
   const hour = new Date().getHours();
-  if (hour < 6) return '夜深了，共栖小屋仍亮着微光';
+  if (hour < 6) return '夜深了，书桌旁还留着一盏暖灯';
   if (hour < 12) return '早安，欢迎回到共栖小屋';
   if (hour < 18) return '午安，今天想和哪位伙伴聊聊？';
-  return '晚安时刻，欢迎回到共栖小屋';
+  return '晚安时刻，和屋里的伙伴说说话吧';
+});
+
+const todayLabel = computed(() => {
+  try {
+    return new Intl.DateTimeFormat('zh-CN', {
+      month: 'long',
+      day: 'numeric',
+      weekday: 'long',
+    }).format(new Date());
+  } catch {
+    return '本地共栖日历';
+  }
 });
 
 const activeSlices = computed(() =>
@@ -49,7 +61,9 @@ const configuredCount = computed(
   () => studio.roles.filter(role => role.modelConfig?.status === 'configured').length
 );
 
-const canEdit = computed(() => studio.hostConnected && !studio.safeModeActive && !studio.isArchive);
+const canEdit = computed(
+  () => (studio.hostConnected || studio.previewDemo) && !studio.safeModeActive && !studio.isArchive
+);
 
 function openPrivateChat(role: RoleRecord) {
   studio.selectRole(role.id, 'desktop');
@@ -67,50 +81,55 @@ function openModelSettings(role: RoleRecord) {
 }
 
 function openPrimaryChat() {
-  if (studio.selectedRole) {
-    openPrivateChat(studio.selectedRole);
-    return;
-  }
-  if (studio.roles[0]) {
-    openPrivateChat(studio.roles[0]);
-  }
+  const target = studio.selectedRole ?? studio.roles[0];
+  if (target) openPrivateChat(target);
 }
 </script>
 
 <template>
   <div class="home-page stack-lg">
-    <!-- Sanctuary Hero -->
-    <section class="hero-card">
-      <div class="hero-main stack-md">
-        <div class="row">
-          <span class="pill pill-accent">
+    <!-- Editorial Sanctuary Masthead (Zero generic SaaS KPI boxes) -->
+    <motion.section
+      class="masthead"
+      :initial="{opacity: 0, y: 10}"
+      :animate="{opacity: 1, y: 0}"
+      :transition="{type: 'spring', stiffness: 360, damping: 30}"
+    >
+      <div class="masthead-main stack-md">
+        <div class="masthead-kicker">
+          <span class="kicker-date">{{ todayLabel }}</span>
+          <span class="kicker-sep" aria-hidden="true">/</span>
+          <span class="kicker-trust">
             <ShieldCheck :size="13" />
-            <span>本地加密 · 独立身份 · 哈希溯源</span>
+            <span>本机加密存储 · 哈希可溯源</span>
           </span>
-          <span v-if="studio.previewDemo && !studio.hostConnected" class="pill pill-warm">
-            <Sparkles :size="13" />
-            <span>示例预览数据</span>
+          <span v-if="studio.previewDemo && !studio.hostConnected" class="pill pill-accent">
+            <FlaskConical :size="11" />
+            <span>互动沙箱模式</span>
           </span>
         </div>
 
         <div class="stack-xs">
-          <h2 class="hero-title">{{ greeting }}</h2>
-          <p class="hero-subtitle">
-            每位伙伴拥有严格隔离的会话边界、可逐条核验原文的记忆书架与受控模型配置。
+          <h2 class="masthead-title display-serif">{{ greeting }}</h2>
+          <p class="masthead-subtitle">
+            每位伙伴都有独立的对话边界、可逐条核验原文的记忆书架与独立加密模型凭据。
           </p>
         </div>
 
-        <div class="hero-actions">
-          <button
+        <div class="masthead-actions">
+          <motion.button
             v-if="studio.roles.length"
             type="button"
             class="btn-primary"
+            :while-hover="{y: -1}"
+            :while-press="{scale: 0.97}"
+            :transition="{type: 'spring', stiffness: 460, damping: 28}"
             @click="openPrimaryChat"
           >
             <MessageSquare :size="15" />
             <span>和 {{ studio.selectedRole?.name || studio.roles[0]?.name }} 聊聊</span>
             <ArrowRight :size="14" />
-          </button>
+          </motion.button>
 
           <button
             v-if="canEdit"
@@ -128,22 +147,25 @@ function openPrimaryChat() {
             class="btn-primary"
             @click="studio.togglePreviewDemo()"
           >
-            <Sparkles :size="15" />
-            <span>载入示例体验</span>
+            <FlaskConical :size="15" />
+            <span>开启互动示例沙箱</span>
           </button>
 
           <button type="button" class="btn-quiet cmd-hint-btn" @click="theme.openCommandPalette()">
-            <span>快速跳转</span>
+            <span>快捷指令</span>
             <span class="kbd">Ctrl K</span>
           </button>
 
           <div v-if="studio.roles.length" class="avatar-stack" aria-label="小屋里的伙伴">
-            <button
+            <motion.button
               v-for="role in studio.roles.slice(0, 5)"
               :key="role.id"
               type="button"
               class="stack-item"
               :title="`进入 ${role.name} 的私聊`"
+              :while-hover="{y: -4, scale: 1.08}"
+              :while-press="{scale: 0.95}"
+              :transition="{type: 'spring', stiffness: 450, damping: 24}"
               @click="openPrivateChat(role)"
             >
               <CompanionAvatar
@@ -152,66 +174,47 @@ function openPrimaryChat() {
                 size="sm"
                 :status="role.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
               />
-            </button>
+            </motion.button>
           </div>
         </div>
       </div>
 
-      <div class="kpi-grid">
-        <div class="kpi-tile">
-          <div class="kpi-head">
-            <span class="kpi-label">常驻伙伴</span>
-            <Users :size="14" class="kpi-icon" />
-          </div>
-          <strong class="kpi-value">{{ studio.roles.length }}</strong>
-          <small class="faint">独立人设与档案</small>
+      <!-- Quiet Architectural Index Ledger -->
+      <aside class="ledger-panel" aria-label="小屋概况">
+        <div class="ledger-row">
+          <span class="ledger-label">常驻伙伴</span>
+          <span class="ledger-rule" />
+          <strong class="ledger-num mono">{{ String(studio.roles.length).padStart(2, '0') }}</strong>
         </div>
-
-        <div class="kpi-tile">
-          <div class="kpi-head">
-            <span class="kpi-label">模型就绪</span>
-            <Cpu :size="14" class="kpi-icon kpi-ok" />
-          </div>
-          <strong class="kpi-value">{{ configuredCount }}</strong>
-          <small class="faint">共 {{ studio.roles.length }} 位伙伴</small>
+        <div class="ledger-row">
+          <span class="ledger-label">模型就绪</span>
+          <span class="ledger-rule" />
+          <strong class="ledger-num mono ok">{{ String(configuredCount).padStart(2, '0') }}</strong>
         </div>
-
-        <div class="kpi-tile">
-          <div class="kpi-head">
-            <span class="kpi-label">共同空间</span>
-            <MessageSquare :size="14" class="kpi-icon kpi-warm" />
-          </div>
-          <strong class="kpi-value">{{ studio.snapshot.groups.length }}</strong>
-          <small class="faint">多人协同群聊</small>
+        <div class="ledger-row">
+          <span class="ledger-label">共同空间</span>
+          <span class="ledger-rule" />
+          <strong class="ledger-num mono">{{ String(studio.snapshot.groups.length).padStart(2, '0') }}</strong>
         </div>
-
-        <div class="kpi-tile">
-          <div class="kpi-head">
-            <span class="kpi-label">已挂载能力</span>
-            <Layers :size="14" class="kpi-icon" />
-          </div>
-          <strong class="kpi-value">{{ activeSlices.length }}</strong>
-          <small class="faint">可插拔业务切片</small>
+        <div class="ledger-row">
+          <span class="ledger-label">已挂载切片</span>
+          <span class="ledger-rule" />
+          <strong class="ledger-num mono">{{ String(activeSlices.length).padStart(2, '0') }}</strong>
         </div>
-      </div>
-    </section>
+      </aside>
+    </motion.section>
 
     <!-- Family Living Room & Pinboard -->
     <FamilyLivingRoom />
 
-    <!-- Companions Bento Grid -->
+    <!-- Companions Editorial Grid -->
     <section class="stack-md">
       <div class="section-header">
         <div class="row">
-          <h3 class="section-heading">客厅里的伙伴们</h3>
-          <span class="pill">{{ studio.roles.length }} 位</span>
+          <h3 class="section-heading display-serif">屋里的伙伴们</h3>
+          <span class="pill mono">{{ studio.roles.length }} 位</span>
         </div>
-        <button
-          v-if="canEdit"
-          type="button"
-          class="btn-soft btn-sm"
-          @click="emit('create-role')"
-        >
+        <button v-if="canEdit" type="button" class="btn-soft btn-sm" @click="emit('create-role')">
           <Plus :size="14" />
           <span>添加伙伴</span>
         </button>
@@ -220,11 +223,11 @@ function openPrimaryChat() {
       <EmptyState
         v-if="!studio.roles.length"
         :icon="Users"
-        :title="studio.hostConnected ? '还没有常驻伙伴' : '等待桌面宿主或示例数据'"
+        :title="studio.hostConnected ? '还没有常驻伙伴' : '等待桌面宿主或互动沙箱'"
         :description="
           studio.hostConnected
             ? '先为共栖小屋迎来第一位伙伴，你可以随时为 TA 定制性格设定与独立模型。'
-            : '在 Electron 桌面端启动后会载入你的本机资料库，或者先载入只读示例体验完整界面。'
+            : '启动 Electron 桌面端后会载入本机加密资料库；或点击下方开启内存互动沙箱直接体验客厅与私聊。'
         "
       >
         <button v-if="canEdit" type="button" class="btn-primary" @click="emit('create-role')">
@@ -237,13 +240,18 @@ function openPrimaryChat() {
           class="btn-primary"
           @click="studio.togglePreviewDemo()"
         >
-          <Sparkles :size="15" />
-          <span>载入示例体验</span>
+          <FlaskConical :size="15" />
+          <span>开启互动示例沙箱</span>
         </button>
       </EmptyState>
 
       <div v-else class="role-grid">
-        <article v-for="role in studio.roles" :key="role.id" class="card card-interactive role-card">
+        <InteractiveCard
+          v-for="(role, idx) in studio.roles"
+          :key="role.id"
+          :delay="idx * 0.055"
+          class="role-card"
+        >
           <div class="role-card-head">
             <div class="role-identity">
               <CompanionAvatar
@@ -255,10 +263,10 @@ function openPrimaryChat() {
               <div class="role-meta">
                 <div class="role-title-line">
                   <h4 class="role-name">{{ role.name }}</h4>
-                  <span class="version-chip">v{{ role.personaInfo?.version ?? 1 }}</span>
+                  <span class="version-chip mono">v{{ role.personaInfo?.version ?? 1 }}</span>
                 </div>
-                <small class="faint">
-                  调用 {{ formatNumber(role.usage?.calls) }} 次 · {{ formatNumber(role.usage?.charged) }} tok
+                <small class="faint mono role-usage-line">
+                  {{ formatNumber(role.usage?.calls) }} 次 · {{ formatNumber(role.usage?.charged) }} tok
                 </small>
               </div>
             </div>
@@ -314,7 +322,7 @@ function openPrimaryChat() {
               <Pencil :size="14" />
             </button>
           </div>
-        </article>
+        </InteractiveCard>
       </div>
     </section>
   </div>
@@ -322,14 +330,14 @@ function openPrimaryChat() {
 
 <style scoped>
 .home-page {
-  max-width: 1320px;
+  max-width: 1280px;
   margin: 0 auto;
 }
 
-.hero-card {
+.masthead {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.9fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(240px, 0.65fr);
+  gap: 28px;
   align-items: center;
   padding: 28px 30px;
   border-radius: var(--radius-xl);
@@ -338,21 +346,46 @@ function openPrimaryChat() {
   box-shadow: var(--shadow-sm);
 }
 
-.hero-title {
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
+.masthead-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
 }
 
-.hero-subtitle {
+.kicker-date {
+  font-weight: 560;
+  color: var(--ink-secondary);
+}
+
+.kicker-sep {
+  opacity: 0.45;
+}
+
+.kicker-trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--status-ok);
+  font-weight: 540;
+}
+
+.masthead-title {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.24;
+}
+
+.masthead-subtitle {
   max-width: 560px;
   font-size: 14px;
   color: var(--ink-secondary);
   line-height: 1.65;
 }
 
-.hero-actions {
+.masthead-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -376,11 +409,10 @@ function openPrimaryChat() {
   min-height: 0;
   padding: 0;
   border: 2px solid var(--bg-surface);
-  border-radius: 12px;
+  border-radius: 11px;
   background: transparent;
   box-shadow: none;
-  margin-left: -8px;
-  transition: transform 0.16s var(--ease-spring), z-index 0s;
+  margin-left: -7px;
 }
 
 .stack-item:first-child {
@@ -388,62 +420,47 @@ function openPrimaryChat() {
 }
 
 .stack-item:hover {
-  transform: translateY(-3px) scale(1.06);
   background: transparent;
   border-color: var(--accent-primary);
   z-index: 3;
 }
 
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.kpi-tile {
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: var(--bg-glass);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid var(--border-subtle);
+/* Quiet Editorial Typographic Ledger */
+.ledger-panel {
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 24px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 13px;
 }
 
-.kpi-head {
+.ledger-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  align-items: baseline;
+  gap: 10px;
 }
 
-.kpi-label {
-  font-size: 12px;
-  font-weight: 540;
+.ledger-label {
+  font-size: 12.5px;
   color: var(--ink-secondary);
+  white-space: nowrap;
 }
 
-.kpi-icon {
-  color: var(--accent-primary);
+.ledger-rule {
+  flex: 1;
+  border-bottom: 1px dashed var(--border-default);
+  transform: translateY(-3px);
 }
 
-.kpi-ok {
-  color: var(--status-ok);
-}
-
-.kpi-warm {
-  color: var(--accent-warm);
-}
-
-.kpi-value {
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
+.ledger-num {
+  font-size: 17px;
+  font-weight: 660;
   color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-num.ok {
+  color: var(--status-ok);
 }
 
 .section-header {
@@ -454,8 +471,8 @@ function openPrimaryChat() {
 }
 
 .section-heading {
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 700;
 }
 
 .role-grid {
@@ -468,11 +485,6 @@ function openPrimaryChat() {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  transition: transform 0.2s var(--ease-spring), border-color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth);
-}
-
-.role-card:hover {
-  transform: translateY(-2px);
 }
 
 .role-card-head {
@@ -510,11 +522,17 @@ function openPrimaryChat() {
   white-space: nowrap;
 }
 
+.role-usage-line {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .version-chip {
   font-size: 11px;
-  font-family: var(--font-mono);
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--bg-subtle);
   color: var(--ink-muted);
 }
@@ -527,8 +545,8 @@ function openPrimaryChat() {
 
 .persona-excerpt {
   color: var(--ink-secondary);
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: 13.5px;
+  line-height: 1.66;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -571,10 +589,19 @@ function openPrimaryChat() {
   margin-left: auto;
 }
 
-@media (max-width: 980px) {
-  .hero-card {
+@media (max-width: 960px) {
+  .masthead {
     grid-template-columns: 1fr;
     padding: 22px;
+  }
+  .ledger-panel {
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+    padding-left: 0;
+    padding-top: 16px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px 20px;
   }
 }
 </style>

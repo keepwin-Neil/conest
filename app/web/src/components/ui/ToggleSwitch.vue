@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {motion} from 'motion-v';
+
 const props = withDefaults(
   defineProps<{
     modelValue: boolean;
@@ -34,7 +36,11 @@ function toggle() {
       :disabled="disabled"
       @click="toggle"
     >
-      <span class="switch-thumb" />
+      <motion.span
+        class="switch-thumb"
+        :animate="{x: modelValue ? 16 : 0}"
+        :transition="{type: 'spring', stiffness: 560, damping: 32, mass: 0.75}"
+      />
     </button>
     <span v-if="label || description" class="switch-copy">
       <span v-if="label" class="switch-label">{{ label }}</span>
@@ -53,7 +59,7 @@ function toggle() {
 }
 
 .switch-row.disabled {
-  opacity: 0.55;
+  opacity: 0.52;
   cursor: not-allowed;
 }
 
@@ -66,8 +72,9 @@ function toggle() {
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-default);
   background: var(--bg-muted);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 2px rgba(26, 25, 23, 0.08);
   transition: background-color 0.2s var(--ease-smooth), border-color 0.2s var(--ease-smooth);
+  justify-content: flex-start;
   flex: none;
 }
 
@@ -92,13 +99,7 @@ function toggle() {
   height: 16px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
-  transform: translateX(0);
-  transition: transform 0.2s var(--ease-spring);
-}
-
-.switch-track.checked .switch-thumb {
-  transform: translateX(16px);
+  box-shadow: 0 1px 3px rgba(26, 25, 23, 0.26);
 }
 
 .switch-copy {

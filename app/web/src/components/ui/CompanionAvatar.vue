@@ -15,13 +15,14 @@ const props = withDefaults(
   }
 );
 
-const GRADIENTS = [
-  'linear-gradient(135deg, #5b5bd6 0%, #8b5cf6 100%)',
-  'linear-gradient(135deg, #0ea5e9 0%, #5b5bd6 100%)',
-  'linear-gradient(135deg, #d97757 0%, #f59e0b 100%)',
-  'linear-gradient(135deg, #10b981 0%, #0d9488 100%)',
-  'linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%)',
-  'linear-gradient(135deg, #6366f1 0%, #06b6d4 100%)',
+/* Curated earthy ceramic & mineral pigments — zero neon purple/pink gradients */
+const PALETTES = [
+  'linear-gradient(165deg, #c86041 0%, #9f4024 100%)', // Kiln Terracotta
+  'linear-gradient(165deg, #3c5466 0%, #273947 100%)', // Prussian Slate
+  'linear-gradient(165deg, #3f755f 0%, #2c5746 100%)', // Celadon Moss
+  'linear-gradient(165deg, #b88035 0%, #8e5f21 100%)', // Antique Ochre
+  'linear-gradient(165deg, #74513f 0%, #523729 100%)', // Warm Espresso Umber
+  'linear-gradient(165deg, #4b4741 0%, #302d29 100%)', // Sumi Graphite
 ];
 
 const background = computed(() => {
@@ -30,7 +31,7 @@ const background = computed(() => {
   for (let i = 0; i < key.length; i++) {
     hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
   }
-  return GRADIENTS[hash % GRADIENTS.length];
+  return PALETTES[hash % PALETTES.length];
 });
 
 const glyph = computed(() => {
@@ -58,14 +59,18 @@ const glyph = computed(() => {
 .avatar-disc {
   width: 100%;
   height: 100%;
-  border-radius: 30%;
+  border-radius: 28%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #ffffff;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.3), 0 2px 8px rgba(15, 23, 42, 0.14);
+  color: #faf8f4;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 250, 240, 0.28),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.16),
+    0 1px 4px rgba(26, 25, 23, 0.14);
 }
 
 .sz-xs {
@@ -77,33 +82,33 @@ const glyph = computed(() => {
 .sz-sm {
   width: 32px;
   height: 32px;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .sz-md {
   width: 40px;
   height: 40px;
-  font-size: 16px;
+  font-size: 16.5px;
 }
 
 .sz-lg {
   width: 48px;
   height: 48px;
-  font-size: 19px;
+  font-size: 20px;
 }
 
 .sz-xl {
   width: 58px;
   height: 58px;
-  font-size: 23px;
+  font-size: 24px;
 }
 
 .avatar-dot {
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 10px;
-  height: 10px;
+  width: 9.5px;
+  height: 9.5px;
   border-radius: 50%;
   border: 2px solid var(--bg-surface);
 }

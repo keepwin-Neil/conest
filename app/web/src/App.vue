@@ -26,7 +26,7 @@ const alertBanner = computed(() => {
     return {
       tone: 'info',
       title: '当前处于独立浏览器预览模式',
-      detail: '点右上角「载入示例体验」可浏览完整界面效果；启动 Electron 桌面端即可读写本机加密资料库。',
+      detail: '点右侧「开启互动示例」可直接体验客厅接话、流式私聊与记忆书架；启动 Electron 桌面端即可读写本机加密资料库。',
     };
   }
   if (studio.safeModeActive) {
@@ -104,10 +104,10 @@ onUnmounted(() => {
           <button
             v-if="alertBanner.tone === 'info'"
             type="button"
-            class="btn-soft btn-sm"
+            class="btn-primary btn-sm"
             @click="studio.togglePreviewDemo()"
           >
-            立即载入示例
+            开启互动示例
           </button>
         </div>
 

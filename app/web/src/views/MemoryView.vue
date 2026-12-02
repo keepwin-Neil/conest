@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
+import {AnimatePresence, motion} from 'motion-v';
+import {vAutoAnimate} from '@formkit/auto-animate/vue';
 import {
   BookMarked,
   Check,
@@ -32,7 +34,11 @@ const editingId = ref<string | null>(null);
 const editingText = ref('');
 
 const canWrite = computed(
-  () => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated
+  () =>
+    (studio.hostConnected || studio.previewDemo) &&
+    !studio.safeModeActive &&
+    !studio.isArchive &&
+    !studio.isIsolated
 );
 
 const statusOptions = computed(() => [
@@ -117,17 +123,18 @@ async function commitEdit(item: MemoryRecord) {
       <section class="card filter-card stack-md">
         <div class="row-between">
           <div class="companion-pills">
-            <button
+            <motion.button
               v-for="r in studio.roles"
               :key="r.id"
               type="button"
               class="role-pill"
               :class="{active: r.id === studio.selectedRole.id}"
+              :while-press="{scale: 0.96}"
               @click="selectRole(r.id)"
             >
               <CompanionAvatar :name="r.name" :seed="r.id" size="xs" />
               <span>{{ r.name }}</span>
-            </button>
+            </motion.button>
           </div>
 
           <div class="row">
@@ -187,39 +194,49 @@ async function commitEdit(item: MemoryRecord) {
         </div>
       </section>
 
-      <!-- Collapsible Quick Add -->
-      <section v-if="canWrite && addingOpen" class="card add-card stack-sm">
-        <div class="row-between">
-          <div>
-            <h4>新增主人备注记忆</h4>
-            <small class="faint">自动生成原文来源记录并纳入哈希溯源链。</small>
+      <!-- Collapsible Spring Quick Add -->
+      <AnimatePresence>
+        <motion.section
+          v-if="canWrite && addingOpen"
+          key="memory-add-card"
+          class="card add-card stack-sm"
+          :initial="{opacity: 0, y: -10, scale: 0.985}"
+          :animate="{opacity: 1, y: 0, scale: 1}"
+          :exit="{opacity: 0, y: -8, scale: 0.985}"
+          :transition="{type: 'spring', stiffness: 420, damping: 32}"
+        >
+          <div class="row-between">
+            <div>
+              <h4 class="display-serif">新增主人备注记忆</h4>
+              <small class="faint">自动生成原文来源记录并纳入哈希溯源链。</small>
+            </div>
+            <SegmentedControl v-model="newKind" :options="kindOptions" />
           </div>
-          <SegmentedControl v-model="newKind" :options="kindOptions" />
-        </div>
-        <textarea
-          v-model="newContent"
-          rows="3"
-          maxlength="1600"
-          placeholder="写下想让这位伙伴在当前会话记住的事实、偏好或剧情设定..."
-        />
-        <div class="row-between">
-          <small class="faint">{{ newContent.length }} / 1600</small>
-          <div class="row">
-            <button type="button" class="btn-quiet btn-sm" @click="addingOpen = false">取消</button>
-            <button
-              type="button"
-              class="btn-primary btn-sm"
-              :disabled="!newContent.trim()"
-              @click="handleSaveNew"
-            >
-              <Check :size="14" />
-              <span>保存到书架</span>
-            </button>
+          <textarea
+            v-model="newContent"
+            rows="3"
+            maxlength="1600"
+            placeholder="写下想让这位伙伴在当前会话记住的事实、偏好或剧情设定..."
+          />
+          <div class="row-between">
+            <small class="faint mono">{{ newContent.length }} / 1600</small>
+            <div class="row">
+              <button type="button" class="btn-quiet btn-sm" @click="addingOpen = false">取消</button>
+              <button
+                type="button"
+                class="btn-primary btn-sm"
+                :disabled="!newContent.trim()"
+                @click="handleSaveNew"
+              >
+                <Check :size="14" />
+                <span>保存到书架</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
+        </motion.section>
+      </AnimatePresence>
 
-      <!-- List -->
+      <!-- List with FLIP Auto-Animate -->
       <EmptyState
         v-if="memory.loading && !memory.items.length"
         :icon="BookMarked"
@@ -234,7 +251,7 @@ async function commitEdit(item: MemoryRecord) {
         description="尝试切换状态标签或清空关键词，也可以点击上方按钮记录一条新记忆。"
       />
 
-      <div v-else class="memory-shelf stack-sm">
+      <div v-else v-auto-animate="{duration: 240}" class="memory-shelf stack-sm">
         <article
           v-for="item in filteredMemories"
           :key="item.id"
@@ -266,7 +283,7 @@ async function commitEdit(item: MemoryRecord) {
               <span v-if="item.version" class="pill mono">v{{ item.version }}</span>
               <span v-if="item.withdrawalRecorded" class="pill pill-danger">撤回账本已登记</span>
             </div>
-            <small class="faint">{{ formatDateTime(item.created) }}</small>
+            <small class="faint mono">{{ formatDateTime(item.created) }}</small>
           </div>
 
           <div v-if="editingId === item.id" class="edit-box stack-sm">
@@ -309,64 +326,81 @@ async function commitEdit(item: MemoryRecord) {
         </article>
       </div>
 
-      <!-- Provenance Modal -->
-      <div
-        v-if="memory.inspectedSource"
-        class="dialog-backdrop"
-        @click.self="memory.inspectedSource = null"
-      >
-        <div class="dialog-panel stack-md" role="dialog" aria-modal="true" aria-label="原文来源核对">
-          <div class="row-between">
-            <div class="row">
-              <span class="modal-medallion">
-                <ShieldCheck :size="18" />
-              </span>
-              <div>
-                <h3>原文来源核对</h3>
-                <small class="faint">按原文 + 哈希 + 受众 + 版本实时验证</small>
+      <!-- Spring Provenance Modal -->
+      <AnimatePresence>
+        <motion.div
+          v-if="memory.inspectedSource"
+          key="provenance-backdrop"
+          class="dialog-backdrop"
+          :initial="{opacity: 0}"
+          :animate="{opacity: 1}"
+          :exit="{opacity: 0}"
+          :transition="{duration: 0.16}"
+          @click.self="memory.inspectedSource = null"
+        >
+          <motion.div
+            class="dialog-panel stack-md"
+            role="dialog"
+            aria-modal="true"
+            aria-label="原文来源核对"
+            :initial="{opacity: 0, y: 14, scale: 0.96}"
+            :animate="{opacity: 1, y: 0, scale: 1}"
+            :exit="{opacity: 0, y: 8, scale: 0.97}"
+            :transition="{type: 'spring', stiffness: 450, damping: 32}"
+          >
+            <div class="row-between">
+              <div class="row">
+                <span class="modal-medallion">
+                  <ShieldCheck :size="18" />
+                </span>
+                <div>
+                  <h3 class="display-serif">原文来源核对</h3>
+                  <small class="faint">按原文 + 哈希 + 受众 + 版本实时验证</small>
+                </div>
               </div>
+              <button
+                type="button"
+                class="btn-quiet btn-icon"
+                aria-label="关闭窗口"
+                @click="memory.inspectedSource = null"
+              >
+                <X :size="16" />
+              </button>
             </div>
-            <button
-              type="button"
-              class="btn-quiet btn-icon"
-              aria-label="关闭窗口"
-              @click="memory.inspectedSource = null"
-            >
-              <X :size="16" />
-            </button>
-          </div>
 
-          <div class="row">
-            <span class="pill pill-accent">类型：{{ memory.inspectedSource.kind }}</span>
-            <span
-              class="pill"
-              :class="memory.inspectedSource.status === 'active' ? 'pill-ok' : 'pill-danger'"
-            >
-              状态：{{ memory.inspectedSource.status }}
-            </span>
-            <span class="pill mono">v{{ memory.inspectedSource.version }}</span>
-          </div>
+            <div class="row">
+              <span class="pill pill-accent">类型：{{ memory.inspectedSource.kind }}</span>
+              <span
+                class="pill"
+                :class="memory.inspectedSource.status === 'active' ? 'pill-ok' : 'pill-danger'"
+              >
+                状态：{{ memory.inspectedSource.status }}
+              </span>
+              <span class="pill mono">v{{ memory.inspectedSource.version }}</span>
+            </div>
 
-          <pre class="source-body">{{ memory.inspectedSource.body }}</pre>
+            <pre class="source-body">{{ memory.inspectedSource.body }}</pre>
 
-          <div class="row-between">
-            <small class="faint mono">{{ memory.inspectedSource.id }}</small>
-            <button
-              v-if="
-                canWrite &&
-                memory.inspectedSource.status === 'active' &&
-                memory.inspectedSource.kind !== 'persona'
-              "
-              type="button"
-              class="btn-danger btn-sm"
-              @click="memory.retractSource(memory.inspectedSource.id)"
-            >
-              <RotateCcw :size="13" />
-              <span>撤回该原文来源</span>
-            </button>
-          </div>
-        </div>
-      </div>
+            <div class="row-between">
+              <small class="faint mono">{{ memory.inspectedSource.id }}</small>
+              <button
+                v-if="
+                  studio.hostConnected &&
+                  canWrite &&
+                  memory.inspectedSource.status === 'active' &&
+                  memory.inspectedSource.kind !== 'persona'
+                "
+                type="button"
+                class="btn-danger btn-sm"
+                @click="memory.retractSource(memory.inspectedSource.id)"
+              >
+                <RotateCcw :size="13" />
+                <span>撤回该原文来源</span>
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      </AnimatePresence>
     </template>
   </div>
 </template>
@@ -469,13 +503,13 @@ async function commitEdit(item: MemoryRecord) {
 
 .memory-card.tone-retracted {
   border-left-color: var(--status-danger);
-  opacity: 0.72;
+  opacity: 0.7;
 }
 
 .mem-body {
   white-space: pre-wrap;
   font-size: 14.5px;
-  line-height: 1.65;
+  line-height: 1.68;
   color: var(--ink-primary);
 }
 
@@ -509,7 +543,7 @@ async function commitEdit(item: MemoryRecord) {
 .modal-medallion {
   width: 36px;
   height: 36px;
-  border-radius: 11px;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -529,7 +563,7 @@ async function commitEdit(item: MemoryRecord) {
   overflow: auto;
   font-family: var(--font-sans);
   font-size: 13.5px;
-  line-height: 1.7;
+  line-height: 1.72;
   color: var(--ink-primary);
 }
 </style>

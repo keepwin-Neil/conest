@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue';
 import {useRouter} from 'vue-router';
+import {AnimatePresence, LayoutGroup, motion} from 'motion-v';
+import {vAutoAnimate} from '@formkit/auto-animate/vue';
 import {
   ArrowUp,
   ArrowUpRight,
@@ -44,12 +46,30 @@ const roomKindOptions = [
   {value: 'fiction' as const, label: '剧情世界'},
 ];
 
+const quickStarters = [
+  '聊聊今天窗外的光线和天气',
+  '帮我把周末散步的安排记进书架',
+  '这套和纸炭黑的新界面你喜欢吗？',
+];
+
 const canWrite = computed(
-  () => studio.hostConnected && !studio.safeModeActive && !studio.isArchive && !studio.isIsolated
+  () =>
+    (studio.hostConnected || studio.previewDemo) &&
+    !studio.safeModeActive &&
+    !studio.isArchive &&
+    !studio.isIsolated
 );
+
+async function scrollToBottom() {
+  await nextTick();
+  if (messageListEl.value) {
+    messageListEl.value.scrollTop = messageListEl.value.scrollHeight;
+  }
+}
 
 onMounted(() => {
   chat.bindTurnEvents();
+  void scrollToBottom();
 });
 
 onUnmounted(() => {
@@ -59,18 +79,17 @@ onUnmounted(() => {
 watch(
   () => [studio.selectedRole?.id, studio.selectedRoom, studio.previewDemo] as const,
   ([roleId, room]) => {
-    if (roleId) void chat.loadHistory(roleId, room);
+    if (roleId) {
+      void chat.loadHistory(roleId, room).then(() => scrollToBottom());
+    }
   },
   {immediate: true}
 );
 
 watch(
   () => [chat.messages.length, chat.streamingText] as const,
-  async () => {
-    await nextTick();
-    if (messageListEl.value) {
-      messageListEl.value.scrollTop = messageListEl.value.scrollHeight;
-    }
+  () => {
+    void scrollToBottom();
   }
 );
 
@@ -98,6 +117,12 @@ async function handleKeydown(event: KeyboardEvent) {
   }
 }
 
+async function sendQuickPrompt(text: string) {
+  if (!canWrite.value || chat.isBusy) return;
+  chat.draft = text;
+  await chat.sendMessage();
+}
+
 async function copyMessage(id: string, content: string) {
   try {
     await navigator.clipboard?.writeText(content);
@@ -123,33 +148,43 @@ async function copyMessage(id: string, content: string) {
   </div>
 
   <div v-else class="chat-workspace" :class="{'drawer-closed': !drawerOpen}">
-    <!-- Left Rail: Companion Picker + Threads -->
+    <!-- Left Rail: Companion Picker + Threads with gliding layout-id -->
     <aside class="chat-rail">
       <div class="rail-section">
         <div class="rail-heading">对话伙伴</div>
-        <div class="companion-list">
-          <button
-            v-for="r in studio.roles"
-            :key="r.id"
-            type="button"
-            class="companion-row"
-            :class="{active: r.id === studio.selectedRole.id}"
-            @click="selectRole(r.id)"
-          >
-            <CompanionAvatar
-              :name="r.name"
-              :seed="r.id"
-              size="sm"
-              :status="r.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
-            />
-            <div class="companion-copy">
-              <span class="companion-name">{{ r.name }}</span>
-              <small class="faint companion-model">{{
-                r.modelConfig?.settings?.model || '待配置模型'
-              }}</small>
-            </div>
-          </button>
-        </div>
+        <LayoutGroup id="chat-companions">
+          <div class="companion-list">
+            <button
+              v-for="r in studio.roles"
+              :key="r.id"
+              type="button"
+              class="companion-row"
+              :class="{active: r.id === studio.selectedRole.id}"
+              @click="selectRole(r.id)"
+            >
+              <motion.span
+                v-if="r.id === studio.selectedRole.id"
+                layout-id="chat-role-active"
+                class="rail-active-bg"
+                :transition="{type: 'spring', stiffness: 460, damping: 34}"
+                aria-hidden="true"
+              />
+              <CompanionAvatar
+                :name="r.name"
+                :seed="r.id"
+                size="sm"
+                :status="r.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
+                class="rail-fg"
+              />
+              <div class="companion-copy rail-fg">
+                <span class="companion-name">{{ r.name }}</span>
+                <small class="faint companion-model mono">{{
+                  r.modelConfig?.settings?.model || '待配置模型'
+                }}</small>
+              </div>
+            </button>
+          </div>
+        </LayoutGroup>
       </div>
 
       <div class="rail-divider" />
@@ -168,32 +203,52 @@ async function copyMessage(id: string, content: string) {
           </button>
         </div>
 
-        <form v-if="creatingRoom" class="new-room-card stack-sm" @submit.prevent="handleCreateRoom">
-          <input v-model="newRoomName" type="text" placeholder="输入主题名称..." maxlength="60" required />
-          <SegmentedControl v-model="newRoomKind" :options="roomKindOptions" />
-          <button type="submit" class="btn-primary btn-sm">创建并进入</button>
-        </form>
-
-        <div class="room-list">
-          <button
-            v-for="item in chat.rooms"
-            :key="item.room"
-            type="button"
-            class="room-row"
-            :class="{active: item.room === studio.selectedRoom}"
-            @click="selectRoom(item.room)"
+        <AnimatePresence>
+          <motion.form
+            v-if="creatingRoom"
+            key="new-room-form"
+            class="new-room-card stack-sm"
+            :initial="{opacity: 0, y: -8, scale: 0.98}"
+            :animate="{opacity: 1, y: 0, scale: 1}"
+            :exit="{opacity: 0, y: -6, scale: 0.98}"
+            :transition="{type: 'spring', stiffness: 420, damping: 32}"
+            @submit.prevent="handleCreateRoom"
           >
-            <span class="room-icon" aria-hidden="true">
-              <MessageCircle v-if="item.room === 'desktop'" :size="15" />
-              <BookOpen v-else-if="item.kind === 'fiction'" :size="15" />
-              <Lock v-else :size="15" />
-            </span>
-            <span class="room-title">{{ item.name || item.room }}</span>
-            <span class="room-tag">{{
-              item.room === 'desktop' ? '主私聊' : item.kind === 'fiction' ? '剧情' : '私密'
-            }}</span>
-          </button>
-        </div>
+            <input v-model="newRoomName" type="text" placeholder="输入主题名称..." maxlength="60" required />
+            <SegmentedControl v-model="newRoomKind" :options="roomKindOptions" />
+            <button type="submit" class="btn-primary btn-sm">创建并进入</button>
+          </motion.form>
+        </AnimatePresence>
+
+        <LayoutGroup id="chat-rooms">
+          <div v-auto-animate="{duration: 180}" class="room-list">
+            <button
+              v-for="item in chat.rooms"
+              :key="item.room"
+              type="button"
+              class="room-row"
+              :class="{active: item.room === studio.selectedRoom}"
+              @click="selectRoom(item.room)"
+            >
+              <motion.span
+                v-if="item.room === studio.selectedRoom"
+                layout-id="chat-room-active"
+                class="rail-active-bg subtle"
+                :transition="{type: 'spring', stiffness: 480, damping: 35}"
+                aria-hidden="true"
+              />
+              <span class="room-icon rail-fg" aria-hidden="true">
+                <MessageCircle v-if="item.room === 'desktop'" :size="15" />
+                <BookOpen v-else-if="item.kind === 'fiction'" :size="15" />
+                <Lock v-else :size="15" />
+              </span>
+              <span class="room-title rail-fg">{{ item.name || item.room }}</span>
+              <span class="room-tag rail-fg">{{
+                item.room === 'desktop' ? '主私聊' : item.kind === 'fiction' ? '剧情' : '私密'
+              }}</span>
+            </button>
+          </div>
+        </LayoutGroup>
       </div>
     </aside>
 
@@ -208,11 +263,11 @@ async function copyMessage(id: string, content: string) {
             :status="chat.isBusy ? 'busy' : studio.selectedRole.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
           />
           <div class="stage-title-group">
-            <h3>{{ chat.conversation?.name || '本机主私聊' }}</h3>
+            <h3 class="display-serif">{{ chat.conversation?.name || '本机主私聊' }}</h3>
             <div class="stage-subline">
-              <span class="audience-chip">
+              <span class="audience-chip mono">
                 <Lock :size="11" />
-                <span>受众：{{ chat.conversation?.audience?.join(' · ') || '等待核对' }}</span>
+                <span>{{ chat.conversation?.audience?.join(' · ') || '等待核对' }}</span>
               </span>
             </div>
           </div>
@@ -254,7 +309,7 @@ async function copyMessage(id: string, content: string) {
       </header>
 
       <div ref="messageListEl" class="message-stream">
-        <div class="stream-inner">
+        <div v-auto-animate="{duration: 240}" class="stream-inner">
           <div v-if="chat.loading && !chat.messages.length" class="stream-placeholder faint">
             正在读取本机历史记录...
           </div>
@@ -283,7 +338,7 @@ async function copyMessage(id: string, content: string) {
             <div class="turn-body">
               <div class="turn-meta">
                 <strong>{{ msg.speaker === 'assistant' ? studio.selectedRole.name : '我' }}</strong>
-                <small>{{ formatShortTime(msg.created) }}</small>
+                <small class="mono">{{ formatShortTime(msg.created) }}</small>
                 <button
                   type="button"
                   class="copy-btn"
@@ -291,7 +346,7 @@ async function copyMessage(id: string, content: string) {
                   aria-label="复制消息内容"
                   @click="copyMessage(msg.id, msg.content)"
                 >
-                  <Check v-if="copiedId === msg.id" :size="12" />
+                  <Check v-if="copiedId === msg.id" :size="12" class="ok-icon" />
                   <Copy v-else :size="12" />
                 </button>
               </div>
@@ -313,7 +368,7 @@ async function copyMessage(id: string, content: string) {
             <div class="turn-body">
               <div class="turn-meta">
                 <strong>{{ studio.selectedRole.name }}</strong>
-                <small class="streaming-badge">正在生成 · 落盘核对后固定</small>
+                <small class="streaming-badge">正在流式生成 · 落盘核对后固定</small>
               </div>
               <div class="bubble bubble-streaming">
                 <p class="bubble-text">
@@ -325,8 +380,22 @@ async function copyMessage(id: string, content: string) {
         </div>
       </div>
 
-      <!-- Floating Composer Dock -->
+      <!-- Floating Tactile Composer Dock -->
       <footer class="composer-wrap">
+        <div v-if="canWrite && !chat.isBusy && !chat.draft" class="starter-row">
+          <motion.button
+            v-for="prompt in quickStarters"
+            :key="prompt"
+            type="button"
+            class="starter-chip"
+            :while-hover="{y: -1}"
+            :while-press="{scale: 0.97}"
+            @click="sendQuickPrompt(prompt)"
+          >
+            {{ prompt }}
+          </motion.button>
+        </div>
+
         <div class="composer-dock">
           <div v-if="chat.attachments.length" class="attachment-strip">
             <span v-for="att in chat.attachments" :key="att.id" class="pill pill-accent">
@@ -347,11 +416,7 @@ async function copyMessage(id: string, content: string) {
             rows="2"
             class="composer-input"
             :disabled="!canWrite || chat.isBusy"
-            :placeholder="
-              canWrite
-                ? `给 ${studio.selectedRole.name} 发消息…`
-                : '示例预览模式为只读；启动 Electron 桌面端即可实时收发对话'
-            "
+            :placeholder="`给 ${studio.selectedRole.name} 写一句话…`"
             @keydown="handleKeydown"
           />
 
@@ -360,7 +425,8 @@ async function copyMessage(id: string, content: string) {
               <button
                 type="button"
                 class="btn-quiet btn-sm"
-                :disabled="!canWrite || chat.isBusy"
+                :disabled="!studio.hostConnected || chat.isBusy"
+                :title="studio.hostConnected ? '选择图片附件' : '连接 Electron 桌面端可选择本机图片'"
                 @click="chat.chooseAttachment()"
               >
                 <ImagePlus :size="15" />
@@ -390,83 +456,93 @@ async function copyMessage(id: string, content: string) {
                 <span>停止生成</span>
               </button>
 
-              <button
+              <motion.button
                 type="button"
                 class="btn-primary send-btn"
                 :disabled="!canWrite || chat.isBusy || !chat.draft.trim()"
+                :while-press="{scale: 0.94}"
                 @click="chat.sendMessage()"
               >
                 <ArrowUp :size="16" />
                 <span>{{ chat.sending ? '发送中' : '发送' }}</span>
-              </button>
+              </motion.button>
             </div>
           </div>
         </div>
       </footer>
     </section>
 
-    <!-- Collapsible Right Context Drawer -->
-    <aside v-if="drawerOpen" class="chat-drawer">
-      <section v-if="chat.candidates.length" class="drawer-section stack-sm">
-        <div class="row-between">
-          <span class="drawer-title">
-            <Sparkles :size="14" class="warm-icon" />
-            <span>待确认记忆提案</span>
-          </span>
-          <span class="pill pill-warm">{{ chat.candidates.length }}</span>
-        </div>
+    <!-- Collapsible Spring Right Context Drawer -->
+    <AnimatePresence>
+      <motion.aside
+        v-if="drawerOpen"
+        key="chat-context-drawer"
+        class="chat-drawer"
+        :initial="{opacity: 0, x: 18}"
+        :animate="{opacity: 1, x: 0}"
+        :exit="{opacity: 0, x: 18}"
+        :transition="{type: 'spring', stiffness: 400, damping: 32}"
+      >
+        <section v-if="chat.candidates.length" v-auto-animate="{duration: 220}" class="drawer-section stack-sm">
+          <div class="row-between">
+            <span class="drawer-title">
+              <Sparkles :size="14" class="warm-icon" />
+              <span>待确认记忆提案</span>
+            </span>
+            <span class="pill pill-warm mono">{{ chat.candidates.length }}</span>
+          </div>
 
-        <article v-for="cand in chat.candidates" :key="cand.id" class="cand-card stack-sm">
-          <p class="cand-text">{{ cand.content }}</p>
-          <div v-if="canWrite" class="row">
-            <button
-              type="button"
-              class="btn-primary btn-sm"
-              @click="chat.reviewCandidate(cand.id, 'accepted')"
-            >
-              <Check :size="13" />
-              <span>采纳</span>
-            </button>
-            <button
-              type="button"
-              class="btn-sm"
-              @click="chat.reviewCandidate(cand.id, 'rejected')"
-            >
-              <X :size="13" />
-              <span>婉拒</span>
+          <article v-for="cand in chat.candidates" :key="cand.id" class="cand-card stack-sm">
+            <p class="cand-text">{{ cand.content }}</p>
+            <div v-if="canWrite" class="row">
+              <button
+                type="button"
+                class="btn-primary btn-sm"
+                @click="chat.reviewCandidate(cand.id, 'accepted')"
+              >
+                <Check :size="13" />
+                <span>采纳</span>
+              </button>
+              <button
+                type="button"
+                class="btn-sm"
+                @click="chat.reviewCandidate(cand.id, 'rejected')"
+              >
+                <X :size="13" />
+                <span>婉拒</span>
+              </button>
+            </div>
+          </article>
+        </section>
+
+        <section class="drawer-section stack-sm">
+          <div class="row-between">
+            <span class="drawer-title">本会话记忆（{{ chat.memories.length }}）</span>
+            <button type="button" class="btn-quiet btn-sm" @click="router.push('/memory')">
+              <span>书架</span>
+              <ArrowUpRight :size="13" />
             </button>
           </div>
-          <small v-else class="faint">示例提案 · 桌面端可一键采纳或婉拒</small>
-        </article>
-      </section>
 
-      <section class="drawer-section stack-sm">
-        <div class="row-between">
-          <span class="drawer-title">本会话记忆（{{ chat.memories.length }}）</span>
-          <button type="button" class="btn-quiet btn-sm" @click="router.push('/memory')">
-            <span>书架</span>
-            <ArrowUpRight :size="13" />
-          </button>
-        </div>
+          <div v-if="!chat.memories.length" class="drawer-empty faint">
+            当前会话还没有落盘记忆。
+          </div>
 
-        <div v-if="!chat.memories.length" class="drawer-empty faint">
-          当前会话还没有落盘记忆。
-        </div>
-
-        <div v-else class="mem-list stack-sm">
-          <article v-for="mem in chat.memories.slice(0, 12)" :key="mem.id" class="mem-mini">
-            <div class="row-between">
-              <span class="pill" :class="mem.usable ? 'pill-ok' : 'pill-warn'">
-                <span class="status-dot" />
-                <span>{{ mem.usable ? mem.label || '可用' : '已停用' }}</span>
-              </span>
-              <small v-if="mem.version" class="mono faint">v{{ mem.version }}</small>
-            </div>
-            <p class="mem-mini-text">{{ mem.content }}</p>
-          </article>
-        </div>
-      </section>
-    </aside>
+          <div v-else v-auto-animate="{duration: 220}" class="mem-list stack-sm">
+            <article v-for="mem in chat.memories.slice(0, 12)" :key="mem.id" class="mem-mini">
+              <div class="row-between">
+                <span class="pill" :class="mem.usable ? 'pill-ok' : 'pill-warn'">
+                  <span class="status-dot" />
+                  <span>{{ mem.usable ? mem.label || '可用' : '已停用' }}</span>
+                </span>
+                <small v-if="mem.version" class="mono faint">v{{ mem.version }}</small>
+              </div>
+              <p class="mem-mini-text">{{ mem.content }}</p>
+            </article>
+          </div>
+        </section>
+      </motion.aside>
+    </AnimatePresence>
   </div>
 </template>
 
@@ -481,13 +557,13 @@ async function copyMessage(id: string, content: string) {
   min-height: 0;
   height: 100%;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 292px;
+  grid-template-columns: 246px minmax(0, 1fr) 292px;
   gap: 14px;
   overflow: hidden;
 }
 
 .chat-workspace.drawer-closed {
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 246px minmax(0, 1fr);
 }
 
 .chat-rail,
@@ -521,9 +597,9 @@ async function copyMessage(id: string, content: string) {
 }
 
 .rail-heading {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 650;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-muted);
   padding: 0 6px;
@@ -543,11 +619,12 @@ async function copyMessage(id: string, content: string) {
 }
 
 .companion-row {
+  position: relative;
   width: 100%;
   min-height: 44px;
   padding: 6px 8px;
   justify-content: flex-start;
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
   box-shadow: none;
   border-radius: var(--radius-sm);
@@ -559,9 +636,23 @@ async function copyMessage(id: string, content: string) {
   border-color: transparent;
 }
 
-.companion-row.active {
+.rail-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
   background: var(--bg-active);
-  border-color: var(--accent-primary-border);
+  border: 1px solid var(--accent-primary-border);
+  z-index: 0;
+}
+
+.rail-active-bg.subtle {
+  background: var(--bg-subtle);
+  border-color: var(--border-default);
+}
+
+.rail-fg {
+  position: relative;
+  z-index: 1;
 }
 
 .companion-copy {
@@ -606,11 +697,12 @@ async function copyMessage(id: string, content: string) {
 }
 
 .room-row {
+  position: relative;
   width: 100%;
   min-height: 36px;
   padding: 6px 9px;
   justify-content: flex-start;
-  border: 1px solid transparent;
+  border: none;
   border-radius: var(--radius-sm);
   background: transparent;
   box-shadow: none;
@@ -623,8 +715,6 @@ async function copyMessage(id: string, content: string) {
 }
 
 .room-row.active {
-  background: var(--bg-subtle);
-  border-color: var(--border-default);
   color: var(--ink-primary);
   font-weight: 580;
 }
@@ -687,8 +777,8 @@ async function copyMessage(id: string, content: string) {
 }
 
 .stage-title-group h3 {
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -704,7 +794,7 @@ async function copyMessage(id: string, content: string) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--ink-muted);
 }
 
@@ -724,11 +814,11 @@ async function copyMessage(id: string, content: string) {
   min-height: 0;
   overflow-y: auto;
   background: var(--bg-canvas);
-  padding: 22px 20px;
+  padding: 22px 20px 34px;
 }
 
 .stream-inner {
-  max-width: 780px;
+  max-width: 760px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -797,6 +887,10 @@ async function copyMessage(id: string, content: string) {
   transition: opacity 0.14s ease, background-color 0.14s ease;
 }
 
+.ok-icon {
+  color: var(--status-ok);
+}
+
 .turn-row:hover .copy-btn,
 .copy-btn:focus-visible {
   opacity: 1;
@@ -809,8 +903,9 @@ async function copyMessage(id: string, content: string) {
 
 .bubble {
   padding: 12px 16px;
-  border-radius: 4px 18px 18px 18px;
+  border-radius: 4px 16px 16px 16px;
   background: var(--bubble-assistant-bg);
+  color: var(--ink-primary);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-xs);
 }
@@ -818,16 +913,17 @@ async function copyMessage(id: string, content: string) {
 .turn-row.is-user .bubble {
   background: var(--bubble-user-bg);
   color: var(--bubble-user-ink);
-  border-color: transparent;
-  border-radius: 18px 18px 4px 18px;
-  box-shadow: 0 4px 14px rgba(91, 91, 214, 0.24);
+  border-color: var(--border-default);
+  border-radius: 16px 16px 4px 16px;
+  box-shadow: var(--shadow-sm);
 }
 
 .bubble-text {
+  color: inherit;
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.68;
 }
 
 .streaming-badge {
@@ -848,7 +944,7 @@ async function copyMessage(id: string, content: string) {
   vertical-align: text-bottom;
   border-radius: 2px;
   background: var(--accent-primary);
-  animation: blink-cursor 0.9s steps(2, start) infinite;
+  animation: blink-cursor 0.85s steps(2, start) infinite;
 }
 
 @keyframes blink-cursor {
@@ -857,14 +953,46 @@ async function copyMessage(id: string, content: string) {
   }
 }
 
-/* Floating Composer Dock */
+/* Quick Starter Chips & Floating Composer Dock */
 .composer-wrap {
-  padding: 12px 18px 16px;
+  padding: 8px 18px 16px;
   background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.starter-row {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.starter-chip {
+  min-height: 27px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 480;
+  box-shadow: none;
+}
+
+.starter-chip:hover {
+  border-color: var(--accent-primary-border);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
 }
 
 .composer-dock {
-  max-width: 780px;
+  max-width: 760px;
+  width: 100%;
   margin: 0 auto;
   padding: 10px 12px 10px 14px;
   border-radius: var(--radius-lg);
@@ -903,7 +1031,7 @@ async function copyMessage(id: string, content: string) {
   border: none;
   background: transparent;
   padding: 4px 2px;
-  min-height: 54px;
+  min-height: 50px;
   max-height: 160px;
   resize: none;
   box-shadow: none;
@@ -920,7 +1048,7 @@ async function copyMessage(id: string, content: string) {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding-top: 4px;
+  padding-top: 6px;
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -962,7 +1090,7 @@ async function copyMessage(id: string, content: string) {
 }
 
 .warm-icon {
-  color: var(--accent-warm);
+  color: var(--accent-primary);
 }
 
 .cand-card {
@@ -974,7 +1102,7 @@ async function copyMessage(id: string, content: string) {
 
 .cand-text {
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.58;
   color: var(--ink-primary);
 }
 
@@ -995,7 +1123,7 @@ async function copyMessage(id: string, content: string) {
 
 .mem-mini-text {
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.56;
   color: var(--ink-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 3;

@@ -172,6 +172,31 @@ export function buildPreviewDemoSnapshot(): StudioSnapshot {
   };
 }
 
+const demoChatCache = new Map<
+  string,
+  {
+    rooms: ConversationRoom[];
+    messages: ChatMessage[];
+    memories: MemoryRecord[];
+  }
+>();
+
+export function clearPreviewDemoCache() {
+  demoChatCache.clear();
+}
+
+export function getOrCreatePreviewDemoChat(roleId: string): {
+  rooms: ConversationRoom[];
+  messages: ChatMessage[];
+  memories: MemoryRecord[];
+} {
+  const existing = demoChatCache.get(roleId);
+  if (existing) return existing;
+  const fresh = buildPreviewDemoChat(roleId);
+  demoChatCache.set(roleId, fresh);
+  return fresh;
+}
+
 export function buildPreviewDemoChat(roleId: string): {
   rooms: ConversationRoom[];
   messages: ChatMessage[];
@@ -213,7 +238,7 @@ export function buildPreviewDemoChat(roleId: string): {
       room: 'desktop',
       speaker: 'assistant',
       content:
-        '推开门的瞬间感觉整个屋子都亮起来了！\n\n比起以前沉甸甸的深绿墙面，现在的瓷白和夜墨两套主题像把落地窗擦得一尘不染——字里行间有了呼吸感，连记忆书架里的每一条出处都清晰得像装裱好的书签。',
+        '推开门的瞬间感觉整个屋子都沉静了下来！\n\n拿掉那些刺眼的霓虹渐变之后，现在的和纸浅色和炭黑陶釉两套主题像一本装帧考究的纸质手账——字里行间有了呼吸感，连记忆书架里的每一条出处都清晰得像夹好的书签。',
       created: t - 16 * 60_000,
     },
     {

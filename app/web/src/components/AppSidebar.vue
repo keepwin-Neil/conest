@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed, type Component} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
+import {LayoutGroup, motion} from 'motion-v';
 import {
   Bell,
   BookMarked,
@@ -62,6 +63,15 @@ const visibleOptionalNav = computed(() =>
   optionalNav.filter(item => !item.capability || studio.hasCapability(item.capability))
 );
 
+const navGroups = computed(() => {
+  const groups = [{id: 'core', label: '日常共处', items: coreNav}];
+  if (visibleOptionalNav.value.length) {
+    groups.push({id: 'optional', label: '扩展空间', items: visibleOptionalNav.value});
+  }
+  groups.push({id: 'system', label: '工作台与安全', items: systemNav});
+  return groups;
+});
+
 function isActive(to: string): boolean {
   return route.path === to;
 }
@@ -78,16 +88,16 @@ function quickSwitchRole(roleId: string) {
   <aside class="sidebar" :class="{collapsed: theme.sidebarCollapsed}">
     <div class="brand-row">
       <button type="button" class="brand-btn" title="回到家庭客厅" @click="router.push('/home')">
-        <span class="brand-emblem" aria-hidden="true">
-          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
-            <rect x="3" y="3" width="22" height="22" rx="7" stroke="currentColor" stroke-width="2" opacity="0.35" />
-            <circle cx="14" cy="14" r="5.5" stroke="currentColor" stroke-width="2.2" />
-            <circle cx="14" cy="14" r="2" fill="currentColor" />
+        <span class="brand-seal" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="20" height="20" fill="none">
+            <rect x="3" y="3" width="22" height="22" rx="5.5" stroke="currentColor" stroke-width="1.8" opacity="0.42" />
+            <path d="M8.5 14.5C8.5 11.46 10.96 9 14 9C17.04 9 19.5 11.46 19.5 14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <circle cx="14" cy="17.5" r="2.3" fill="currentColor" />
           </svg>
         </span>
         <span v-if="!theme.sidebarCollapsed" class="brand-copy">
-          <strong class="brand-name">共栖</strong>
-          <small class="brand-sub">CoNest Studio</small>
+          <strong class="brand-name display-serif">共栖</strong>
+          <small class="brand-sub">CoNest Atelier</small>
         </span>
       </button>
 
@@ -109,7 +119,7 @@ function quickSwitchRole(roleId: string) {
       :title="theme.sidebarCollapsed ? '快速命令 (Ctrl+K)' : undefined"
       @click="theme.openCommandPalette()"
     >
-      <Search :size="15" class="cmd-icon" />
+      <Search :size="14" class="cmd-icon" />
       <template v-if="!theme.sidebarCollapsed">
         <span class="cmd-label">搜索或跳转...</span>
         <span class="kbd">⌘K</span>
@@ -120,13 +130,16 @@ function quickSwitchRole(roleId: string) {
     <div v-if="studio.roles.length" class="companion-rail" :class="{compact: theme.sidebarCollapsed}">
       <span v-if="!theme.sidebarCollapsed" class="nav-label">常驻伙伴</span>
       <div class="companion-avatars">
-        <button
+        <motion.button
           v-for="role in studio.roles.slice(0, 6)"
           :key="role.id"
           type="button"
           class="companion-chip"
           :class="{active: studio.selectedRole?.id === role.id}"
           :title="role.name"
+          :while-hover="{y: -1}"
+          :while-press="{scale: 0.96}"
+          :transition="{type: 'spring', stiffness: 460, damping: 28}"
           @click="quickSwitchRole(role.id)"
         >
           <CompanionAvatar
@@ -136,75 +149,59 @@ function quickSwitchRole(roleId: string) {
             :status="role.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
           />
           <span v-if="!theme.sidebarCollapsed" class="chip-name">{{ role.name }}</span>
-        </button>
+        </motion.button>
       </div>
     </div>
 
-    <nav class="side-nav" aria-label="共栖主导航">
-      <section class="nav-group">
-        <span v-if="!theme.sidebarCollapsed" class="nav-label">日常共处</span>
-        <button
-          v-for="item in coreNav"
-          :key="item.id"
-          type="button"
-          class="nav-item"
-          :title="theme.sidebarCollapsed ? item.label : undefined"
-          :aria-current="isActive(item.to) ? 'page' : undefined"
-          @click="router.push(item.to)"
-        >
-          <component :is="item.icon" :size="17" :stroke-width="1.8" class="nav-icon" />
-          <span v-if="!theme.sidebarCollapsed" class="nav-text">{{ item.label }}</span>
-        </button>
-      </section>
-
-      <section v-if="visibleOptionalNav.length" class="nav-group">
-        <span v-if="!theme.sidebarCollapsed" class="nav-label">扩展空间</span>
-        <button
-          v-for="item in visibleOptionalNav"
-          :key="item.id"
-          type="button"
-          class="nav-item"
-          :title="theme.sidebarCollapsed ? item.label : undefined"
-          :aria-current="isActive(item.to) ? 'page' : undefined"
-          @click="router.push(item.to)"
-        >
-          <component :is="item.icon" :size="17" :stroke-width="1.8" class="nav-icon" />
-          <span v-if="!theme.sidebarCollapsed" class="nav-text">{{ item.label }}</span>
-        </button>
-      </section>
-
-      <section class="nav-group">
-        <span v-if="!theme.sidebarCollapsed" class="nav-label">工作台与安全</span>
-        <button
-          v-for="item in systemNav"
-          :key="item.id"
-          type="button"
-          class="nav-item"
-          :title="theme.sidebarCollapsed ? item.label : undefined"
-          :aria-current="isActive(item.to) ? 'page' : undefined"
-          @click="router.push(item.to)"
-        >
-          <component :is="item.icon" :size="17" :stroke-width="1.8" class="nav-icon" />
-          <span v-if="!theme.sidebarCollapsed" class="nav-text">{{ item.label }}</span>
-        </button>
-      </section>
-    </nav>
+    <LayoutGroup id="sidebar-nav">
+      <nav class="side-nav" aria-label="共栖主导航">
+        <section v-for="group in navGroups" :key="group.id" class="nav-group">
+          <span v-if="!theme.sidebarCollapsed" class="nav-label">{{ group.label }}</span>
+          <button
+            v-for="item in group.items"
+            :key="item.id"
+            type="button"
+            class="nav-item"
+            :title="theme.sidebarCollapsed ? item.label : undefined"
+            :aria-current="isActive(item.to) ? 'page' : undefined"
+            @click="router.push(item.to)"
+          >
+            <motion.span
+              v-if="isActive(item.to)"
+              layout-id="sidebar-active-bg"
+              class="nav-active-bg"
+              :transition="{type: 'spring', stiffness: 460, damping: 34, mass: 0.85}"
+              aria-hidden="true"
+            />
+            <motion.span
+              v-if="isActive(item.to) && !theme.sidebarCollapsed"
+              layout-id="sidebar-active-bar"
+              class="nav-active-bar"
+              :transition="{type: 'spring', stiffness: 500, damping: 34}"
+              aria-hidden="true"
+            />
+            <component :is="item.icon" :size="16" :stroke-width="1.8" class="nav-icon" />
+            <span v-if="!theme.sidebarCollapsed" class="nav-text">{{ item.label }}</span>
+          </button>
+        </section>
+      </nav>
+    </LayoutGroup>
 
     <footer class="side-footer">
       <button
         type="button"
         class="theme-btn"
-        :title="theme.mode === 'dark' ? '切换浅色主题' : '切换深色主题'"
+        :title="theme.mode === 'dark' ? '切换为和纸浅色主题' : '切换为炭黑深色主题'"
         @click="theme.toggleTheme()"
       >
-        <Sun v-if="theme.mode === 'dark'" :size="16" />
-        <Moon v-else :size="16" />
-        <span v-if="!theme.sidebarCollapsed">{{ theme.mode === 'dark' ? '瓷白浅色' : '夜墨深色' }}</span>
+        <Sun v-if="theme.mode === 'dark'" :size="15" />
+        <Moon v-else :size="15" />
+        <span v-if="!theme.sidebarCollapsed">{{ theme.mode === 'dark' ? '和纸浅色' : '炭黑深色' }}</span>
       </button>
 
       <div v-if="!theme.sidebarCollapsed" class="local-pill">
         <span class="status-dot" :class="studio.hostConnected ? 'dot-live' : 'dot-preview'" />
-        <span>{{ studio.hostConnected ? '本地加密资料库已连接' : studio.previewDemo ? '示例预览模式' : '浏览器预览态' }}</span>
+        <span>{{ studio.hostConnected ? '本地加密资料库已连接' : studio.previewDemo ? '互动示例沙箱运行中' : '浏览器预览态' }}</span>
       </div>
     </footer>
   </aside>
@@ -221,7 +218,7 @@ function quickSwitchRole(roleId: string) {
   padding: 14px 12px;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border-subtle);
-  transition: width 0.22s var(--ease-spring), flex-basis 0.22s var(--ease-spring);
+  transition: width 0.24s var(--ease-spring), flex-basis 0.24s var(--ease-spring);
   overflow: hidden;
 }
 
@@ -263,17 +260,20 @@ function quickSwitchRole(roleId: string) {
   padding: 4px;
 }
 
-.brand-emblem {
+/* Kiln Terracotta Architectural Seal — Zero Purple */
+.brand-seal {
   width: 34px;
   height: 34px;
-  border-radius: 11px;
-  background: var(--accent-gradient);
-  color: #ffffff;
+  border-radius: 9px;
+  background: var(--accent-primary);
+  color: #faf8f4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  box-shadow: 0 4px 12px rgba(91, 91, 214, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 240, 0.28),
+    0 2px 6px rgba(190, 85, 54, 0.24);
 }
 
 .brand-copy {
@@ -284,16 +284,16 @@ function quickSwitchRole(roleId: string) {
 }
 
 .brand-name {
-  font-size: 16px;
+  font-size: 16.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   line-height: 1.15;
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--ink-muted);
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 .collapse-btn {
@@ -304,7 +304,7 @@ function quickSwitchRole(roleId: string) {
 .cmd-trigger {
   width: 100%;
   justify-content: flex-start;
-  min-height: 36px;
+  min-height: 35px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -316,7 +316,7 @@ function quickSwitchRole(roleId: string) {
 }
 
 .cmd-trigger:hover {
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   border-color: var(--border-default);
   color: var(--ink-primary);
 }
@@ -339,7 +339,7 @@ function quickSwitchRole(roleId: string) {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -376,10 +376,11 @@ function quickSwitchRole(roleId: string) {
 }
 
 .companion-chip.active {
-  background: var(--accent-primary-soft);
+  background: var(--bg-elevated);
   border-color: var(--accent-primary-border);
   color: var(--accent-primary);
   font-weight: 600;
+  box-shadow: var(--shadow-xs);
 }
 
 .chip-name {
@@ -394,7 +395,7 @@ function quickSwitchRole(roleId: string) {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 15px;
   padding: 2px 0;
 }
 
@@ -405,9 +406,9 @@ function quickSwitchRole(roleId: string) {
 }
 
 .nav-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.08em;
   color: var(--ink-muted);
   padding: 0 10px 4px;
 }
@@ -416,10 +417,10 @@ function quickSwitchRole(roleId: string) {
   position: relative;
   width: 100%;
   justify-content: flex-start;
-  min-height: 36px;
+  min-height: 35px;
   padding: 0 10px;
   border: none;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink-secondary);
   font-size: 13.5px;
@@ -439,13 +440,26 @@ function quickSwitchRole(roleId: string) {
 }
 
 .nav-item[aria-current='page'] {
-  background: var(--bg-active);
-  color: var(--accent-primary);
+  background: transparent;
+  color: var(--ink-primary);
   font-weight: 600;
 }
 
-.nav-item[aria-current='page']::before {
-  content: '';
+.nav-item[aria-current='page'] .nav-icon {
+  color: var(--accent-primary);
+}
+
+.nav-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  z-index: 0;
+}
+
+.nav-active-bar {
   position: absolute;
   left: 0;
   top: 8px;
@@ -453,10 +467,13 @@ function quickSwitchRole(roleId: string) {
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--accent-primary);
+  z-index: 1;
 }
 
-.collapsed .nav-item[aria-current='page']::before {
-  display: none;
+.nav-icon,
+.nav-text {
+  position: relative;
+  z-index: 1;
 }
 
 .nav-icon {
@@ -498,7 +515,7 @@ function quickSwitchRole(roleId: string) {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--bg-subtle);
   font-size: 11.5px;
   color: var(--ink-secondary);
@@ -509,6 +526,6 @@ function quickSwitchRole(roleId: string) {
 }
 
 .dot-preview {
-  color: var(--status-warn);
+  color: var(--accent-primary);
 }
 </style>

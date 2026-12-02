@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
+import {motion} from 'motion-v';
 import {
   Activity,
   CheckCircle2,
@@ -211,20 +212,23 @@ async function saveConfig() {
         <div class="field">
           <label>模型服务商预设</label>
           <div class="preset-grid">
-            <button
+            <motion.button
               v-for="preset in MODEL_PRESETS"
               :key="preset.id"
               type="button"
               class="preset-card"
               :class="{active: provider === preset.id}"
               :title="preset.label"
+              :while-hover="{y: -1.5}"
+              :while-press="{scale: 0.98}"
+              :transition="{type: 'spring', stiffness: 460, damping: 28}"
               @click="applyPreset(preset.id)"
             >
               <span class="preset-name">{{ preset.label }}</span>
               <small class="faint preset-sub">{{
                 preset.authMode === 'none' ? '本地直连' : preset.models[0] || '自定义兼容'
               }}</small>
-            </button>
+            </motion.button>
           </div>
         </div>
 
