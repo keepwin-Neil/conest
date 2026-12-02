@@ -244,6 +244,21 @@ function onGlobalKeydown(event: KeyboardEvent) {
     else theme.openCommandPalette();
     return;
   }
+  if ((event.metaKey || event.ctrlKey) && event.key === '[') {
+    event.preventDefault();
+    theme.toggleSidebar();
+    return;
+  }
+  if ((event.metaKey || event.ctrlKey) && event.key === ']') {
+    event.preventDefault();
+    theme.toggleRightWing();
+    return;
+  }
+  if ((event.metaKey || event.ctrlKey) && event.key === '\\') {
+    event.preventDefault();
+    theme.toggleFocusMode();
+    return;
+  }
   if (!theme.commandPaletteOpen) return;
   if (event.key === 'Escape') {
     event.preventDefault();

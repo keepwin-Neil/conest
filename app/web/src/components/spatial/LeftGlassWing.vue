@@ -8,7 +8,6 @@ import {
   Lock,
   MessageCircle,
   PanelLeftClose,
-  PanelLeftOpen,
   Pause,
   Pencil,
   Play,
@@ -83,39 +82,48 @@ function onGlassPointerMove(event: PointerEvent) {
 </script>
 
 <template>
-  <aside class="left-wing liquid-panel" :class="{collapsed: theme.sidebarCollapsed}">
-    <!-- Brand & Quick Lens -->
-    <div class="wing-head">
-      <div class="brand-lockup">
-        <span class="glass-seal" aria-hidden="true">
-          <svg viewBox="0 0 28 28" width="20" height="20" fill="none">
-            <circle cx="14" cy="14" r="10" stroke="currentColor" stroke-width="1.6" opacity="0.45" />
-            <path
-              d="M8.5 14.5C8.5 11.46 10.96 9 14 9C17.04 9 19.5 11.46 19.5 14.5"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-            <circle cx="14" cy="17.5" r="2.3" fill="currentColor" />
-          </svg>
-        </span>
-        <div v-if="!theme.sidebarCollapsed" class="brand-copy">
-          <strong class="brand-name">共栖</strong>
-          <small class="faint">Liquid Sanctuary</small>
-        </div>
-      </div>
+  <AnimatePresence>
+    <div v-if="!theme.sidebarCollapsed" key="left-wing-layer" class="left-wing-host">
+      <div class="narrow-scrim" aria-hidden="true" @click="theme.toggleSidebar()" />
 
-      <MagneticButton
-        variant="quiet"
-        size="icon"
-        :title="theme.sidebarCollapsed ? '展开左侧翼栏' : '收起左侧翼栏'"
-        :aria-label="theme.sidebarCollapsed ? '展开左侧翼栏' : '收起左侧翼栏'"
-        @click="theme.toggleSidebar()"
+      <motion.aside
+        class="left-wing liquid-panel"
+        :initial="{opacity: 0, x: -28, scale: 0.98}"
+        :animate="{opacity: 1, x: 0, scale: 1}"
+        :exit="{opacity: 0, x: -28, scale: 0.98}"
+        :transition="{type: 'spring', stiffness: 420, damping: 32}"
       >
-        <PanelLeftOpen v-if="theme.sidebarCollapsed" :size="15" />
-        <PanelLeftClose v-else :size="15" />
-      </MagneticButton>
-    </div>
+        <!-- Brand & Quick Lens -->
+        <div class="wing-head">
+          <div class="brand-lockup">
+            <span class="glass-seal" aria-hidden="true">
+              <svg viewBox="0 0 28 28" width="20" height="20" fill="none">
+                <circle cx="14" cy="14" r="10" stroke="currentColor" stroke-width="1.6" opacity="0.45" />
+                <path
+                  d="M8.5 14.5C8.5 11.46 10.96 9 14 9C17.04 9 19.5 11.46 19.5 14.5"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+                <circle cx="14" cy="17.5" r="2.3" fill="currentColor" />
+              </svg>
+            </span>
+            <div class="brand-copy">
+              <strong class="brand-name">共栖</strong>
+              <small class="faint">Liquid Sanctuary</small>
+            </div>
+          </div>
+
+          <MagneticButton
+            variant="glass"
+            size="icon"
+            title="收起左边栏 (Ctrl + [)"
+            aria-label="收起左边栏"
+            @click="theme.toggleSidebar()"
+          >
+            <PanelLeftClose :size="15" />
+          </MagneticButton>
+        </div>
 
     <!-- Command Palette Lens -->
     <button
@@ -386,26 +394,59 @@ function onGlassPointerMove(event: PointerEvent) {
         </MagneticButton>
       </div>
     </footer>
-  </aside>
+      </motion.aside>
+    </div>
+  </AnimatePresence>
 </template>
 
 <style scoped>
-.left-wing {
+.left-wing-host {
+  display: flex;
   width: 254px;
   flex: 0 0 254px;
+  height: 100%;
+}
+
+.narrow-scrim {
+  display: none;
+}
+
+.left-wing {
+  width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 14px 12px;
   overflow: hidden;
-  transition: width 0.28s var(--ease-spring), flex-basis 0.28s var(--ease-spring);
 }
 
-.left-wing.collapsed {
-  width: 72px;
-  flex-basis: 72px;
-  padding: 14px 9px;
+@media (max-width: 900px) {
+  .left-wing-host {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    flex: none;
+    z-index: 60;
+    justify-content: flex-start;
+    padding: 12px;
+  }
+
+  .narrow-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--glass-backdrop);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  .left-wing {
+    position: relative;
+    z-index: 1;
+    width: min(272px, calc(100vw - 24px));
+    box-shadow: var(--glass-shadow-float);
+  }
 }
 
 .wing-head,

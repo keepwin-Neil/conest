@@ -157,5 +157,13 @@ describe('Sanctuary theme store, UI primitives, and command palette', () => {
     expect(theme.rightWingOpen).toBe(true);
     expect(theme.rightTab).toBe('studio');
     expect(theme.studioSection).toBe('runtime');
+
+    theme.toggleFocusMode();
+    expect(theme.sidebarCollapsed).toBe(true);
+    expect(theme.rightWingOpen).toBe(false);
+
+    theme.toggleFocusMode();
+    expect(theme.sidebarCollapsed).toBe(false);
+    expect(theme.rightWingOpen).toBe(true);
   });
 });

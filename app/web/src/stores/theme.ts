@@ -84,7 +84,8 @@ function readInitialRightOpen(): boolean {
   if (typeof window === 'undefined') return true;
   try {
     const saved = window.localStorage.getItem(RIGHT_WING_STORAGE_KEY);
-    return saved === null ? true : saved === '1';
+    if (saved !== null) return saved === '1';
+    return window.innerWidth > 1100;
   } catch {
     return true;
   }
@@ -179,6 +180,17 @@ export const useThemeStore = defineStore('theme', () => {
     rightWingOpen.value = !rightWingOpen.value;
   }
 
+  function toggleFocusMode() {
+    const bothHidden = sidebarCollapsed.value && !rightWingOpen.value;
+    if (bothHidden) {
+      sidebarCollapsed.value = false;
+      rightWingOpen.value = true;
+    } else {
+      sidebarCollapsed.value = true;
+      rightWingOpen.value = false;
+    }
+  }
+
   function openRightTab(tab: RightWingTab, section?: StudioSection) {
     rightTab.value = tab;
     if (section) studioSection.value = section;
@@ -213,6 +225,7 @@ export const useThemeStore = defineStore('theme', () => {
     toggleTheme,
     toggleSidebar,
     toggleRightWing,
+    toggleFocusMode,
     openRightTab,
     toggleCenterModule,
     openCommandPalette,

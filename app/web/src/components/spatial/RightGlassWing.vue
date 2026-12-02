@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import {computed} from 'vue';
 import {AnimatePresence, motion} from 'motion-v';
+import {PanelRightClose} from 'lucide-vue-next';
+import MagneticButton from '@/components/liquid/MagneticButton.vue';
 import SegmentedControl from '@/components/ui/SegmentedControl.vue';
 import RightEcosystemPanel from './RightEcosystemPanel.vue';
 import RightMemoryPanel from './RightMemoryPanel.vue';
@@ -7,7 +10,6 @@ import RightStudioPanel from './RightStudioPanel.vue';
 import type {RoleRecord} from '@/types/models';
 import {useChatStore} from '@/stores/chat';
 import {useThemeStore} from '@/stores/theme';
-import {computed} from 'vue';
 
 const emit = defineEmits<{
   (e: 'edit-role', role: RoleRecord): void;
@@ -29,62 +31,86 @@ const tabOptions = computed(() => [
 
 <template>
   <AnimatePresence>
-    <motion.aside
-      v-if="theme.rightWingOpen"
-      key="right-glass-wing"
-      class="right-wing liquid-panel"
-      :initial="{opacity: 0, x: 24, scale: 0.98}"
-      :animate="{opacity: 1, x: 0, scale: 1}"
-      :exit="{opacity: 0, x: 24, scale: 0.98}"
-      :transition="{type: 'spring', stiffness: 420, damping: 32}"
-    >
-      <header class="wing-tabs">
-        <SegmentedControl v-model="theme.rightTab" :options="tabOptions" />
-      </header>
+    <div v-if="theme.rightWingOpen" key="right-wing-layer" class="right-wing-host">
+      <!-- Tap-outside glass scrim on narrow viewports so overlay never traps the user -->
+      <div class="narrow-scrim" aria-hidden="true" @click="theme.toggleRightWing()" />
 
-      <div class="wing-scroll">
-        <AnimatePresence mode="wait">
-          <motion.div
-            :key="theme.rightTab"
-            :initial="{opacity: 0, y: 6}"
-            :animate="{opacity: 1, y: 0}"
-            :exit="{opacity: 0, y: -4}"
-            :transition="{duration: 0.16}"
+      <motion.aside
+        class="right-wing liquid-panel"
+        :initial="{opacity: 0, x: 28, scale: 0.98}"
+        :animate="{opacity: 1, x: 0, scale: 1}"
+        :exit="{opacity: 0, x: 28, scale: 0.98}"
+        :transition="{type: 'spring', stiffness: 420, damping: 32}"
+      >
+        <header class="wing-head">
+          <SegmentedControl v-model="theme.rightTab" :options="tabOptions" />
+          <MagneticButton
+            variant="glass"
+            size="icon"
+            title="收起右边栏 (Ctrl + ])"
+            aria-label="收起右边栏"
+            @click="theme.toggleRightWing()"
           >
-            <RightMemoryPanel v-if="theme.rightTab === 'memory'" />
-            <RightEcosystemPanel
-              v-else-if="theme.rightTab === 'ecosystem'"
-              @edit-role="emit('edit-role', $event)"
-            />
-            <RightStudioPanel v-else />
-          </motion.div>
-        </AnimatePresence>
-      </div>
-    </motion.aside>
+            <PanelRightClose :size="15" />
+          </MagneticButton>
+        </header>
+
+        <div class="wing-scroll">
+          <AnimatePresence mode="wait">
+            <motion.div
+              :key="theme.rightTab"
+              :initial="{opacity: 0, y: 6}"
+              :animate="{opacity: 1, y: 0}"
+              :exit="{opacity: 0, y: -4}"
+              :transition="{duration: 0.16}"
+            >
+              <RightMemoryPanel v-if="theme.rightTab === 'memory'" />
+              <RightEcosystemPanel
+                v-else-if="theme.rightTab === 'ecosystem'"
+                @edit-role="emit('edit-role', $event)"
+              />
+              <RightStudioPanel v-else />
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </motion.aside>
+    </div>
   </AnimatePresence>
 </template>
 
 <style scoped>
+.right-wing-host {
+  display: flex;
+  flex: 0 0 326px;
+  width: 326px;
+  height: 100%;
+}
+
+.narrow-scrim {
+  display: none;
+}
+
 .right-wing {
-  width: 324px;
-  flex: 0 0 324px;
+  width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 13px 13px 14px;
+  padding: 12px 13px 14px;
   overflow: hidden;
 }
 
-.wing-tabs,
+.wing-head,
 .wing-scroll {
   position: relative;
   z-index: 1;
 }
 
-.wing-tabs {
+.wing-head {
   display: flex;
-  justify-content: center;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .wing-scroll {
@@ -95,12 +121,29 @@ const tabOptions = computed(() => [
 }
 
 @media (max-width: 1100px) {
-  .right-wing {
+  .right-wing-host {
     position: fixed;
-    top: 12px;
-    right: 12px;
-    bottom: 12px;
-    z-index: 50;
+    inset: 0;
+    width: auto;
+    flex: none;
+    z-index: 60;
+    justify-content: flex-end;
+    padding: 12px;
+  }
+
+  .narrow-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--glass-backdrop);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  .right-wing {
+    position: relative;
+    z-index: 1;
+    width: min(336px, calc(100vw - 24px));
     box-shadow: var(--glass-shadow-float);
   }
 }

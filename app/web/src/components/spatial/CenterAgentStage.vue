@@ -13,8 +13,10 @@ import {
   Globe,
   Heart,
   ImagePlus,
+  Maximize2,
+  Minimize2,
+  PanelLeftOpen,
   PanelRight,
-  PanelRightClose,
   Plus,
   Quote,
   ShieldAlert,
@@ -216,6 +218,17 @@ function inspectFirstMemoryCitation() {
     <!-- Floating Liquid-Glass Stage Header -->
     <header class="stage-topbar">
       <div class="stage-presence">
+        <MagneticButton
+          v-if="theme.sidebarCollapsed"
+          variant="glass"
+          size="icon"
+          title="展开左边栏 (Ctrl + [)"
+          aria-label="展开左边栏"
+          @click="theme.toggleSidebar()"
+        >
+          <PanelLeftOpen :size="15" />
+        </MagneticButton>
+
         <template v-if="theme.stageMode === 'private' && studio.selectedRole">
           <div class="presence-avatar-ring" :class="{busy: chat.isBusy}">
             <CompanionAvatar
@@ -310,12 +323,23 @@ function inspectFirstMemoryCitation() {
         <MagneticButton
           variant="quiet"
           size="icon"
-          :title="theme.rightWingOpen ? '收起右侧翼栏' : '展开右侧翼栏'"
-          :aria-label="theme.rightWingOpen ? '收起右侧翼栏' : '展开右侧翼栏'"
+          :title="theme.sidebarCollapsed && !theme.rightWingOpen ? '退出全屏沉浸 (Ctrl + \\)' : '全屏沉浸模式 (Ctrl + \\)'"
+          aria-label="切换全屏沉浸模式"
+          @click="theme.toggleFocusMode()"
+        >
+          <Minimize2 v-if="theme.sidebarCollapsed && !theme.rightWingOpen" :size="14" />
+          <Maximize2 v-else :size="14" />
+        </MagneticButton>
+
+        <MagneticButton
+          v-if="!theme.rightWingOpen"
+          variant="glass"
+          size="icon"
+          title="展开右边栏 (Ctrl + ])"
+          aria-label="展开右边栏"
           @click="theme.toggleRightWing()"
         >
-          <PanelRightClose v-if="theme.rightWingOpen" :size="15" />
-          <PanelRight v-else :size="15" />
+          <PanelRight :size="15" />
         </MagneticButton>
       </div>
     </header>
@@ -433,10 +457,12 @@ function inspectFirstMemoryCitation() {
                     <small class="mono">{{ formatShortTime(msg.created) }}</small>
                   </div>
 
-                  <div class="spatial-bubble glass-specular" @pointermove="onGlassMove">
-                    <p class="spatial-text">{{ msg.content }}</p>
+                  <div class="bubble-shell">
+                    <div class="spatial-bubble glass-specular" @pointermove="onGlassMove">
+                      <p class="spatial-text">{{ msg.content }}</p>
+                    </div>
 
-                    <!-- Blooming Hover Action Bar -->
+                    <!-- Blooming Hover Action Bar (outside overflow-hidden bubble so never clipped) -->
                     <div class="bubble-hover-dock">
                       <button
                         type="button"
@@ -874,7 +900,11 @@ function inspectFirstMemoryCitation() {
   z-index: 4;
 }
 
-.spatial-bubble:hover .bubble-hover-dock,
+.bubble-shell {
+  position: relative;
+}
+
+.bubble-shell:hover .bubble-hover-dock,
 .bubble-hover-dock:focus-within {
   opacity: 1;
   transform: translateY(0) scale(1);
