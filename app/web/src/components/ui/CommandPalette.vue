@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, onUnmounted, ref, watch, type Component} from 'vue';
+import {useRouter} from 'vue-router';
 import {AnimatePresence, motion} from 'motion-v';
 import {vAutoAnimate} from '@formkit/auto-animate/vue';
 import {
@@ -14,6 +15,7 @@ import {
   Search,
   Sofa,
   Sparkles,
+  Sprout,
   Sun,
   Tv,
   UserPlus,
@@ -36,14 +38,40 @@ const emit = defineEmits<{
   (e: 'create-role'): void;
 }>();
 
+const router = useRouter();
 const studio = useStudioStore();
 const theme = useThemeStore();
+
+function go(path: string) {
+  void router.push(path);
+}
 
 const query = ref('');
 const activeIndex = ref(0);
 const inputEl = ref<HTMLInputElement | null>(null);
 
 const allActions = computed<PaletteAction[]>(() => {
+  const rooms: PaletteAction[] = [
+    {
+      id: 'go-today',
+      group: '回到家里',
+      label: '看看他的今天',
+      hint: 'Today',
+      icon: Sun,
+      keywords: 'today 今天 此刻 状态',
+      run: () => go('/today'),
+    },
+    {
+      id: 'go-life',
+      group: '回到家里',
+      label: '翻开他的一生',
+      hint: 'Life',
+      icon: Sprout,
+      keywords: 'life journey 一生 年度 回顾 时间线',
+      run: () => go('/life'),
+    },
+  ];
+
   const stages: PaletteAction[] = [
     {
       id: 'stage-private',
@@ -52,9 +80,7 @@ const allActions = computed<PaletteAction[]>(() => {
       hint: 'Private',
       icon: MessageCircle,
       keywords: 'chat private 私聊 对话',
-      run: () => {
-        theme.stageMode = 'private';
-      },
+      run: () => go('/chat'),
     },
     {
       id: 'stage-living',
@@ -63,9 +89,7 @@ const allActions = computed<PaletteAction[]>(() => {
       hint: 'Living',
       icon: Sofa,
       keywords: 'home family living 客厅 家庭',
-      run: () => {
-        theme.stageMode = 'living';
-      },
+      run: () => go('/home'),
     },
     {
       id: 'stage-groups',
@@ -74,9 +98,7 @@ const allActions = computed<PaletteAction[]>(() => {
       hint: 'Spaces',
       icon: UsersRound,
       keywords: 'groups spaces 共同空间 群聊',
-      run: () => {
-        theme.stageMode = 'groups';
-      },
+      run: () => go('/groups'),
     },
     {
       id: 'mod-bili',
@@ -85,7 +107,10 @@ const allActions = computed<PaletteAction[]>(() => {
       hint: 'Bilibili',
       icon: Tv,
       keywords: 'bili video watch 哔哩 观影 共看',
-      run: () => theme.toggleCenterModule('bili'),
+      run: () => {
+        go('/chat');
+        theme.toggleCenterModule('bili');
+      },
     },
     {
       id: 'mod-study',
@@ -94,7 +119,10 @@ const allActions = computed<PaletteAction[]>(() => {
       hint: 'Study',
       icon: BookOpen,
       keywords: 'web study url 网页 阅读 摘录',
-      run: () => theme.toggleCenterModule('study'),
+      run: () => {
+        go('/chat');
+        theme.toggleCenterModule('study');
+      },
     },
     {
       id: 'mod-story',
@@ -103,51 +131,54 @@ const allActions = computed<PaletteAction[]>(() => {
       hint: 'Story',
       icon: Feather,
       keywords: 'story draft 故事 续写 手稿',
-      run: () => theme.toggleCenterModule('story'),
+      run: () => {
+        go('/chat');
+        theme.toggleCenterModule('story');
+      },
     },
   ];
 
   const rightPanels: PaletteAction[] = [
     {
       id: 'wing-memory',
-      group: '右侧玻璃翼栏',
+      group: '记忆与工作台',
       label: '打开记忆书架与原文溯源',
       hint: 'Memory',
       icon: BookMarked,
       keywords: 'memory source 记忆 书架 溯源',
-      run: () => theme.openRightTab('memory'),
+      run: () => go('/memory'),
     },
     {
       id: 'wing-models',
-      group: '右侧玻璃翼栏',
+      group: '记忆与工作台',
       label: '打开模型配置与本机适配器',
       hint: 'Models',
       icon: Cpu,
       keywords: 'settings model api key 模型 适配器',
-      run: () => theme.openRightTab('studio', 'models'),
+      run: () => {
+        theme.studioSection = 'models';
+        go('/settings');
+      },
     },
     {
       id: 'wing-runtime',
-      group: '右侧玻璃翼栏',
+      group: '记忆与工作台',
       label: '打开安全模式、备份与微内核',
       hint: 'Safety',
       icon: Activity,
       keywords: 'runtime safe backup 安全 备份 恢复',
-      run: () => theme.openRightTab('studio', 'runtime'),
+      run: () => go('/runtime'),
     },
   ];
 
   const roleSwitches: PaletteAction[] = studio.roles.map(role => ({
     id: `role-${role.id}`,
     group: '切换当前伙伴',
-    label: `召唤「${role.name}」到主舞台`,
+    label: `切换到「${role.name}」`,
     hint: role.modelConfig?.status === 'configured' ? role.modelConfig.settings?.model || '就绪' : '待配置',
     icon: Sparkles,
     keywords: `${role.name} role companion 伙伴`,
-    run: () => {
-      studio.selectRole(role.id, 'desktop');
-      theme.stageMode = 'private';
-    },
+    run: () => studio.selectRole(role.id, 'desktop'),
   }));
 
   const envSwitches: PaletteAction[] = [
@@ -205,7 +236,7 @@ const allActions = computed<PaletteAction[]>(() => {
     });
   }
 
-  return [...quick, ...roleSwitches, ...stages, ...rightPanels, ...envSwitches];
+  return [...rooms, ...quick, ...roleSwitches, ...stages, ...rightPanels, ...envSwitches];
 });
 
 const filtered = computed(() => {

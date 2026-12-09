@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, onMounted, ref} from 'vue';
+import {useRoute, useRouter} from 'vue-router';
 import {vAutoAnimate} from '@formkit/auto-animate/vue';
 import {
   Clock,
@@ -16,7 +17,7 @@ import MagneticButton from '@/components/liquid/MagneticButton.vue';
 import type {RoleRecord} from '@/types/models';
 import {useFamilyStore} from '@/stores/family';
 import {useStudioStore} from '@/stores/studio';
-import {useThemeStore} from '@/stores/theme';
+import {useThemeStore, type CenterModule} from '@/stores/theme';
 import {formatNumber, formatShortTime} from '@/utils/format';
 
 const emit = defineEmits<{
@@ -46,6 +47,19 @@ async function saveNote() {
     noteTime.value = '';
     addingNote.value = false;
   }
+}
+
+const route = useRoute();
+const router = useRouter();
+
+/** 在「聊天」页就地切换模块；在「家」页则带着模块进入聊天。 */
+function openModule(mod: Exclude<CenterModule, null>) {
+  if (route.meta.section === 'chat') {
+    theme.toggleCenterModule(mod);
+    return;
+  }
+  theme.activeModule = mod;
+  void router.push('/chat');
 }
 
 onMounted(() => {
@@ -97,7 +111,7 @@ onMounted(() => {
           v-if="studio.hasCapability('bili')"
           size="sm"
           :active="theme.activeModule === 'bili'"
-          @click="theme.toggleCenterModule('bili')"
+          @click="openModule('bili')"
         >
           <Tv :size="13" />
           <span>B站共看</span>
@@ -106,7 +120,7 @@ onMounted(() => {
           v-if="studio.hasCapability('web-study')"
           size="sm"
           :active="theme.activeModule === 'study'"
-          @click="theme.toggleCenterModule('study')"
+          @click="openModule('study')"
         >
           <Globe :size="13" />
           <span>网页共读</span>
@@ -115,7 +129,7 @@ onMounted(() => {
           v-if="studio.hasCapability('story')"
           size="sm"
           :active="theme.activeModule === 'story'"
-          @click="theme.toggleCenterModule('story')"
+          @click="openModule('story')"
         >
           <Feather :size="13" />
           <span>故事手稿</span>

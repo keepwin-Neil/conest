@@ -699,6 +699,7 @@ function inspectFirstMemoryCitation() {
   gap: 9px;
   min-width: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .presence-avatar-ring {
@@ -1111,7 +1112,7 @@ function inspectFirstMemoryCitation() {
   font-size: 14px;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1480px) {
   .dock-label,
   .mem-toggle-text {
     display: none;

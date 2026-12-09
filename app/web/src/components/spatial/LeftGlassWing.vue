@@ -2,34 +2,12 @@
 import {computed, ref} from 'vue';
 import {AnimatePresence, LayoutGroup, motion} from 'motion-v';
 import {vAutoAnimate} from '@formkit/auto-animate/vue';
-import {
-  BookOpen,
-  FlaskConical,
-  Lock,
-  MessageCircle,
-  PanelLeftClose,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  Search,
-  ShieldCheck,
-  Sofa,
-  Sparkles,
-  UsersRound,
-} from 'lucide-vue-next';
-import CompanionAvatar from '@/components/ui/CompanionAvatar.vue';
+import {BookOpen, Lock, MessageCircle, PanelLeftClose, Plus, Sofa, UsersRound} from 'lucide-vue-next';
 import MagneticButton from '@/components/liquid/MagneticButton.vue';
 import SegmentedControl from '@/components/ui/SegmentedControl.vue';
-import type {RoleRecord} from '@/types/models';
 import {useChatStore} from '@/stores/chat';
 import {useStudioStore} from '@/stores/studio';
-import {ATMOSPHERES, useThemeStore} from '@/stores/theme';
-
-const emit = defineEmits<{
-  (e: 'create-role'): void;
-  (e: 'edit-role', role: RoleRecord): void;
-}>();
+import {useThemeStore} from '@/stores/theme';
 
 const studio = useStudioStore();
 const chat = useChatStore();
@@ -52,11 +30,6 @@ const canWrite = computed(
     !studio.isIsolated
 );
 
-function selectCompanion(role: RoleRecord) {
-  studio.selectRole(role.id, 'desktop');
-  theme.stageMode = 'private';
-}
-
 function selectRoom(room: string) {
   if (!studio.selectedRole) return;
   studio.selectRole(studio.selectedRole.id, room);
@@ -70,14 +43,6 @@ async function handleCreateRoom() {
     creatingRoom.value = false;
     theme.stageMode = 'private';
   }
-}
-
-function onGlassPointerMove(event: PointerEvent) {
-  const el = event.currentTarget as HTMLElement | null;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  el.style.setProperty('--gx', `${event.clientX - rect.left}px`);
-  el.style.setProperty('--gy', `${event.clientY - rect.top}px`);
 }
 </script>
 
@@ -95,24 +60,7 @@ function onGlassPointerMove(event: PointerEvent) {
       >
         <!-- Brand & Quick Lens -->
         <div class="wing-head">
-          <div class="brand-lockup">
-            <span class="glass-seal" aria-hidden="true">
-              <svg viewBox="0 0 28 28" width="20" height="20" fill="none">
-                <circle cx="14" cy="14" r="10" stroke="currentColor" stroke-width="1.6" opacity="0.45" />
-                <path
-                  d="M8.5 14.5C8.5 11.46 10.96 9 14 9C17.04 9 19.5 11.46 19.5 14.5"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                />
-                <circle cx="14" cy="17.5" r="2.3" fill="currentColor" />
-              </svg>
-            </span>
-            <div class="brand-copy">
-              <strong class="brand-name">共栖</strong>
-              <small class="faint">Liquid Sanctuary</small>
-            </div>
-          </div>
+          <strong class="wing-title">会话</strong>
 
           <MagneticButton
             variant="glass"
@@ -125,104 +73,8 @@ function onGlassPointerMove(event: PointerEvent) {
           </MagneticButton>
         </div>
 
-    <!-- Command Palette Lens -->
-    <button
-      type="button"
-      class="lens-search glass-specular"
-      :title="theme.sidebarCollapsed ? '快捷指令 (Ctrl+K)' : undefined"
-      @pointermove="onGlassPointerMove"
-      @click="theme.openCommandPalette()"
-    >
-      <Search :size="14" class="faint" />
-      <template v-if="!theme.sidebarCollapsed">
-        <span class="lens-placeholder">搜索、召唤或切换光影...</span>
-        <span class="kbd">⌘K</span>
-      </template>
-    </button>
-
     <!-- Scrollable Wing Body -->
     <div class="wing-body">
-      <!-- Companion Presence Orbs -->
-      <section class="wing-section">
-        <div v-if="!theme.sidebarCollapsed" class="section-row">
-          <span class="section-label">在线伙伴</span>
-          <button
-            v-if="canWrite"
-            type="button"
-            class="btn-quiet btn-sm mini-pill-btn"
-            title="迎来一位新伙伴"
-            @click="emit('create-role')"
-          >
-            <Plus :size="12" />
-            <span>新伙伴</span>
-          </button>
-        </div>
-
-        <div v-if="!studio.roles.length" class="empty-mini">
-          <span v-if="!theme.sidebarCollapsed" class="faint">
-            {{ studio.hostConnected ? '还没有常驻伙伴' : '开启互动示例即可体验' }}
-          </span>
-          <button
-            v-if="!studio.hostConnected && !studio.previewDemo"
-            type="button"
-            class="btn-primary btn-sm"
-            @click="studio.togglePreviewDemo()"
-          >
-            <FlaskConical :size="13" />
-            <span v-if="!theme.sidebarCollapsed">开启示例</span>
-          </button>
-        </div>
-
-        <LayoutGroup v-else id="left-companions">
-          <div class="companion-stack">
-            <div
-              v-for="role in studio.roles"
-              :key="role.id"
-              class="companion-orb-row glass-specular"
-              :class="{active: studio.selectedRole?.id === role.id && theme.stageMode === 'private'}"
-              role="button"
-              tabindex="0"
-              :title="role.name"
-              @pointermove="onGlassPointerMove"
-              @click="selectCompanion(role)"
-              @keydown.enter.prevent="selectCompanion(role)"
-            >
-              <motion.span
-                v-if="studio.selectedRole?.id === role.id && theme.stageMode === 'private'"
-                layout-id="left-role-pill"
-                class="active-liquid-bg"
-                :transition="{type: 'spring', stiffness: 460, damping: 34}"
-                aria-hidden="true"
-              />
-              <span class="orb-fg">
-                <CompanionAvatar
-                  :name="role.name"
-                  :seed="role.id"
-                  size="sm"
-                  :status="role.modelConfig?.status === 'configured' ? 'ready' : 'warn'"
-                />
-                <span v-if="!theme.sidebarCollapsed" class="orb-meta">
-                  <strong class="orb-name">{{ role.name }}</strong>
-                  <small class="faint mono orb-model">{{
-                    role.modelConfig?.settings?.model || '待配置模型'
-                  }}</small>
-                </span>
-              </span>
-              <button
-                v-if="!theme.sidebarCollapsed && canWrite"
-                type="button"
-                class="btn-quiet btn-icon edit-role-mini"
-                title="编辑设定"
-                aria-label="编辑设定"
-                @click.stop="emit('edit-role', role)"
-              >
-                <Pencil :size="12" />
-              </button>
-            </div>
-          </div>
-        </LayoutGroup>
-      </section>
-
       <!-- Spatial Scenes Switcher -->
       <section class="wing-section">
         <div v-if="!theme.sidebarCollapsed" class="section-row">
@@ -247,7 +99,7 @@ function onGlassPointerMove(event: PointerEvent) {
               />
               <Sofa :size="15" class="scene-fg" />
               <span v-if="!theme.sidebarCollapsed" class="scene-fg scene-name">家庭客厅生态</span>
-              <span v-if="!theme.sidebarCollapsed" class="scene-fg pill-count mono">3</span>
+              <span v-if="!theme.sidebarCollapsed" class="scene-fg pill-count mono">{{ studio.roles.length }}</span>
             </button>
 
             <button
@@ -327,73 +179,6 @@ function onGlassPointerMove(event: PointerEvent) {
       </section>
     </div>
 
-    <!-- Footer: 4 Living Atmosphere Orbs + Host Quick Controls -->
-    <footer class="wing-footer">
-      <div class="atmosphere-bar" :class="{vertical: theme.sidebarCollapsed}" role="group" aria-label="环境光场">
-        <motion.button
-          v-for="env in ATMOSPHERES"
-          :key="env.id"
-          type="button"
-          class="env-orb"
-          :class="{active: theme.atmosphere === env.id}"
-          :style="{background: env.swatch}"
-          :title="`环境光场：${env.label}`"
-          :aria-label="`切换环境光场：${env.label}`"
-          :while-hover="{scale: 1.15}"
-          :while-press="{scale: 0.92}"
-          :transition="{type: 'spring', stiffness: 460, damping: 24}"
-          @click="theme.setAtmosphere(env.id)"
-        />
-        <span v-if="!theme.sidebarCollapsed" class="env-label faint">{{
-          theme.currentAtmosphere.label
-        }}</span>
-      </div>
-
-      <div class="footer-actions" :class="{vertical: theme.sidebarCollapsed}">
-        <MagneticButton
-          v-if="!studio.hostConnected"
-          size="sm"
-          :variant="studio.previewDemo ? 'glass' : 'primary'"
-          :title="studio.previewDemo ? '退出互动沙箱' : '开启互动示例沙箱'"
-          @click="studio.togglePreviewDemo()"
-        >
-          <FlaskConical :size="13" />
-          <span v-if="!theme.sidebarCollapsed">{{ studio.previewDemo ? '退出示例' : '互动示例' }}</span>
-        </MagneticButton>
-
-        <MagneticButton
-          v-if="studio.hostConnected"
-          size="sm"
-          title="透明桌面伙伴"
-          @click="studio.openDesktopPets()"
-        >
-          <Sparkles :size="13" />
-          <span v-if="!theme.sidebarCollapsed">桌宠</span>
-        </MagneticButton>
-
-        <MagneticButton
-          v-if="studio.hostConnected && !studio.isArchive"
-          size="sm"
-          :variant="studio.isPaused ? 'primary' : 'danger'"
-          :title="studio.isPaused ? '恢复运行' : '暂停全部'"
-          @click="studio.toggleGlobalPause()"
-        >
-          <Play v-if="studio.isPaused" :size="13" />
-          <Pause v-else :size="13" />
-          <span v-if="!theme.sidebarCollapsed">{{ studio.isPaused ? '恢复' : '暂停' }}</span>
-        </MagneticButton>
-
-        <MagneticButton
-          size="icon"
-          variant="quiet"
-          title="模型与安全控制台"
-          aria-label="模型与安全控制台"
-          @click="theme.openRightTab('studio', 'runtime')"
-        >
-          <ShieldCheck :size="15" />
-        </MagneticButton>
-      </div>
-    </footer>
       </motion.aside>
     </div>
   </AnimatePresence>
@@ -402,8 +187,8 @@ function onGlassPointerMove(event: PointerEvent) {
 <style scoped>
 .left-wing-host {
   display: flex;
-  width: 254px;
-  flex: 0 0 254px;
+  width: 224px;
+  flex: 0 0 224px;
   height: 100%;
 }
 
@@ -429,7 +214,8 @@ function onGlassPointerMove(event: PointerEvent) {
     flex: none;
     z-index: 60;
     justify-content: flex-start;
-    padding: 12px;
+    /* 让出左侧图标导航栏 */
+    padding: 12px 12px 12px 86px;
   }
 
   .narrow-scrim {
@@ -450,9 +236,7 @@ function onGlassPointerMove(event: PointerEvent) {
 }
 
 .wing-head,
-.lens-search,
-.wing-body,
-.wing-footer {
+.wing-body {
   position: relative;
   z-index: 1;
 }
@@ -462,69 +246,6 @@ function onGlassPointerMove(event: PointerEvent) {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-}
-
-.collapsed .wing-head {
-  flex-direction: column;
-  gap: 8px;
-}
-
-.brand-lockup {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.glass-seal {
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
-  background: var(--cta-bg);
-  color: var(--cta-ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  box-shadow: var(--cta-shadow);
-}
-
-.brand-copy {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-}
-
-.brand-name {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.lens-search {
-  width: 100%;
-  min-height: 36px;
-  padding: 0 11px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--glass-border);
-  background: var(--glass-pane-soft);
-  justify-content: flex-start;
-  color: var(--ink-muted);
-  font-size: 12.5px;
-  font-weight: 460;
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35);
-}
-
-.collapsed .lens-search {
-  justify-content: center;
-  padding: 0;
-}
-
-.lens-placeholder {
-  flex: 1;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .wing-body {
@@ -564,87 +285,11 @@ function onGlassPointerMove(event: PointerEvent) {
   font-size: 11px;
 }
 
-.empty-mini {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 6px;
-  text-align: center;
-  font-size: 12px;
-}
-
-.companion-stack,
 .scene-stack,
 .thread-stack {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.companion-orb-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 8px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background-color 0.16s ease;
-}
-
-.collapsed .companion-orb-row {
-  justify-content: center;
-  padding: 6px;
-}
-
-.companion-orb-row:hover {
-  background: var(--glass-recessed);
-}
-
-.orb-fg {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.orb-meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.orb-name {
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.orb-model {
-  font-size: 10.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.edit-role-mini {
-  position: relative;
-  z-index: 1;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.companion-orb-row:hover .edit-role-mini {
-  opacity: 1;
 }
 
 .active-liquid-bg {
@@ -670,11 +315,6 @@ function onGlassPointerMove(event: PointerEvent) {
   background: transparent;
   box-shadow: none;
   color: var(--ink-secondary);
-}
-
-.collapsed .scene-row {
-  justify-content: center;
-  padding: 0;
 }
 
 .scene-row:hover {
@@ -748,61 +388,10 @@ function onGlassPointerMove(event: PointerEvent) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* Footer: Atmosphere Swatch Orbs + Actions */
-.wing-footer {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.atmosphere-bar {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--glass-recessed);
-  border: 1px solid var(--border-subtle);
-}
-
-.atmosphere-bar.vertical {
-  flex-direction: column;
-  border-radius: var(--radius-md);
-  padding: 7px 4px;
-}
-
-.env-orb {
-  width: 20px;
-  height: 20px;
-  min-height: 20px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.75);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
-}
-
-.env-orb.active {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 2.5px var(--accent-primary-ring);
-}
-
-.env-label {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 540;
-}
-
-.footer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.footer-actions.vertical {
-  flex-direction: column;
+.wing-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding-left: 4px;
 }
 </style>

@@ -59,3 +59,25 @@
 - `app/web/` 通过 Vite 多入口构建出极轻量的 `pet.html`（无主界面重依赖）。
 - `app/desktop/pets.mjs` 创建透明无边框 Electron 窗口加载 `pet.html`，通过同一套受限 `preload` 只订阅桌宠状态与动作事件。
 - 该页面验证通过后，即可整体下线 `native-companion/`（Python/Win32 桌宠）和第三方 `coop-motion-window.mjs`。
+
+---
+
+## 5. 主界面信息架构（「他的家」）
+
+主窗口按「他的家」组织，左侧固定家门导航，右侧是当前房间：
+
+| 入口 | 路由 | 内容 | 主要数据来源 |
+| :--- | :--- | :--- | :--- |
+| 今天 | `/today`（默认） | 时段问候、所在房间或离家天数、惦记与心情、今天的片段、家人与最近记忆 | `life.today.view`、`history`、`snapshot.events` |
+| 一生 | `/life` | 一生总览（按年）与年 / 月 / 周回看，含当期纪事 | `life.journey.view`、`life.days.view` |
+| 聊天 | `/chat`（兼容 `/groups`、`/bili`、`/study`、`/story`） | 会话侧栏 + 主舞台 + 记忆 / 生态 / 工作台翼栏 | 既有聊天与回合接口 |
+| 记忆 | `/memory` | 记忆书架、候选与原文核对 | `history`、`memory.*` |
+| 家 | `/home`（兼容 `/family`、`/roles`） | 客厅与家人、家庭记事本 | `family.*` |
+| 工作台 | `/settings`（兼容 `/contacts`、`/accounts`、`/runtime`） | 模型、联系方式、账号、安全与备份 | `role.*`、`maintenance.*` 等 |
+
+约定：
+
+- 每个房间复用既有面板组件，不另起第二套实现；新页面只做布局与只读展示。
+- `life.*` 目前只在部分档位开放。前端遇到 `REVIEW_COMMAND` 或「暂不支持这个操作」时显示「当前档位未开放」，其余错误如实显示原因，不吞错。
+- 「今天」里的时段只是按本机时间给界面的称呼，界面不得写成「他正在做什么」；一生页的分类计数是展示条数（每类上限 `countLimit`），不是全年总数。
+- 浏览器独立预览只有在手动开启示例后才显示示例数据（`stores/previewLifeDemo.ts`），连接桌面宿主后永不使用。

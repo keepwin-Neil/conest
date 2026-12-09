@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {computed, onMounted, onUnmounted, ref} from 'vue';
-import {useRouter} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import {AnimatePresence, motion} from 'motion-v';
 import {AlertTriangle, RotateCcw, ShieldAlert, ShieldCheck, X} from 'lucide-vue-next';
 import LiquidBackdrop from '@/components/liquid/LiquidBackdrop.vue';
+import HomeRail from '@/components/shell/HomeRail.vue';
 import RoleEditorDialog from '@/components/RoleEditorDialog.vue';
 import CommandPalette from '@/components/ui/CommandPalette.vue';
 import ToastContainer from '@/components/ui/ToastContainer.vue';
@@ -13,6 +14,10 @@ import {useStudioStore} from '@/stores/studio';
 import {useThemeStore} from '@/stores/theme';
 
 const router = useRouter();
+const route = useRoute();
+
+/** 聊天与家两页自己管理滚动（消息流、客厅），其余页面整页滚动。 */
+const fillsViewport = computed(() => route.meta.section === 'chat' || route.meta.section === 'home');
 const studio = useStudioStore();
 const memory = useMemoryStore();
 const theme = useThemeStore();
@@ -57,21 +62,18 @@ function openEditRole(role: RoleRecord) {
 
 onMounted(() => {
   studio.bindHostEvents(target => {
-    if (target.kind === 'private' || target.page === 'chat') {
+    if (target.kind === 'private' || target.page === 'chat' || target.kind === 'select') {
       theme.stageMode = 'private';
       void router.push('/chat');
-    } else if (target.page === 'roles') {
-      theme.openRightTab('ecosystem');
-      void router.push('/roles');
+    } else if (target.page === 'roles' || target.page === 'family') {
+      void router.push('/home');
     } else if (target.page === 'memory') {
-      theme.openRightTab('memory');
       void router.push('/memory');
     } else if (target.page === 'settings') {
-      theme.openRightTab('studio', 'models');
+      theme.studioSection = 'models';
       void router.push('/settings');
-    } else if (target.kind === 'select' || target.page === 'family' || target.page === 'home') {
-      theme.stageMode = target.page === 'family' ? 'living' : 'private';
-      void router.push('/home');
+    } else if (target.page === 'home') {
+      void router.push('/today');
     }
   });
   void studio.refresh();
@@ -97,10 +99,15 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Unified 3-Column Spatial Liquid-Glass Sanctuary -->
-    <RouterView v-slot="{Component}">
-      <component :is="Component" @create-role="openCreateRole" @edit-role="openEditRole" />
-    </RouterView>
+    <!-- 他的家：左侧家门导航 + 当前房间 -->
+    <div class="home-shell">
+      <HomeRail @create-role="openCreateRole" @edit-role="openEditRole" />
+      <main class="home-main" :class="{fill: fillsViewport}">
+        <RouterView v-slot="{Component}">
+          <component :is="Component" @create-role="openCreateRole" @edit-role="openEditRole" />
+        </RouterView>
+      </main>
+    </div>
 
     <!-- Global Floating Provenance Verification Lens -->
     <AnimatePresence>
@@ -186,6 +193,36 @@ onUnmounted(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.home-shell {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 14px;
+  padding: 12px;
+}
+
+.home-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 6px 24px 2px;
+}
+
+.home-main.fill {
+  overflow: hidden;
+  padding: 0;
+}
+
+@media (max-width: 760px) {
+  .home-shell {
+    padding: 8px;
+    gap: 8px;
+  }
 }
 
 .safety-float-wrap {

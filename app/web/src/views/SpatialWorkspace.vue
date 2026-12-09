@@ -5,7 +5,7 @@ import CenterAgentStage from '@/components/spatial/CenterAgentStage.vue';
 import LeftGlassWing from '@/components/spatial/LeftGlassWing.vue';
 import RightGlassWing from '@/components/spatial/RightGlassWing.vue';
 import type {RoleRecord} from '@/types/models';
-import {useThemeStore} from '@/stores/theme';
+import {useThemeStore, type CenterModule} from '@/stores/theme';
 
 const emit = defineEmits<{
   (e: 'create-role'): void;
@@ -15,38 +15,15 @@ const emit = defineEmits<{
 const route = useRoute();
 const theme = useThemeStore();
 
-/* Map any legacy or Electron deep-link route cleanly into the unified 3-column Spatial Sanctuary */
+/* 「聊天」页内的旧深链：/groups 打开共同空间，/bili、/study、/story 在主舞台展开对应模块 */
+const MODULE_BY_PATH: Record<string, CenterModule> = {'/bili': 'bili', '/study': 'study', '/story': 'story'};
+
 watch(
   () => route.path,
   path => {
-    if (path === '/home' || path === '/family') {
-      theme.stageMode = 'private';
-    } else if (path === '/chat') {
-      theme.stageMode = 'private';
-    } else if (path === '/groups') {
-      theme.stageMode = 'groups';
-    } else if (path === '/bili') {
-      theme.stageMode = 'private';
-      theme.activeModule = 'bili';
-    } else if (path === '/study') {
-      theme.stageMode = 'private';
-      theme.activeModule = 'study';
-    } else if (path === '/story') {
-      theme.stageMode = 'private';
-      theme.activeModule = 'story';
-    } else if (path === '/memory') {
-      theme.openRightTab('memory');
-    } else if (path === '/roles') {
-      theme.openRightTab('ecosystem');
-    } else if (path === '/settings') {
-      theme.openRightTab('studio', 'models');
-    } else if (path === '/contacts') {
-      theme.openRightTab('studio', 'contacts');
-    } else if (path === '/accounts') {
-      theme.openRightTab('studio', 'accounts');
-    } else if (path === '/runtime') {
-      theme.openRightTab('studio', 'runtime');
-    }
+    theme.stageMode = path === '/groups' ? 'groups' : 'private';
+    const mod = MODULE_BY_PATH[path];
+    if (mod) theme.activeModule = mod;
   },
   {immediate: true}
 );
@@ -54,7 +31,7 @@ watch(
 
 <template>
   <main class="spatial-shell">
-    <LeftGlassWing @create-role="emit('create-role')" @edit-role="emit('edit-role', $event)" />
+    <LeftGlassWing />
     <CenterAgentStage @create-role="emit('create-role')" />
     <RightGlassWing @edit-role="emit('edit-role', $event)" />
   </main>
@@ -70,13 +47,12 @@ watch(
   display: flex;
   align-items: stretch;
   gap: 12px;
-  padding: 12px;
+  height: 100%;
   overflow: hidden;
 }
 
 @media (max-width: 760px) {
   .spatial-shell {
-    padding: 8px;
     gap: 8px;
   }
 }

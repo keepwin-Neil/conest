@@ -17,7 +17,7 @@ export function buildPreviewDemoSnapshot(): StudioSnapshot {
         name: '小鲸鱼',
         persona:
           '住在窗台和书桌之间的温柔伙伴。说话自然轻盈，喜欢观察天气、收集蓝纸船和手写笔记；只在你授权的记忆里寻找共同经历，从不编造未发生过的约定。',
-        created: t - 14 * 86_400_000,
+        created: t - 412 * 86_400_000,
         personaInfo: {
           id: 'persona-fish',
           version: 3,

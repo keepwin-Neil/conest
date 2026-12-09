@@ -513,3 +513,18 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 主界面页面：今天 / 一生 / 记忆 / 家 / 工作台共用的标题样式 */
+.page-head .eyebrow {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+}
+
+.page-head h1 {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.6vw, 30px);
+  letter-spacing: 0.04em;
+  color: var(--ink-primary);
+}
