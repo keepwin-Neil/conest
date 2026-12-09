@@ -1,7 +1,7 @@
 @echo off
 setlocal
-set "GODOT=C:\Users\萌新\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64.exe"
-set "NODE=C:\Users\萌新\tools\nodejs\node.exe"
+if not defined GODOT set "GODOT=%LOCALAPPDATA%\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64.exe"
+if not defined NODE set "NODE=node"
 set "ROOT=%~dp0"
 set "LIB=%ROOT%..\profiles\test-home-core"
 

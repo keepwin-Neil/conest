@@ -19,8 +19,8 @@
 命令行等价写法：
 
 ```text
-Godot_v4.7.2-stable_win64.exe --path E:\共栖_整合版\world
-Godot_v4.7.2-stable_win64.exe --path E:\共栖_整合版\world res://scenes/park_visual.tscn
+Godot_v4.7.2-stable_win64.exe --path <仓库目录>\world
+Godot_v4.7.2-stable_win64.exe --path <仓库目录>\world res://scenes/park_visual.tscn
 node world\bridge\home-core-bridge.mjs --library <资料库> --ensure-role 测试角色 --port 8766 --token <令牌>
 ```
 

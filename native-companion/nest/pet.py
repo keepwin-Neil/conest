@@ -36,10 +36,10 @@ from . import sprite as sprite_mod
 
 # 立绘从哪儿找。**本目录的 assets/ 优先**——这样包是自足的，
 # 拷到别的机器上也能看见人，不会只剩色块。
+# 另外的立绘目录可以用环境变量 CONEST_PET_ASSETS 指定（多个用系统路径分隔符隔开）。
 ASSET_DIRS = (
     Path(__file__).resolve().parent.parent / "assets",
-    Path(r"C:\Users\萌新\Desktop\共栖-交接版-20261124\src\conest\desktop\assets"),
-    Path(r"D:\ChatGPT_prj\共栖共创开发者们\重构新项目\src\conest\desktop\assets"),
+    *(Path(p) for p in os.environ.get("CONEST_PET_ASSETS", "").split(os.pathsep) if p.strip()),
 )
 
 # 桌面上的高度。原项目用的就是 155。

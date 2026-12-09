@@ -14,12 +14,12 @@ import {complete} from '../core/model.mjs';
 import {MANUAL_RESOURCE_POLICY} from '../core/budget.mjs';
 import {createCommandDispatcher} from '../desktop/commands.mjs';
 import {fakeVault} from './fake-vault.mjs';
+import {ffmpeg,ffmpegSkip} from './ffmpeg-fixture.mjs';
 
 const fixtures=fileURLToPath(new URL('./fixtures/media-cards/',import.meta.url));
 const report=fileURLToPath(new URL('../reports/media-20261104/',import.meta.url));
 fs.mkdirSync(report,{recursive:true});
 const cases=fs.mkdtempSync(path.join(report,'input-'));
-const ffmpeg='D:/AI/ffmpeg/ffmpeg.exe';
 const card=fs.readFileSync(path.join(fixtures,'blue-card.png'));
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const evidence=[];
@@ -73,7 +73,7 @@ test('corrupt static pictures fail both the chooser and the send boundary before
     evidence.push({case:'corrupt-static',providerCalls:0,usageRows:0});
   } finally {f.close();}
 });
-for(const name of ['four-even','four-uneven','nine-uneven'])test('actual outbound GIF contact sheet preserves sampled order: '+name,async()=>{
+for(const name of ['four-even','four-uneven','nine-uneven'])test('actual outbound GIF contact sheet preserves sampled order: '+name,{skip:ffmpegSkip},async()=>{
   const f=await fixture();
   try {
     const chosen=await f.choose(path.join(fixtures,name+'.gif'));assert.ok(chosen.ok);

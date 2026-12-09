@@ -2,5 +2,5 @@
   "url": "http://127.0.0.1:8766",
   "token": "test-token",
   "roleId": "9afa0acc-2e56-4f45-90ed-11e202cd8943",
-  "library": "E:\\共栖_整合版\\profiles\\test-home-core"
+  "library": "../../profiles/test-home-core"
 }

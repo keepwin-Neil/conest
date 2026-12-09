@@ -5,7 +5,7 @@
 ## 启动
 
 ```text
-node world/bridge/home-core-bridge.mjs --library E:\共栖_整合版\profiles\test-home-core --ensure-role 测试角色 --port 8765 --token local-home-token
+node world/bridge/home-core-bridge.mjs --library profiles\test-home-core --ensure-role 测试角色 --port 8765 --token local-home-token
 ```
 
 - `--library`：CoNest 资料库目录（包含 `life.sqlite`）

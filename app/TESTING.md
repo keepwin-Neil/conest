@@ -3,7 +3,7 @@
 ## 默认测试
 
 ```powershell
-cd E:\共栖_整合版\app
+cd <仓库目录>\app
 node scripts/run-tests.mjs default
 ```
 

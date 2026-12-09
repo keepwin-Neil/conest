@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {spawnSync} from 'node:child_process';
 import {Studio} from '../core/service.mjs';import {prepareImage,gifTimeline} from '../core/media.mjs';
 import {fakeVault} from './fake-vault.mjs';
+import {ffmpeg,ffmpegSkip} from './ffmpeg-fixture.mjs';
 import {enableSyntheticAutomatic} from './runtime-fixture.mjs';
 const root=fileURLToPath(new URL('../reports/',import.meta.url));fs.mkdirSync(root,{recursive:true});
 function fixture(model){const directory=fs.mkdtempSync(path.join(root,'service-')),vault=fakeVault(),s=new Studio({directory,vault,model});vault.bind(s.db);enableSyntheticAutomatic(s);return{directory,s};}
@@ -12,8 +13,8 @@ test('Snow observe mode expands and retains forwarded image descriptors without 
 test('only an explicitly enabled owner private message is sent; duplicate events and unknown receipts never retry',async()=>{let calls=0,sends=0;const{s}=fixture(async()=>{calls++;return{answer:'测试答复',usage:{prompt_tokens:20,completion_tokens:10}};});const r=s.db.saveRole({name:'回执'});await s.saveModel({roleId:r.id,authMode:'none',baseUrl:'https://example.invalid/v1',model:'mock'});
   const aid=s.db.saveAccount({roleId:r.id,wsUrl:'ws://127.0.0.1:3001',selfId:'55555',owners:'12345',replyEnabled:true}),a=s.db.accounts()[0],c={login:{id:'55555',generation:1},status:'connected',generation:1,verifiedGeneration:1,call:async()=>{sends++;throw new Error('timeout');}};s.connections.set(aid,c);
   const message={self_id:55555,user_id:12345,message_type:'private',message_id:9,message:[{type:'text',data:{text:'你好'}}]};await s.incoming(a,c,message);await s.incoming(a,c,message);await s.incoming(a,c,{...message,user_id:77777,message_id:10});await s.incoming(a,c,{...message,message_type:'group',group_id:88888,message_id:11});assert.equal(calls,1);assert.equal(sends,1);assert.equal(s.db.db.prepare('SELECT state FROM outgoing').get().state,'unknown');s.connections.clear();s.db.close();});
-test('GIF processing reads multiple time points and produces a bounded storyboard from a real animation',async()=>{
-  const ffmpeg='D:/AI/ffmpeg/ffmpeg.exe',directory=fs.mkdtempSync(path.join(root,'gif-'));
+test('GIF processing reads multiple time points and produces a bounded storyboard from a real animation',{skip:ffmpegSkip},async()=>{
+  const directory=fs.mkdtempSync(path.join(root,'gif-'));
   for(let i=0;i<6;i++){const w=96,h=64,pixels=Buffer.alloc(w*h*3);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=(y*w+x)*3;pixels[p]=x>=i*12&&x<i*12+20?240:20;pixels[p+1]=40+i*25;pixels[p+2]=80;}fs.writeFileSync(path.join(directory,'frame'+i+'.ppm'),Buffer.concat([Buffer.from(`P6\n${w} ${h}\n255\n`),pixels]));}
   const file=path.join(directory,'animation.gif');const made=spawnSync(ffmpeg,['-hide_banner','-loglevel','error','-framerate','2','-i',path.join(directory,'frame%d.ppm'),'-loop','0',file],{windowsHide:true,encoding:'utf8'});assert.equal(made.status,0,made.stderr);
   const buffer=fs.readFileSync(file),timeline=gifTimeline(buffer);assert.equal(timeline.frames,6);assert.equal(timeline.selected.length,6);assert.equal(timeline.duration,3);const result=await prepareImage(buffer,{ffmpeg});assert.match(result.url,/^data:image\/png;base64,/);assert.match(result.note,/0.00秒/);assert.match(result.note,/2.50秒/);fs.writeFileSync(path.join(directory,'storyboard.png'),Buffer.from(result.url.split(',')[1],'base64'));assert.ok(Buffer.from(result.url.split(',')[1],'base64').length<1024*1024);

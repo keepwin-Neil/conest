@@ -14,7 +14,7 @@ const {chromium}=require(path.join(os.homedir(),'.cache/codex-runtimes/codex-pri
 const vault=fakeVault();let file='header-only.png',calls=0,page,browser;
 const studio=new Studio({directory:fs.mkdtempSync(path.join(root,'ui-library-')),vault,autoEnrollNewWithdrawals:true,model:r=>complete({...r,fetchImpl:async()=>{calls++;return new Response('{}',{status:400});}})});
 vault.bind(studio.db);
-const role=studio.saveRole({name:'测试伙伴'});await studio.saveModel({roleId:role.id,baseUrl:'https://example.invalid/v1',model:'text',visionModel:'vision',authMode:'none',ffmpeg:'D:/AI/ffmpeg/ffmpeg.exe'});
+const role=studio.saveRole({name:'测试伙伴'});await studio.saveModel({roleId:role.id,baseUrl:'https://example.invalid/v1',model:'text',visionModel:'vision',authMode:'none',ffmpeg:process.env.CONEST_FFMPEG||'ffmpeg'});
 const dispatch=createCommandDispatcher({studio,window:null,dialog:{async showOpenDialog(){return {canceled:false,filePaths:[path.join(inputs,file)]};}}});
 const httpServer=http.createServer((req,res)=>{
   const name=req.url==='/'?'index.html':req.url.slice(1);

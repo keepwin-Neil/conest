@@ -1,4 +1,5 @@
-// 在 E 盘整合目录运行：node tools/verify-continuity.mjs
+// 在仓库根目录运行：node tools/verify-continuity.mjs
+// 如需锁定只在某个固定工作区运行，设置 CONEST_EXPECTED_ROOT 为该目录。
 // 只创建合成资料。每次运行使用新目录，然后在同一目录关闭、重开真实 SQLite。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,8 +15,8 @@ import dgram from 'node:dgram';
 import dns from 'node:dns';
 import childProcess from 'node:child_process';
 
-const expectedRoot = 'E:\\共栖_整合版';
 const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
+const expectedRoot = process.env.CONEST_EXPECTED_ROOT || root;
 const baseline = '0.26.1-beta.1';
 const verificationRoot = path.join(root, 'profiles', 'verify');
 const preview = path.join(root, 'preview');
