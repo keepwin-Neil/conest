@@ -367,6 +367,17 @@ export interface LifeJourney {
   hasEarlier: boolean;
 }
 
+export interface LifeToday {
+  roleId: string;
+  date: string;
+  period: {id: 'night' | 'morning' | 'forenoon' | 'noon' | 'afternoon' | 'evening'; label: string; hour: number};
+  whereabouts: {place: string; placeName: string | null; room: string; roomName: string | null} | null;
+  away: {id: string; startedAt: string; days: number} | null;
+  state: IpcRecord;
+  items: LifeDaysItem[];
+  empty: boolean;
+}
+
 export interface PluginToggleResult {
   id: string;
   enabled: boolean;
@@ -1331,6 +1342,14 @@ export interface StudioIpcActionMap {
   'life.state.view': {
     args: RoleScopeArgs;
     result: IpcRecord;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'life.today.view': {
+    args: RoleScopeArgs;
+    result: LifeToday;
     domain: 'home';
     surface: 'host';
     access: 'read';

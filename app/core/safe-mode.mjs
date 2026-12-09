@@ -76,6 +76,7 @@ const inspectionCommands = new Set([
   'life.memory.view',
   'life.days.view',
   'life.journey.view',
+  'life.today.view',
   'recall.basis',
   'recall.source',
   'qq.status',

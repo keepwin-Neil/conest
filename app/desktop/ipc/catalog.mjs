@@ -169,6 +169,7 @@ const DOMAIN_SPECS = {
       ['life.memory.forget', W, S_BLOCK, 'IpcRecord', 'IpcRecord'],
       ['life.days.view', R, S_READ, 'LifeDaysArgs', 'LifeDaysView'],
       ['life.journey.view', R, S_READ, 'RoleScopeArgs', 'LifeJourney'],
+      ['life.today.view', R, S_READ, 'RoleScopeArgs', 'LifeToday'],
       ['pets.status', R, S_READ, 'EmptyArgs', 'IpcRecord'],
       ['pets.open', C, S_BLOCK, 'EmptyArgs', 'IpcRecord'],
       ['pets.legacy', C, S_BLOCK, 'EmptyArgs', 'IpcRecord'],

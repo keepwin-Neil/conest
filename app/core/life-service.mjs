@@ -1,6 +1,7 @@
 import {createLifeMemory} from './life-memory.mjs';
 import {createLifeState} from './life-state.mjs';
 import {createLifeDays} from './life-days.mjs';
+import {createLifeToday} from './life-today.mjs';
 
 /** One edition-scoped host owns these services. They share the Studio database. */
 export function createCoreLife(studio, homeAway) {
@@ -13,6 +14,7 @@ export function createCoreLife(studio, homeAway) {
   const memory = createLifeMemory(studio);
   const state = createLifeState(studio, {acceptedStory: roleId => memory.acceptedStory(roleId)});
   const days = createLifeDays(studio, {readAwayVisits, lifeState: state, lifeMemory: memory});
+  const today = createLifeToday(studio, {state, days, homeAway});
 
   // A review is derived from a committed receipt. It never affects whether the
   // original response or a return home is committed.
@@ -36,6 +38,7 @@ export function createCoreLife(studio, homeAway) {
     memory,
     state,
     days,
+    today,
     afterTurn: taskId => derived('turn', () => memory.onTurn(taskId)),
     afterReturn: visitId => derived('return', () => memory.onReturn(readAwayVisit(visitId))),
   });
