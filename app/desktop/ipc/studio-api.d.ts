@@ -322,6 +322,51 @@ export interface HomeDigestArgs extends RoleScopeArgs {
   perDay?: number;
 }
 
+export type LifeDaysPeriod = 'week' | 'month' | 'year';
+
+export type LifeItemKind = 'chat' | 'memory' | 'home' | 'story' | 'simulation';
+
+export interface LifeDaysArgs extends RoleScopeArgs {
+  period: LifeDaysPeriod;
+  offset?: number;
+}
+
+export interface LifeDaysItem extends IpcRecord {
+  id: string;
+  kind: LifeItemKind;
+  at: number;
+  title: string;
+  text?: string;
+}
+
+export interface LifeDaysView {
+  period: LifeDaysPeriod;
+  offset: number;
+  label: string;
+  items: LifeDaysItem[];
+  chronicle: string[];
+  hasOlder: boolean;
+}
+
+export interface LifeJourneyYear {
+  year: number;
+  label: string;
+  counts: Record<LifeItemKind, number>;
+  highlights: string[];
+  empty: boolean;
+}
+
+export interface LifeJourney {
+  roleId: string;
+  name: string;
+  bornAt: number;
+  bornOn: string;
+  daysTogether: number;
+  countLimit: number;
+  years: LifeJourneyYear[];
+  hasEarlier: boolean;
+}
+
 export interface PluginToggleResult {
   id: string;
   enabled: boolean;
@@ -1228,8 +1273,16 @@ export interface StudioIpcActionMap {
     safeMode: 'read';
   };
   'life.days.view': {
+    args: LifeDaysArgs;
+    result: LifeDaysView;
+    domain: 'home';
+    surface: 'host';
+    access: 'read';
+    safeMode: 'read';
+  };
+  'life.journey.view': {
     args: RoleScopeArgs;
-    result: IpcRecord;
+    result: LifeJourney;
     domain: 'home';
     surface: 'host';
     access: 'read';

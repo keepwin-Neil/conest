@@ -47,8 +47,8 @@ function fixture(t, start = '2026-11-23T10:00:00') {
   const sourceId = id => db.prepare("SELECT id FROM content_sources WHERE kind='message' AND ref_id=?").get(id).id;
   const version = id => db.prepare('SELECT version_id FROM memory_heads WHERE memory_id=?').get(id).version_id;
   const changes = () => db.prepare('SELECT total_changes() AS n').get().n;
-  const view = createLifeDays(studio).view;
-  return {root,studio,store,db,role,add,sourceId,version,open,advance,view,changes,modelCalls:() => modelCalls};
+  const {view, journey} = createLifeDays(studio);
+  return {root,studio,store,db,role,add,sourceId,version,open,advance,view,journey,changes,modelCalls:() => modelCalls};
 }
 
 test('自然周和自然月按北京时间切分，连续空期仍能翻到更早记录', t => {
@@ -106,7 +106,7 @@ test('严格检查范围和时间参数，过滤其他角色、支线和未核�
   assert.equal(row.conversationId,scope.conversation.id);
   assert.equal(f.store.memory.inspectSourceForOwner(roleId,row.room,row.sourceId).body,row.text);
   assert.throws(() => f.view({...request,room:localRoom}),{code:'LIFE_DAYS_ARGUMENTS'});
-  for (const [period,offset] of [['day',0],['week',-1],['week',521],['month',121],['month','1'],['month',1.5],['week',null]]) {
+  for (const [period,offset] of [['day',0],['week',-1],['week',521],['month',121],['month','1'],['month',1.5],['week',null],['year',101],['year',-1]]) {
     assert.throws(() => f.view({roleId,period,offset}),{code:'LIFE_DAYS_ARGUMENTS'});
   }
   const before = f.changes();
@@ -241,4 +241,51 @@ test('单期摘录有上限，说明与返回内容一致', t => {
   assert(view.items.every(item=>Array.from(item.text).length===180 && item.text.at(-1)==='…' && item.text.isWellFormed()));
   assert(view.chronicle.some(line=>/每种最多显示 6 条/u.test(line)));
   assert(!JSON.stringify(view).includes(long));
+});
+
+test('自然年按北京时间切分，一生总览从角色诞生起逐年回顾且只读', t => {
+  const f = fixture(t, '2025-12-31T23:59:59');
+  const roleId = f.role();
+  const lastOfYear = f.add(roleId,'去年最后一句');
+  f.advance('2026-01-01T00:00:00');
+  const firstOfYear = f.add(roleId,'新年第一句');
+  f.advance('2026-03-01T00:00:00');
+  const before = f.changes();
+  const thisYear = f.view({roleId,period:'year'});
+  assert.equal(thisYear.label,'2026 年');
+  assert.deepEqual(thisYear.items.map(item=>item.messageId),[firstOfYear]);
+  assert.equal(thisYear.hasOlder,true);
+  const lastYear = f.view({roleId,period:'year',offset:1});
+  assert.equal(lastYear.label,'2025 年');
+  assert.deepEqual(lastYear.items.map(item=>item.messageId),[lastOfYear]);
+  assert.equal(lastYear.hasOlder,false);
+
+  const life = f.journey({roleId});
+  assert.equal(life.roleId,roleId);
+  assert.equal(life.name,'合成伙伴');
+  assert.equal(life.bornAt,local('2025-12-31T23:59:59'));
+  assert.equal(life.bornOn,'2025-12-31');
+  assert.equal(life.daysTogether,60);
+  assert.equal(life.hasEarlier,false);
+  assert.deepEqual(life.years.map(year=>[year.year,year.label,year.counts.chat,year.empty]),[[2026,'2026 年',1,false],[2025,'2025 年',1,false]]);
+  assert(life.years.every(year=>year.highlights.length===1 && year.highlights[0].includes('原私聊')));
+  assert(life.years.every(year=>Object.values(year.counts).every(count=>count<=life.countLimit)));
+  assert.equal(f.changes(),before);
+  assert.equal(f.modelCalls(),0);
+
+  for (const bad of [{},{roleId:'no-such-role'},{roleId,period:'year'},{roleId:''},null]) {
+    assert.throws(() => f.journey(bad),{code:'LIFE_DAYS_ARGUMENTS'});
+  }
+});
+
+test('一生总览遇到停用或范围变化时与年度回顾一致，不保留旧摘录', t => {
+  const f = fixture(t);
+  const roleId = f.role();
+  f.add(roleId,'会被核对的原话');
+  assert.equal(f.journey({roleId}).years[0].counts.chat,1);
+  const scope = f.store.memory.scope(roleId);
+  f.db.prepare("UPDATE scenes SET state='closed' WHERE id=?").run(scope.sceneId);
+  const life = f.journey({roleId});
+  assert.equal(life.years[0].empty,true);
+  assert.deepEqual(life.years[0].highlights,[]);
 });

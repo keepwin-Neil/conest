@@ -17,7 +17,7 @@ const originalTrialReads = new Set(
   group.list group.view group.participant.ownerInfo group.share.ownerList
   story.view story.homeResume story.draft memory.source memory.candidates memory.candidate.source
   home.snapshot home.events home.memory home.digest home.away.status home.away.read
-  life.state.view life.memory.view life.days.view
+  life.state.view life.memory.view life.days.view life.journey.view
   integration.view pets.status portraits.read adapters.health model.requests recall.mode recall.basis recall.source
   runtime.status maintenance.status maintenance.withdrawals.status safe.status
 `
@@ -109,6 +109,7 @@ const lifeMethods = new Map([
   ['life.memory.review', ['memory', 'review']],
   ['life.memory.forget', ['memory', 'forget']],
   ['life.days.view', ['days', 'view']],
+  ['life.journey.view', ['days', 'journey']],
 ]);
 const turnMethods = new Map([
   ['review.turn.submit', 'submitScoped'],

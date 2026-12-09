@@ -6,14 +6,16 @@ const ROOM = 'desktop';
 const DAY = 86_400_000;
 const SHANGHAI = 8 * 3_600_000;
 const MAX_TIME = Date.UTC(9999, 11, 1);
-const MAX_OFFSET = Object.freeze({week: 520, month: 120});
+const MAX_OFFSET = Object.freeze({week: 520, month: 120, year: 100});
+const JOURNEY_YEARS = 30;
 const PER_KIND = 6;
 const SCAN_LIMIT = 120;
 const TYPES = ['chat', 'memory', 'home', 'story', 'simulation'];
 const ARG_FIELDS = new Set(['roleId', 'period', 'offset']);
 
 const badArguments = () =>
-  Object.assign(Error('回顾只接受当前角色和有效的周、月期数。'), {code: 'LIFE_DAYS_ARGUMENTS'});
+  Object.assign(Error('回顾只接受当前角色和有效的周、月、年期数。'), {code: 'LIFE_DAYS_ARGUMENTS'});
+const ROLE_ID = /^[A-Za-z0-9_-]{1,100}$/u;
 const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const isId = value =>
   typeof value === 'string' &&
@@ -43,6 +45,11 @@ function range(period, offset, now) {
     return {start, end, label: `${localDay(start)} 至 ${localDay(end - 1)}`};
   }
   const year = local.getUTCFullYear();
+  if (period === 'year') {
+    const start = Date.UTC(year - offset, 0, 1) - SHANGHAI;
+    const end = Date.UTC(year - offset + 1, 0, 1) - SHANGHAI;
+    return {start, end, label: `${year - offset} 年`};
+  }
   const month = local.getUTCMonth() - offset;
   const start = Date.UTC(year, month, 1) - SHANGHAI;
   const end = Date.UTC(year, month + 1, 1) - SHANGHAI;
@@ -229,7 +236,7 @@ function chronicle(items) {
 export function createLifeDays(studio, {readAwayVisits} = {}) {
   const store = studio.db;
   const {db, memory} = store;
-  return Object.freeze({
+  const days = {
     view(args) {
       if (
         !isObject(args) ||
@@ -244,8 +251,8 @@ export function createLifeDays(studio, {readAwayVisits} = {}) {
       const {roleId, period, offset = 0} = args;
       if (
         typeof roleId !== 'string' ||
-        !/^[A-Za-z0-9_-]{1,100}$/u.test(roleId) ||
-        !['week', 'month'].includes(period) ||
+        !ROLE_ID.test(roleId) ||
+        !['week', 'month', 'year'].includes(period) ||
         !Number.isSafeInteger(offset) ||
         offset < 0 ||
         offset > MAX_OFFSET[period]
@@ -445,5 +452,56 @@ export function createLifeDays(studio, {readAwayVisits} = {}) {
         return empty('部分资料或停用记录待核对，回顾暂未显示。');
       }
     },
-  });
+    journey(args) {
+      return journey(store, days.view, args);
+    },
+  };
+  return Object.freeze(days);
+}
+
+/**
+ * The whole life so far, one bounded year view per calendar year since the
+ * role was created. Every year is rebuilt through view(), so it carries the same
+ * source, audience and withdrawal checks; nothing here is stored or invented.
+ */
+function journey(store, view, args) {
+  if (
+    !isObject(args) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(args)) ||
+    Reflect.ownKeys(args).length !== 1 ||
+    !Object.hasOwn(Object.getOwnPropertyDescriptor(args, 'roleId') ?? {}, 'value') ||
+    typeof args.roleId !== 'string' ||
+    !ROLE_ID.test(args.roleId)
+  )
+    throw badArguments();
+  const {roleId} = args;
+  const now = store.now();
+  const role = prepareRead(store.db, 'SELECT id,name,created FROM roles WHERE id=?').get(roleId);
+  if (!role || !isTime(now) || !isTime(role.created) || role.created > now) throw badArguments();
+  const yearOf = at => new Date(at + SHANGHAI).getUTCFullYear();
+  const span = Math.min(yearOf(now) - yearOf(role.created), MAX_OFFSET.year);
+  const shown = Math.min(span + 1, JOURNEY_YEARS);
+  const years = [];
+  for (let offset = 0; offset < shown; offset++) {
+    const year = view({roleId, period: 'year', offset});
+    const counts = Object.fromEntries(TYPES.map(kind => [kind, 0]));
+    for (const item of year.items) if (Object.hasOwn(counts, item.kind)) counts[item.kind]++;
+    years.push({
+      year: yearOf(now) - offset,
+      label: year.label,
+      counts,
+      highlights: year.items.length ? year.chronicle.slice(0, -1) : [],
+      empty: year.items.length === 0,
+    });
+  }
+  return {
+    roleId,
+    name: role.name,
+    bornAt: role.created,
+    bornOn: localDay(role.created),
+    daysTogether: Math.floor((now - role.created) / DAY) + 1,
+    countLimit: PER_KIND,
+    years,
+    hasEarlier: span + 1 > shown,
+  };
 }
