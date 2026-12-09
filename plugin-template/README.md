@@ -8,7 +8,7 @@ plugin-template/
   index.js      入口：export default (api) => ({run(method, args) {...}})
 ```
 
-规则见 [插件接口](../PLUGIN-API.md)。三条最要紧的：
+规则见 [插件接口](../docs/PLUGIN-API.md)。三条最要紧的：
 
 1. 插件不直接写任何东西，只返回 `actions`，由核心校验后执行。
 2. 没有文件、网络、数据库权限。
